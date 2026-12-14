@@ -22,7 +22,7 @@
     "devDependencies": {
         "@cyclonedx/cyclonedx-npm": "^7.0.1",
         "@types/node": "^26.6.11",
-        "@wordpress/eslint-plugin": "^28.2.0",
+        "@wordpress/eslint-plugin": "^29.0.0",
         "@wordpress/scripts": "^37.2.0",
         "eslint": "^9.39.5",
         "prettier": "^3.10.1",
