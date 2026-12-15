@@ -35,18 +35,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      # The full repository archive contains legacy symlinks the runner cannot extract.
+      - name: Check out shared actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          languages: ${{ matrix.language }}
-          config-file: ./.github/codeql/codeql-config.yml
-          queries: security-and-quality
+          repository: pausatf/pausatf
+          ref: 241be5bd74027836d5ed688ee0888cc86528e917
+          path: .pausatf-ci
+          sparse-checkout: /.github/actions/codeql/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
 
-      - name: Autobuild
-        if: matrix.language == 'javascript'
-        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-
-      - name: Analyze
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: ./.pausatf-ci/.github/actions/codeql
         with:
-          category: '/language:${{ matrix.language }}'
+          language: ${{ matrix.language }}
