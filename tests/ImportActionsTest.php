@@ -63,6 +63,7 @@ namespace {
     }
     if (!function_exists('wp_update_post')) {
         function wp_update_post($args, $wp_error = false) {
+            $GLOBALS['pausatf_test_updated_posts'][] = $args;
             return (int) ($args['ID'] ?? 0);
         }
     }
@@ -141,14 +142,21 @@ namespace PAUSATF\Results\Tests {
         public array $standings = [];
         /** @var list<int> Series containing every event, for update_standings_for_event(). */
         public array $series_ids = [];
+        public array $event_ids = [];
 
         public function prepare(string $sql, ...$args): string {
+            if (str_contains($sql, "meta_key = '_pausatf_event_uid'")) {
+                return 'event_uid:' . $args[0];
+            }
             return $sql;
         }
         public function query(string $sql) {
             return true;
         }
         public function get_var(string $sql) {
+            if (str_starts_with($sql, 'event_uid:')) {
+                return $this->event_ids[substr($sql, 10)] ?? null;
+            }
             return null;
         }
         public function get_col(string $sql): array {
@@ -227,12 +235,13 @@ namespace PAUSATF\Results\Tests {
             $GLOBALS['pausatf_test_actions'] = [];
             $GLOBALS['pausatf_test_hooks'] = [];
             $GLOBALS['pausatf_test_inserted_posts'] = [];
+            $GLOBALS['pausatf_test_updated_posts'] = [];
             $GLOBALS['pausatf_test_post_meta'] = [];
         }
 
         protected function tearDown(): void {
             $GLOBALS['wpdb'] = $this->previous_wpdb;
-            unset($GLOBALS['pausatf_test_actions'], $GLOBALS['pausatf_test_hooks'], $GLOBALS['pausatf_test_inserted_posts'],
+            unset($GLOBALS['pausatf_test_actions'], $GLOBALS['pausatf_test_hooks'], $GLOBALS['pausatf_test_inserted_posts'], $GLOBALS['pausatf_test_updated_posts'],
                 $GLOBALS['pausatf_test_post_meta'], $GLOBALS['pausatf_test_options']);
         }
 
@@ -276,6 +285,45 @@ namespace PAUSATF\Results\Tests {
 
             self::assertSame(['Ann Runner', 'Bea Runner'], array_column($this->db->standings, 'athlete_name'));
             self::assertSame(100.0, (float) $this->db->standings[0]['total_points']);
+        }
+
+        public function test_importers_generate_the_same_uid_for_a_new_source(): void {
+            $source = ['source_url' => 'https://example.org/Spring', 'source_file' => 'other.html'];
+            (new ResultsImporter())->import_from_html($this->table_html(), $source);
+            $parsed = new \PAUSATF\Results\Parsers\ParsedResults();
+            $parsed->event_name = 'Spring 5K';
+            (new \PAUSATF\Results\Storage\ResultsRepository())->store_event($parsed, $source);
+
+            $expected = 'legacy-' . hash('sha256', 'https://example.org/spring');
+            self::assertCount(2, $GLOBALS['pausatf_test_inserted_posts']);
+            foreach ($GLOBALS['pausatf_test_inserted_posts'] as $post) {
+                self::assertSame($expected, $post['meta_input']['_pausatf_event_uid']);
+            }
+        }
+
+        public function test_repository_recognizes_an_old_uid_without_replacing_it(): void {
+            $old = 'legacy-1a909e63f36f4cdc3b38d80180ea18ea';
+            $this->db->event_ids[$old] = 42;
+            $GLOBALS['pausatf_test_post_meta'][42]['_pausatf_event_uid'] = $old;
+            $parsed = new \PAUSATF\Results\Parsers\ParsedResults();
+            $parsed->event_name = 'Spring 5K';
+            $repository = new \PAUSATF\Results\Storage\ResultsRepository();
+
+            self::assertSame(42, $repository->store_event($parsed, ['source_file' => 'Spring.html']));
+            self::assertArrayNotHasKey('_pausatf_event_uid', $GLOBALS['pausatf_test_updated_posts'][0]['meta_input']);
+
+            $result = (new ResultsImporter())->import_from_html($this->table_html(), ['source_file' => 'Spring.html']);
+            self::assertNotSame(42, $result['event_id'], 'An upload basename alone cannot identify a race.');
+        }
+
+        public function test_html_import_recovers_an_old_url_uid_without_source_metadata(): void {
+            $old = 'legacy-bfb28842e24ba4e4b50ae6757af51133';
+            $this->db->event_ids[$old] = 42;
+            $GLOBALS['pausatf_test_post_meta'][42]['_pausatf_event_uid'] = $old;
+            $result = (new ResultsImporter())->import_from_html($this->table_html(), ['source_url' => 'https://example.org/Spring']);
+            self::assertSame(42, $result['event_id']);
+            self::assertArrayNotHasKey('_pausatf_event_uid', $GLOBALS['pausatf_test_updated_posts'][0]['meta_input']);
+            self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
         }
 
         public function test_failed_parse_fires_nothing(): void {

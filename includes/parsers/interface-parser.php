@@ -61,6 +61,17 @@ class ParsedResults {
     public array $warnings = [];
     public array $errors = [];
 
+    /** Keep the source precedence and normalization used by earlier HTML imports. */
+    public function event_identity(array $metadata): string {
+        $source = $metadata['source_url'] ?? $metadata['source_file'] ?? '';
+        return strtolower(trim($source ?: ($this->event_name . '|' . ($this->event_date ?? ''))));
+    }
+
+    public function fallback_event_uid(array $metadata): string {
+        $identity = $this->event_identity($metadata);
+        return $identity === '' ? '' : 'legacy-' . hash('sha256', $identity);
+    }
+
     public function add_result(array $result): void {
         $this->results[] = array_merge([
             'place' => null,

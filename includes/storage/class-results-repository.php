@@ -45,8 +45,7 @@ class ResultsRepository {
      * @return int|\WP_Error Event ID or error
      */
     public function store_event(ParsedResults $parsed, array $metadata = []): int|\WP_Error {
-        // Check for existing event
-        $existing_id = $this->find_existing_event($parsed, $metadata);
+        $existing_id = self::find_by_uid($parsed, $metadata) ?? $this->find_existing_event($parsed, $metadata);
 
         $post_data = [
             'post_type' => 'pausatf_event',
@@ -54,6 +53,10 @@ class ResultsRepository {
             'post_status' => 'publish',
             'meta_input' => $this->prepare_event_meta($parsed, $metadata),
         ];
+
+        if (isset($metadata['event_uid']) || !$existing_id || get_post_meta($existing_id, '_pausatf_event_uid', true) === '') {
+            $post_data['meta_input']['_pausatf_event_uid'] = $metadata['event_uid'] ?? $parsed->fallback_event_uid($metadata);
+        }
 
         if ($existing_id) {
             $post_data['ID'] = $existing_id;
@@ -229,22 +232,36 @@ class ResultsRepository {
     }
 
     /**
-     * Find existing event by URL or name/date
+     * Prefer an exact ID match before checking the source and event details.
      */
-    private function find_existing_event(ParsedResults $parsed, array $metadata): ?int {
+    public static function find_by_uid(ParsedResults $parsed, array $metadata): ?int {
         global $wpdb;
 
-        $event_uid = $metadata['event_uid'] ?? $this->make_event_uid($parsed, $metadata);
-        if ($event_uid !== '') {
+        $uid = $metadata['event_uid'] ?? $parsed->fallback_event_uid($metadata);
+        $candidates = [$uid];
+        if (!isset($metadata['event_uid']) && $uid !== '') {
+            $candidates[] = self::previous_event_uid($parsed, $metadata);
+        }
+        foreach ($candidates as $event_uid) {
+            if ($event_uid === '') {
+                continue;
+            }
             $existing = $wpdb->get_var($wpdb->prepare(
-                "SELECT post_id FROM {$wpdb->postmeta}
-                 WHERE meta_key = '_pausatf_event_uid' AND meta_value = %s LIMIT 1",
+                "SELECT m.post_id FROM {$wpdb->postmeta} m
+                 JOIN {$wpdb->posts} p ON p.ID = m.post_id
+                 WHERE p.post_type = 'pausatf_event' AND m.meta_key = '_pausatf_event_uid' AND m.meta_value = %s LIMIT 1",
                 $event_uid
             ));
             if ($existing) {
                 return (int) $existing;
             }
         }
+
+        return null;
+    }
+
+    private function find_existing_event(ParsedResults $parsed, array $metadata): ?int {
+        global $wpdb;
 
         // Check by source URL first (most reliable)
         if (!empty($metadata['source_url'])) {
@@ -299,9 +316,7 @@ class ResultsRepository {
      * Prepare event meta data
      */
     private function prepare_event_meta(ParsedResults $parsed, array $metadata): array {
-        $event_uid = $metadata['event_uid'] ?? $this->make_event_uid($parsed, $metadata);
         return [
-            '_pausatf_event_uid' => $event_uid,
             '_pausatf_event_date' => $parsed->event_date,
             '_pausatf_event_location' => $parsed->event_location,
             '_pausatf_event_type' => $parsed->event_type,
@@ -316,10 +331,9 @@ class ResultsRepository {
         ];
     }
 
-    /** Stable fallback for legacy HTML imports until canonical JSON supplies an ID. */
-    private function make_event_uid(ParsedResults $parsed, array $metadata): string {
-        $source = $metadata['source_url'] ?? $metadata['source_file'] ?? '';
-        $identity = strtolower(trim($source ?: ($parsed->event_name . '|' . ($parsed->event_date ?? ''))));
+    /** Lookup only. Older events may have no remaining source metadata. */
+    private static function previous_event_uid(ParsedResults $parsed, array $metadata): string {
+        $identity = $parsed->event_identity($metadata);
         return $identity === '' ? '' : 'legacy-' . md5($identity);
     }
 

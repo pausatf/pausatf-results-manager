@@ -14,6 +14,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/storage/class-results-repository.php';
+
 /**
  * Main import orchestration class
  */
@@ -233,7 +235,6 @@ class ResultsImporter {
             'post_title' => $parsed->event_name ?: 'Untitled Event',
             'post_status' => 'publish',
             'meta_input' => [
-                '_pausatf_event_uid' => $this->make_event_uid($parsed, $options),
                 '_pausatf_event_date' => $parsed->event_date,
                 '_pausatf_event_location' => $parsed->event_location,
                 '_pausatf_source_url' => $options['source_url'] ?? '',
@@ -244,7 +245,15 @@ class ResultsImporter {
             ],
         ];
 
+        if (!$existing || get_post_meta($existing, '_pausatf_event_uid', true) === '') {
+            $post_data['meta_input']['_pausatf_event_uid'] = $parsed->fallback_event_uid($options);
+        }
+
         if ($existing) {
+            // A portal upload attaches results to an event named by its organizer.
+            if (!empty($options['event_id']) || !$parsed->event_name) {
+                unset($post_data['post_title']);
+            }
             $post_data['ID'] = $existing;
             $event_id = wp_update_post($post_data, true);
         } else {
@@ -297,13 +306,14 @@ class ResultsImporter {
             }
         }
 
+        // An uploaded basename like results.html can belong to many different races.
+        if (!empty(trim($options['source_url'] ?? ''))) {
+            $match = Storage\ResultsRepository::find_by_uid($parsed, ['source_url' => $options['source_url']]);
+            if ($match && get_post_meta($match, '_pausatf_source_url', true) === '') {
+                return $match;
+            }
+        }
         return null;
-    }
-
-    private function make_event_uid(ParsedResults $parsed, array $options): string {
-        $source = $options['source_url'] ?? $options['source_file'] ?? '';
-        $identity = strtolower(trim($source ?: ($parsed->event_name . '|' . ($parsed->event_date ?? ''))));
-        return $identity === '' ? '' : 'legacy-' . md5($identity);
     }
 
     /**
