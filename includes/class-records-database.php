@@ -739,7 +739,7 @@ class RecordsDatabase {
 
         // Build CSV
         $output = fopen('php://temp', 'r+');
-        fputcsv($output, ['Event', 'Venue', 'Gender', 'Division', 'Performance', 'Athlete', 'Age', 'Club', 'Location', 'Date', 'Wind']);
+        fputcsv($output, ['Event', 'Venue', 'Gender', 'Division', 'Performance', 'Athlete', 'Age', 'Club', 'Location', 'Date', 'Wind'], escape: '\\');
 
         foreach ($records as $record) {
             fputcsv($output, [
@@ -754,7 +754,7 @@ class RecordsDatabase {
                 $record['location'],
                 $record['record_date'],
                 $record['wind_reading'],
-            ]);
+            ], escape: '\\');
         }
 
         rewind($output);

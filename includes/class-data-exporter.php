@@ -107,7 +107,7 @@ class DataExporter {
             'Bib',
             'Event',
             'Date',
-        ]);
+        ], escape: '\\');
 
         // Data
         foreach ($results as $row) {
@@ -122,7 +122,7 @@ class DataExporter {
                 $row['bib'] ?? '',
                 $row['event_name'] ?? '',
                 $row['event_date'] ?? '',
-            ]);
+            ], escape: '\\');
         }
 
         fclose($output);

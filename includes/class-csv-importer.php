@@ -77,7 +77,7 @@ class CSVImporter {
         $delimiter = $this->detect_delimiter($first_line);
 
         // Read header row
-        $headers = fgetcsv($handle, 0, $delimiter);
+        $headers = fgetcsv($handle, 0, $delimiter, escape: '\\');
         if (!$headers) {
             fclose($handle);
             return ['success' => false, 'error' => 'Could not read headers'];
@@ -107,7 +107,7 @@ class CSVImporter {
         $errors = [];
         $row_num = 1;
 
-        while (($row = fgetcsv($handle, 0, $delimiter)) !== false) {
+        while (($row = fgetcsv($handle, 0, $delimiter, escape: '\\')) !== false) {
             $row_num++;
 
             $result = $this->parse_row($row, $column_map, $headers);
