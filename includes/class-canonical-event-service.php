@@ -91,7 +91,7 @@ class CanonicalEventService {
             '_pausatf_organizer_url' => is_array($record['organizer'] ?? null) ? ($record['organizer']['url'] ?? '') : '',
             '_pausatf_source_url' => $source['url'] ?? $record['source_url'] ?? '',
             '_pausatf_source_site' => $source['site'] ?? $record['source_site'] ?? '',
-            '_pausatf_source_hash' => $record['source_hash'] ?? md5(wp_json_encode($record)),
+            '_pausatf_source_hash' => $record['source_hash'] ?? hash('sha256', wp_json_encode($record)),
             '_pausatf_import_confidence' => (float) ($record['import_confidence'] ?? 1),
             '_pausatf_review_status' => $record['review_status'] ?? 'needs_review',
         ];
