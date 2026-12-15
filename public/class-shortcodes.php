@@ -229,11 +229,13 @@ class Shortcodes {
      * @return string Rendered HTML.
      */
     public function render_search(array $atts): string {
+        $search_id = wp_unique_id('pausatf-athlete-search-');
         ob_start();
         ?>
         <div class="pausatf-search">
             <form method="get" action="">
-                <input type="text" name="athlete_search" placeholder="<?php esc_attr_e('Search athletes...', 'pausatf-results'); ?>"
+                <label class="screen-reader-text" for="<?php echo esc_attr($search_id); ?>"><?php esc_html_e('Athlete name', 'pausatf-results'); ?></label>
+                <input type="text" id="<?php echo esc_attr($search_id); ?>" name="athlete_search" placeholder="<?php esc_attr_e('Search athletes...', 'pausatf-results'); ?>"
                        value="<?php echo esc_attr($_GET['athlete_search'] ?? ''); ?>">
                 <button type="submit"><?php esc_html_e('Search', 'pausatf-results'); ?></button>
             </form>

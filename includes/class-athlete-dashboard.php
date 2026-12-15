@@ -191,12 +191,14 @@ class AthleteDashboard {
                 <!-- Results Tab -->
                 <div class="tab-panel" id="tab-results">
                     <div class="results-filters">
+                        <label class="screen-reader-text" for="results-year"><?php esc_html_e('Results year', 'pausatf-results'); ?></label>
                         <select id="results-year">
                             <option value="">All Years</option>
                             <?php for ($y = date('Y'); $y >= 2000; $y--): ?>
                                 <option value="<?php echo $y; ?>"><?php echo $y; ?></option>
                             <?php endfor; ?>
                         </select>
+                        <label class="screen-reader-text" for="results-event"><?php esc_html_e('Event distance', 'pausatf-results'); ?></label>
                         <select id="results-event">
                             <option value="">All Events</option>
                             <option value="5K">5K</option>
@@ -284,18 +286,18 @@ class AthleteDashboard {
                         <h3>Profile Settings</h3>
 
                         <div class="form-group">
-                            <label>Display Name</label>
-                            <input type="text" name="display_name" value="<?php echo esc_attr($data['display_name']); ?>">
+                            <label for="pausatf-display-name">Display Name</label>
+                            <input type="text" id="pausatf-display-name" name="display_name" value="<?php echo esc_attr($data['display_name']); ?>">
                         </div>
 
                         <div class="form-group">
-                            <label>Club/Team</label>
-                            <input type="text" name="club" value="<?php echo esc_attr($data['club']); ?>">
+                            <label for="pausatf-club">Club/Team</label>
+                            <input type="text" id="pausatf-club" name="club" value="<?php echo esc_attr($data['club']); ?>">
                         </div>
 
                         <div class="form-group">
-                            <label>USATF Number</label>
-                            <input type="text" name="usatf_number" value="<?php echo esc_attr($data['usatf_number']); ?>">
+                            <label for="pausatf-usatf-number">USATF Number</label>
+                            <input type="text" id="pausatf-usatf-number" name="usatf_number" value="<?php echo esc_attr($data['usatf_number']); ?>">
                             <?php if ($data['usatf_verified']): ?>
                                 <span class="verified-badge">Verified</span>
                             <?php endif; ?>
@@ -361,7 +363,8 @@ class AthleteDashboard {
             <p>To access your personal dashboard, you need to link your account to an athlete profile.</p>
 
             <form id="athlete-search-form" class="claim-search">
-                <input type="text" name="athlete_name" placeholder="Search for your name..." required>
+                <label class="screen-reader-text" for="pausatf-athlete-name"><?php esc_html_e('Athlete name', 'pausatf-results'); ?></label>
+                <input type="text" id="pausatf-athlete-name" name="athlete_name" placeholder="Search for your name..." required>
                 <button type="submit">Search</button>
             </form>
 

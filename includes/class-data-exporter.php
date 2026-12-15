@@ -145,7 +145,7 @@ class DataExporter {
 
         ?>
         <!DOCTYPE html>
-        <html>
+        <html lang="en">
         <head>
             <title><?php echo esc_html($event_name); ?> - Results</title>
             <style>

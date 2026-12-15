@@ -139,23 +139,23 @@ if (isset($_POST['pausatf_analyze_url']) && wp_verify_nonce($_POST['_wpnonce'] ?
                     <h3><?php esc_html_e('Format Analysis', 'pausatf-results'); ?></h3>
                     <table class="widefat">
                         <tr>
-                            <td><strong><?php esc_html_e('Selected Parser', 'pausatf-results'); ?></strong></td>
+                            <th scope="row"><strong><?php esc_html_e('Selected Parser', 'pausatf-results'); ?></strong></th>
                             <td><?php echo esc_html($analysis['selected_parser'] ?? 'None'); ?></td>
                         </tr>
                         <tr>
-                            <td><strong><?php esc_html_e('Has HTML Tables', 'pausatf-results'); ?></strong></td>
+                            <th scope="row"><strong><?php esc_html_e('Has HTML Tables', 'pausatf-results'); ?></strong></th>
                             <td><?php echo $analysis['has_tables'] ? '&#10004;' : '&#10006;'; ?></td>
                         </tr>
                         <tr>
-                            <td><strong><?php esc_html_e('Has PRE Tags', 'pausatf-results'); ?></strong></td>
+                            <th scope="row"><strong><?php esc_html_e('Has PRE Tags', 'pausatf-results'); ?></strong></th>
                             <td><?php echo $analysis['has_pre'] ? '&#10004;' : '&#10006;'; ?></td>
                         </tr>
                         <tr>
-                            <td><strong><?php esc_html_e('MS Word HTML', 'pausatf-results'); ?></strong></td>
+                            <th scope="row"><strong><?php esc_html_e('MS Word HTML', 'pausatf-results'); ?></strong></th>
                             <td><?php echo $analysis['is_word_html'] ? '&#10004;' : '&#10006;'; ?></td>
                         </tr>
                         <tr>
-                            <td><strong><?php esc_html_e('Estimated Year', 'pausatf-results'); ?></strong></td>
+                            <th scope="row"><strong><?php esc_html_e('Estimated Year', 'pausatf-results'); ?></strong></th>
                             <td><?php echo esc_html($analysis['estimated_year'] ?? 'Unknown'); ?></td>
                         </tr>
                     </table>

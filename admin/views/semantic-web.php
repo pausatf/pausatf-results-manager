@@ -228,6 +228,7 @@ LIMIT 20</textarea>
                 </div>
 
                 <div class="pausatf-sparql-controls">
+                    <label class="screen-reader-text" for="sparql-format"><?php esc_html_e('Query result format', 'pausatf-results'); ?></label>
                     <select id="sparql-format">
                         <option value="json">JSON</option>
                         <option value="xml">XML</option>
@@ -300,7 +301,7 @@ LIMIT 20</textarea>
                     </td>
                 </tr>
                 <tr>
-                    <th><?php esc_html_e('Format', 'pausatf-results'); ?></th>
+                    <th scope="row"><label for="export-format"><?php esc_html_e('Format', 'pausatf-results'); ?></label></th>
                     <td>
                         <select name="export_format" id="export-format">
                             <option value="turtle">Turtle (.ttl)</option>
@@ -334,7 +335,7 @@ LIMIT 20</textarea>
             <table class="widefat striped">
                 <tbody>
                     <tr>
-                        <td><strong><?php esc_html_e('SPARQL Endpoint', 'pausatf-results'); ?></strong></td>
+                        <th scope="row"><strong><?php esc_html_e('SPARQL Endpoint', 'pausatf-results'); ?></strong></th>
                         <td>
                             <code><?php echo esc_html($base_url . 'sparql'); ?></code>
                             <a href="<?php echo esc_url($base_url . 'sparql'); ?>" target="_blank" class="button button-small">
@@ -343,7 +344,7 @@ LIMIT 20</textarea>
                         </td>
                     </tr>
                     <tr>
-                        <td><strong><?php esc_html_e('VoID Description', 'pausatf-results'); ?></strong></td>
+                        <th scope="row"><strong><?php esc_html_e('VoID Description', 'pausatf-results'); ?></strong></th>
                         <td>
                             <code><?php echo esc_html($base_url . 'rdf/void'); ?></code>
                             <a href="<?php echo esc_url($base_url . 'rdf/void'); ?>" target="_blank" class="button button-small">
@@ -352,7 +353,7 @@ LIMIT 20</textarea>
                         </td>
                     </tr>
                     <tr>
-                        <td><strong><?php esc_html_e('Ontology', 'pausatf-results'); ?></strong></td>
+                        <th scope="row"><strong><?php esc_html_e('Ontology', 'pausatf-results'); ?></strong></th>
                         <td>
                             <code><?php echo esc_html($base_url . 'rdf/ontology'); ?></code>
                             <a href="<?php echo esc_url($base_url . 'rdf/ontology'); ?>" target="_blank" class="button button-small">

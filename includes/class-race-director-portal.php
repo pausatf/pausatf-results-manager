@@ -260,12 +260,14 @@ class RaceDirectorPortal {
                     <h2>My Events</h2>
 
                     <div class="events-filters">
+                        <label class="screen-reader-text" for="events-year"><?php esc_html_e('Event year', 'pausatf-results'); ?></label>
                         <select id="events-year">
                             <option value="">All Years</option>
                             <?php for ($y = date('Y'); $y >= 2020; $y--): ?>
                                 <option value="<?php echo $y; ?>"><?php echo $y; ?></option>
                             <?php endfor; ?>
                         </select>
+                        <label class="screen-reader-text" for="events-status"><?php esc_html_e('Event status', 'pausatf-results'); ?></label>
                         <select id="events-status">
                             <option value="">All Statuses</option>
                             <option value="publish">Published</option>
