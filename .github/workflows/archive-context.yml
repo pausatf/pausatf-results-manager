@@ -73,30 +73,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 -OB -m unittest discover -s tests/integration -p test_verify_reports.py
           vendor/bin/phpunit --fail-on-skipped --log-junit "$ARCHIVE_REPORT_DIR/unit-native.xml"
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-
-          report = Path(os.environ['ARCHIVE_REPORT_DIR']) / 'unit-native.xml'
-          root = ET.parse(report).getroot()
-          cases = list(root.iter('testcase'))
-          assert cases, 'No tests executed'
-          assert not any(root.iter('skipped')), 'Required tests were skipped'
-          assert not any(root.iter('failure')), 'Test failures remain'
-          assert not any(root.iter('error')), 'Test errors remain'
-          required = {
-              'ArchiveBundleTest', 'ArchiveReviewTest', 'ArchiveViewTest',
-              'ArchiveDatabaseTest', 'ArchiveWorkflowTest',
-              'ArchiveCompetitionContextTest', 'ArchiveDerivedOriginTest',
-              'ArchivePrintedListsTest',
-          }
-          observed = {case.attrib.get('class', '').rsplit(chr(92), 1)[-1] for case in cases}
-          assert required <= observed, 'Required archive suites were not executed'
-          assert sum(int(case.attrib.get('assertions', '0')) for case in cases) > 0
-          print('Executed', len(cases), 'tests including all required archive suites')
-          PY
+          python3 tests/integration/verify_reports.py "$ARCHIVE_REPORT_DIR/unit-native.xml"
 
       - name: Prepare fresh WordPress fixture
         shell: bash
@@ -138,7 +117,8 @@ jobs:
               values[name] = secrets.token_hex(32)
           for name, value in values.items():
               # Inputs are fixed local test settings or generated hexadecimal salts.
-              assert "'" not in value and '\\' not in value
+              if "'" in value or '\\' in value:
+                  raise SystemExit('Invalid WordPress fixture setting')
               config += f"define('{name}', '{value}');\n"
           config += "define('DISABLE_WP_CRON', true);\n"
           config += "define('WP_HTTP_BLOCK_EXTERNAL', true);\n"
@@ -152,16 +132,7 @@ jobs:
           path.chmod(0o600)
           PY
           php tests/integration/wordpress-bootstrap.php > "$ARCHIVE_REPORT_DIR/wordpress-bootstrap.json"
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          report = json.loads((Path(os.environ['ARCHIVE_REPORT_DIR']) / 'wordpress-bootstrap.json').read_text())
-          assert report['installed'] is True
-          assert report['wordpress_version'] == '7.1.4'
-          assert report['mysql_version'].startswith('8.4.')
-          PY
+          python3 tests/integration/verify_reports.py "$ARCHIVE_REPORT_DIR/wordpress-bootstrap.json"
 
       - name: Exercise native administrator forms and public routes
         shell: bash
@@ -175,16 +146,7 @@ jobs:
           python3 tests/integration/verify-archive-http.py \
             --base-url "$PAUSATF_ARCHIVE_WP_TEST_URL" \
             --report "$ARCHIVE_REPORT_DIR/wordpress-http.json"
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          report = json.loads((Path(os.environ['ARCHIVE_REPORT_DIR']) / 'wordpress-http.json').read_text())
-          assert report['executed'] >= 45, 'Required native HTTP checks did not execute'
-          assert len(report['checks']) == report['executed']
-          assert report['passed'] is True and all(check['passed'] for check in report['checks'])
-          PY
+          python3 tests/integration/verify_reports.py "$ARCHIVE_REPORT_DIR/wordpress-http.json"
 
       - name: Stop task-owned WordPress test server
         if: always()
