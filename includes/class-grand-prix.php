@@ -44,7 +44,7 @@ class GrandPrix {
     public const SCHEMA = 2;
 
     public static function instance(): self {
-        static $instance;
+        static $instance = null;
         return $instance ??= new self();
     }
 
