@@ -26,6 +26,13 @@ class FrontendDisplay {
 
     private function __construct() {
         add_action('wp_enqueue_scripts', [$this, 'enqueue_assets']);
+        // Keep localized data and the existing handle on WordPress 6.0 and later.
+        add_filter('wp_script_attributes', static function (array $attributes): array {
+            if (($attributes['id'] ?? '') === 'pausatf-frontend-js') {
+                $attributes['type'] = 'module';
+            }
+            return $attributes;
+        });
         add_shortcode('pausatf_results_table', [$this, 'render_interactive_table']);
         add_shortcode('pausatf_upcoming', [$this, 'render_upcoming_events']);
         add_shortcode('pausatf_recent_results', [$this, 'render_recent_results']);
@@ -51,7 +58,7 @@ class FrontendDisplay {
         wp_register_script(
             'pausatf-frontend',
             PAUSATF_RESULTS_URL . 'assets/js/frontend.js',
-            ['jquery'],
+            [],
             PAUSATF_RESULTS_VERSION,
             true
         );
@@ -90,16 +97,18 @@ class FrontendDisplay {
 
         $results = $this->get_event_results($event_id);
         $event = get_post($event_id);
+        $per_page = max(1, (int) $atts['per_page']);
+        $table_id = wp_unique_id('pausatf-results-table-');
         $divisions = array_unique(array_filter(array_column($results, 'division')));
 
         ob_start();
         ?>
-        <div class="pausatf-interactive-results" data-event-id="<?php echo $event_id; ?>">
+        <div class="pausatf-interactive-results" data-per-page="<?php echo $per_page; ?>" data-event-id="<?php echo $event_id; ?>">
             <?php if ($atts['filterable'] === 'true') : ?>
                 <div class="pausatf-filters">
                     <div class="pausatf-filter-group">
-                        <label for="pausatf-division-filter">Division:</label>
-                        <select id="pausatf-division-filter" class="pausatf-filter" data-filter="division">
+                        <label for="<?php echo esc_attr($table_id); ?>-division">Division:</label>
+                        <select id="<?php echo esc_attr($table_id); ?>-division" class="pausatf-filter" data-filter="division">
                             <option value="">All Divisions</option>
                             <?php foreach ($divisions as $div) : ?>
                                 <option value="<?php echo esc_attr($div); ?>"><?php echo esc_html($div); ?></option>
@@ -108,8 +117,8 @@ class FrontendDisplay {
                     </div>
 
                     <div class="pausatf-filter-group">
-                        <label for="pausatf-search-filter">Search:</label>
-                        <input type="text" id="pausatf-search-filter" class="pausatf-filter"
+                        <label for="<?php echo esc_attr($table_id); ?>-search">Search:</label>
+                        <input type="text" id="<?php echo esc_attr($table_id); ?>-search" class="pausatf-filter"
                                placeholder="Search by name or club..." data-filter="search">
                     </div>
 
@@ -129,7 +138,7 @@ class FrontendDisplay {
                 of <?php echo count($results); ?> results
             </div>
 
-            <table class="pausatf-table <?php echo $atts['sortable'] === 'true' ? 'pausatf-sortable' : ''; ?>" id="pausatf-results-table">
+            <table class="pausatf-table <?php echo $atts['sortable'] === 'true' ? 'pausatf-sortable' : ''; ?>" id="<?php echo esc_attr($table_id); ?>">
                 <thead>
                     <tr>
                         <th data-sort="place" class="sortable">Place</th>
@@ -156,16 +165,16 @@ class FrontendDisplay {
                             <td><?php echo esc_html($result['athlete_age'] ?? '-'); ?></td>
                             <td><?php echo esc_html($result['division'] ?? '-'); ?></td>
                             <td><?php echo esc_html($result['time_display'] ?? '-'); ?></td>
-                            <td><?php echo $result['points'] ? number_format($result['points'], 1) : '-'; ?></td>
+                            <td><?php echo is_numeric($result['points'] ?? null) ? number_format($result['points'], 1) : '-'; ?></td>
                             <td><?php echo esc_html($result['club'] ?? '-'); ?></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>
             </table>
 
-            <?php if (count($results) > $atts['per_page']) : ?>
+            <?php if (count($results) > $per_page) : ?>
                 <div class="pausatf-pagination">
-                    <button class="pausatf-btn" data-action="show-more">Show More</button>
+                    <button type="button" hidden class="pausatf-btn" data-action="show-more">Show More</button>
                 </div>
             <?php endif; ?>
         </div>
@@ -416,13 +425,15 @@ class FrontendDisplay {
         ob_start();
         foreach ($results as $result) {
             ?>
-            <tr data-division="<?php echo esc_attr($result['division'] ?? ''); ?>">
+            <tr data-division="<?php echo esc_attr($result['division'] ?? ''); ?>"
+                data-name="<?php echo esc_attr(strtolower($result['athlete_name'])); ?>"
+                data-club="<?php echo esc_attr(strtolower($result['club'] ?? '')); ?>">
                 <td><?php echo esc_html($result['place'] ?? '-'); ?></td>
                 <td><strong><?php echo esc_html($result['athlete_name']); ?></strong></td>
                 <td><?php echo esc_html($result['athlete_age'] ?? '-'); ?></td>
                 <td><?php echo esc_html($result['division'] ?? '-'); ?></td>
                 <td><?php echo esc_html($result['time_display'] ?? '-'); ?></td>
-                <td><?php echo $result['points'] ? number_format($result['points'], 1) : '-'; ?></td>
+                <td><?php echo is_numeric($result['points'] ?? null) ? number_format($result['points'], 1) : '-'; ?></td>
                 <td><?php echo esc_html($result['club'] ?? '-'); ?></td>
             </tr>
             <?php
