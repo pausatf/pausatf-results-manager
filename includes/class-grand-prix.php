@@ -26,18 +26,29 @@ class GrandPrix {
     /**
      * Grand Prix table
      */
-    private string $series_table;
-    private string $standings_table;
+    private string $series_table {
+        get {
+            global $wpdb;
+            return $wpdb->prefix . 'pausatf_grand_prix_series';
+        }
+    }
+    private string $standings_table {
+        get {
+            global $wpdb;
+            return $wpdb->prefix . 'pausatf_grand_prix_standings';
+        }
+    }
 
     /** Option holding the GP schema revision, so upgrades run without a version bump. */
     public const SCHEMA_OPTION = 'pausatf_results_gp_schema';
     public const SCHEMA = 2;
 
-    public function __construct() {
-        global $wpdb;
-        $this->series_table = $wpdb->prefix . 'pausatf_grand_prix_series';
-        $this->standings_table = $wpdb->prefix . 'pausatf_grand_prix_standings';
+    public static function instance(): self {
+        static $instance;
+        return $instance ??= new self();
+    }
 
+    public function __construct() {
         add_shortcode('pausatf_grand_prix', [$this, 'shortcode_standings']);
         // Importers fire pausatf_results_imported; pausatf_result_imported stays for sites that fire it themselves.
         add_action('pausatf_results_imported', [$this, 'update_standings_for_event'], 10, 2);
@@ -631,4 +642,4 @@ class GrandPrix {
 }
 
 // Initialize
-new GrandPrix();
+GrandPrix::instance();

@@ -536,14 +536,10 @@ async function ajaxFilter(eventId, division, search) {
  */
 function init() {
     // Results Tables
-    document.querySelectorAll('.pausatf-interactive-results').forEach((container) => {
-        new ResultsTable(container);
-    });
+    document.querySelectorAll('.pausatf-interactive-results').forEach((container) => new ResultsTable(container));
 
     // Athlete Search
-    document.querySelectorAll('.pausatf-athlete-search').forEach((input) => {
-        new AthleteSearch(input);
-    });
+    document.querySelectorAll('.pausatf-athlete-search').forEach((input) => new AthleteSearch(input));
 
     // Print functionality
     document.querySelectorAll('.pausatf-print-results').forEach((button) => {

@@ -1435,7 +1435,5 @@ class RDFExporter {
 
 // Initialize RDF Exporter
 add_action('init', function() {
-    if (FeatureManager::is_enabled('rdf_support')) {
-        new RDFExporter();
-    }
+    return FeatureManager::is_enabled('rdf_support') ? new RDFExporter() : null;
 }, 20);

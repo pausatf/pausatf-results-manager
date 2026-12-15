@@ -24,7 +24,7 @@ class RaceDirectorPortal {
      */
     private const CAPABILITY = 'pausatf_race_director';
 
-    public function __construct() {
+    public function register_hooks(): void {
         add_action('init', [$this, 'register_capabilities']);
         add_shortcode('pausatf_rd_portal', [$this, 'render_portal']);
 
@@ -695,4 +695,4 @@ class RaceDirectorPortal {
 }
 
 // Initialize
-new RaceDirectorPortal();
+(new RaceDirectorPortal())->register_hooks();

@@ -28,7 +28,7 @@ class Certificates {
         'pr' => 'Personal Record',
     ];
 
-    public function __construct() {
+    public function register_hooks(): void {
         add_action('wp_ajax_pausatf_generate_certificate', [$this, 'ajax_generate_certificate']);
         add_action('wp_ajax_nopriv_pausatf_generate_certificate', [$this, 'ajax_generate_certificate']);
         add_action('wp_ajax_pausatf_generate_share_card', [$this, 'ajax_generate_share_card']);
@@ -835,4 +835,4 @@ class Certificates {
 }
 
 // Initialize
-new Certificates();
+(new Certificates())->register_hooks();

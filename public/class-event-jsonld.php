@@ -8,7 +8,7 @@ if (!defined('ABSPATH')) {
 }
 
 final class EventJsonLd {
-    public function __construct() {
+    public function register_hooks(): void {
         add_action('wp_head', [$this, 'render'], 20);
     }
 
@@ -90,4 +90,4 @@ final class EventJsonLd {
     }
 }
 
-new EventJsonLd();
+(new EventJsonLd())->register_hooks();
