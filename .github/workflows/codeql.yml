@@ -35,6 +35,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pausatf/pausatf/.github/actions/codeql@241be5bd74027836d5ed688ee0888cc86528e917
+      # The full repository archive contains legacy symlinks the runner cannot extract.
+      - name: Check out shared actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: pausatf/pausatf
+          ref: 241be5bd74027836d5ed688ee0888cc86528e917
+          path: .pausatf-ci
+          sparse-checkout: /.github/actions/codeql/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: ./.pausatf-ci/.github/actions/codeql
         with:
           language: ${{ matrix.language }}
