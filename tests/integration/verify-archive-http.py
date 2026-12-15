@@ -65,13 +65,15 @@ def main():
     args = parser.parse_args()
     base = args.base_url.rstrip('/')
     parsed = urllib.parse.urlparse(base)
-    assert parsed.scheme == 'http' and parsed.hostname == '127.0.0.1'
+    if parsed.scheme != 'http' or parsed.hostname != '127.0.0.1':
+        raise SystemExit('Expected a local HTTP fixture')
     password = os.environ['PAUSATF_ARCHIVE_WP_TEST_PASSWORD']
     checks = []
 
     def check(name, condition):
         checks.append({'name': name, 'passed': bool(condition)})
-        assert condition, name
+        if not condition:
+            raise SystemExit(name)
 
     def client(user=None):
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
