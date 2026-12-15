@@ -67,9 +67,10 @@ class USATFVerification {
             ];
         }
 
-        // Check cache first
-        $cached = $this->get_cached_verification($membership_number);
-        if ($cached !== null) {
+        // Keep the prefix used by Clear All Caches and isolate keys per installation.
+        $cache_key = 'pausatf_usatf_' . hash_hmac('sha256', $membership_number, wp_salt('auth'));
+        $cached = get_transient($cache_key);
+        if (is_array($cached)) {
             return $cached;
         }
 
@@ -95,8 +96,7 @@ class USATFVerification {
             'verified_at' => current_time('mysql'),
         ];
 
-        // Cache the result
-        $this->cache_verification($membership_number, $result);
+        set_transient($cache_key, $result, DAY_IN_SECONDS);
 
         return $result;
     }
@@ -254,29 +254,6 @@ class USATFVerification {
         }
 
         return $results;
-    }
-
-    /**
-     * Get cached verification
-     */
-    private function get_cached_verification(string $membership_number): ?array {
-        $cache_key = 'pausatf_usatf_' . md5($membership_number);
-        $cached = get_transient($cache_key);
-
-        if ($cached === false) {
-            return null;
-        }
-
-        return $cached;
-    }
-
-    /**
-     * Cache verification result
-     */
-    private function cache_verification(string $membership_number, array $result): void {
-        $cache_key = 'pausatf_usatf_' . md5($membership_number);
-        // Cache for 24 hours
-        set_transient($cache_key, $result, DAY_IN_SECONDS);
     }
 
     /**
