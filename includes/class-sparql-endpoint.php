@@ -420,7 +420,7 @@ class SPARQLEndpoint {
             }
 
             // Match predicate object (handle , for multiple objects)
-            if (preg_match('/^(\??\w+|<[^>]+>|[a-z]+:\w+|a)\s+(.+)$/i', $pair, $matches)) {
+            if (preg_match('/^(\??\w+|<[^>]+>|[a-z]+:\w+)\s+(.+)$/i', $pair, $matches)) {
                 $predicate = $matches[1];
                 if ($predicate === 'a') {
                     $predicate = 'rdf:type';
@@ -1516,7 +1516,5 @@ ASK {
 
 // Initialize SPARQL Endpoint
 add_action('init', function() {
-    if (FeatureManager::is_enabled('rdf_support')) {
-        new SPARQLEndpoint();
-    }
+    return FeatureManager::is_enabled('rdf_support') ? new SPARQLEndpoint() : null;
 }, 20);

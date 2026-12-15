@@ -20,7 +20,7 @@ class AthleteDashboard {
     /**
      * Initialize dashboard
      */
-    public function __construct() {
+    public function register_hooks(): void {
         add_shortcode('pausatf_athlete_dashboard', [$this, 'render_dashboard']);
         add_action('wp_ajax_pausatf_dashboard_data', [$this, 'ajax_get_dashboard_data']);
         add_action('wp_enqueue_scripts', [$this, 'enqueue_assets']);
@@ -526,4 +526,4 @@ class AthleteDashboard {
 }
 
 // Initialize
-new AthleteDashboard();
+(new AthleteDashboard())->register_hooks();

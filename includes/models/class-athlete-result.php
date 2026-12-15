@@ -243,7 +243,7 @@ final class AthleteResult implements Arrayable, Jsonable
      * Did the athlete finish?
      */
     public bool $isFinisher {
-        get => $this->status === 'finished';
+        get { return $this->status === 'finished'; }
     }
 
     /**
@@ -257,7 +257,7 @@ final class AthleteResult implements Arrayable, Jsonable
      * Is this a winning result?
      */
     public bool $isWinner {
-        get => $this->place === 1;
+        get { return $this->place === 1; }
     }
 
     /**

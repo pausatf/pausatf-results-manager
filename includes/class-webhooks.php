@@ -33,18 +33,24 @@ class Webhooks {
     /**
      * Webhooks table
      */
-    private string $table;
+    private string $table {
+        get {
+            global $wpdb;
+            return $wpdb->prefix . 'pausatf_webhooks';
+        }
+    }
 
     /**
      * Delivery log table
      */
-    private string $log_table;
+    private string $log_table {
+        get {
+            global $wpdb;
+            return $wpdb->prefix . 'pausatf_webhook_logs';
+        }
+    }
 
     public function __construct() {
-        global $wpdb;
-        $this->table = $wpdb->prefix . 'pausatf_webhooks';
-        $this->log_table = $wpdb->prefix . 'pausatf_webhook_logs';
-
         // Register hooks for events
         add_action('pausatf_results_imported', [$this, 'on_results_imported'], 10, 2);
         add_action('save_post_pausatf_event', [$this, 'on_event_saved'], 10, 3);
@@ -589,11 +595,5 @@ class Webhooks {
     }
 }
 
-// Initialize
-new Webhooks();
-
-// Register cron handler
-add_action('pausatf_deliver_webhook', function ($log_id) {
-    $webhooks = new Webhooks();
-    $webhooks->deliver($log_id);
-});
+// Reuse the listener so each delivery does not register another set of hooks.
+add_action('pausatf_deliver_webhook', [new Webhooks(), 'deliver']);

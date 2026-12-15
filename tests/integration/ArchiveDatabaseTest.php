@@ -440,7 +440,9 @@ final class ArchiveDatabaseTest extends TestCase {
             self::assertLessThanOrEqual(64, strlen($database->table($suffix)));
         }
         $this->expectException(RuntimeException::class);
-        new ArchiveDatabase($this->connection, $prefix . 'p');
+        $this->expectExceptionMessage('Archive table prefix is too long.');
+        $invalid = new ArchiveDatabase($this->connection, $prefix . 'p');
+        self::fail('Accepted an oversized prefix for ' . $invalid->table('archive_standings'));
     }
 
     public function testIncompatibleNewTableKeepsVersionOneMarker(): void {

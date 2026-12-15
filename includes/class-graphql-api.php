@@ -22,7 +22,7 @@ class GraphQLAPI {
      */
     private const ENDPOINT = 'pausatf-graphql';
 
-    public function __construct() {
+    public function register_hooks(): void {
         add_action('init', [$this, 'register_endpoint']);
         add_action('template_redirect', [$this, 'handle_request']);
     }
@@ -478,7 +478,7 @@ class GraphQLAPI {
      * Resolve Grand Prix query
      */
     private function resolve_grand_prix(array $args, array $variables): ?array {
-        $grand_prix = new GrandPrix();
+        $grand_prix = GrandPrix::instance();
 
         $series_id = $args['seriesId'] ?? null;
         $slug = $args['slug'] ?? null;
@@ -637,4 +637,4 @@ GRAPHQL;
 }
 
 // Initialize
-new GraphQLAPI();
+(new GraphQLAPI())->register_hooks();
