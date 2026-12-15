@@ -11,6 +11,8 @@ $password = getenv('PAUSATF_ARCHIVE_WP_TEST_PASSWORD');
 if (!$root || !$url || !$password || !str_starts_with($url, 'http://127.0.0.1:')) {
     throw new RuntimeException('Loopback WordPress test configuration required.');
 }
+// WordPress reads the request host during installation even in CLI fixtures.
+$_SERVER['HTTP_HOST'] = '127.0.0.1:' . parse_url($url, PHP_URL_PORT);
 define('WP_INSTALLING', true);
 require $root . '/wp-load.php';
 if (DB_NAME !== getenv('PAUSATF_ARCHIVE_WP_TEST_DB') || wp_get_environment_type() !== 'local' || is_blog_installed()) {
@@ -26,6 +28,18 @@ foreach (['archive-verifier' => 'administrator', 'archive-subscriber' => 'subscr
 require_once ABSPATH . 'wp-admin/includes/plugin.php';
 $activated = activate_plugin('pausatf-results-manager/pausatf-results.php');
 if (is_wp_error($activated)) { throw new RuntimeException('Fixture plugin activation failed.'); }
+// Check before admin_init can repair a missing schema.
+$tables = $wpdb->get_col('SHOW TABLES');
+foreach (['records', 'pending_records', 'rankings', 'grand_prix_series', 'grand_prix_events', 'grand_prix_standings'] as $suffix) {
+    if (!in_array($wpdb->prefix . 'pausatf_' . $suffix, $tables, true)) {
+        throw new RuntimeException("Activation did not create the $suffix table.");
+    }
+}
+foreach (['webhooks', 'webhook_logs'] as $suffix) {
+    if (in_array($wpdb->prefix . 'pausatf_' . $suffix, $tables, true)) {
+        throw new RuntimeException("Activation created the disabled $suffix table.");
+    }
+}
 update_option('home', $url);
 update_option('siteurl', $url);
 update_option('permalink_structure', '/%postname%/');

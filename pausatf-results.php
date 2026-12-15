@@ -77,8 +77,9 @@ final class Plugin {
     }
 
     public function activate(): void {
-        // Load feature manager first
+        // Fresh activation can run after init, before any optional components have loaded.
         require_once PAUSATF_RESULTS_DIR . 'includes/class-feature-manager.php';
+        FeatureManager::init();
 
         // Create custom database tables (core - always needed)
         require_once PAUSATF_RESULTS_DIR . 'includes/class-listed-sex.php';
@@ -87,27 +88,23 @@ final class Plugin {
 
         // Create additional tables from components (conditionally based on features)
         if (FeatureManager::is_enabled('records_database')) {
-            if (class_exists('PAUSATF\\Results\\RecordsDatabase')) {
-                RecordsDatabase::create_table();
-            }
+            require_once PAUSATF_RESULTS_DIR . 'includes/class-records-database.php';
+            RecordsDatabase::create_table();
         }
 
         if (FeatureManager::is_enabled('ranking_system')) {
-            if (class_exists('PAUSATF\\Results\\RankingSystem')) {
-                RankingSystem::create_table();
-            }
+            require_once PAUSATF_RESULTS_DIR . 'includes/class-ranking-system.php';
+            RankingSystem::create_table();
         }
 
         if (FeatureManager::is_enabled('grand_prix')) {
-            if (class_exists('PAUSATF\\Results\\GrandPrix')) {
-                GrandPrix::create_tables();
-            }
+            require_once PAUSATF_RESULTS_DIR . 'includes/class-grand-prix.php';
+            GrandPrix::create_tables();
         }
 
         if (FeatureManager::is_enabled('webhooks')) {
-            if (class_exists('PAUSATF\\Results\\Webhooks')) {
-                Webhooks::create_tables();
-            }
+            require_once PAUSATF_RESULTS_DIR . 'includes/class-webhooks.php';
+            Webhooks::create_tables();
         }
 
         // Schedule sync cron
