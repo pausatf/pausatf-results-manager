@@ -284,6 +284,18 @@ namespace PAUSATF\Results\Tests {
             self::assertSame([], $this->fired('pausatf_results_imported'));
         }
 
+        public function test_canonical_import_fingerprints_only_records_without_a_source_hash(): void {
+            $service = new CanonicalEventService();
+            $record = ['event_uid' => 'pa-2026-spring-5k', 'name' => 'Spring 5K'];
+            $service->import($record);
+            $service->import(['event_uid' => 'pa-2026-fall-5k', 'name' => 'Fall 5K', 'source_hash' => 'upstream-123']);
+
+            [$spring, $fall] = $GLOBALS['pausatf_test_inserted_posts'];
+            self::assertSame(hash('sha256', wp_json_encode($record)), $spring['meta_input']['_pausatf_source_hash']);
+            self::assertSame('upstream-123', $fall['meta_input']['_pausatf_source_hash']);
+            self::assertSame($record['event_uid'], $spring['meta_input']['_pausatf_event_uid']);
+        }
+
         public function test_canonical_import_fires_once_after_the_commit(): void {
             $result = (new CanonicalEventService())->import([
                 'event_uid' => 'pa-2026-spring-5k',
