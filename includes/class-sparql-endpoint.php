@@ -1338,7 +1338,7 @@ class SPARQLEndpoint {
         $output = fopen('php://temp', 'r+');
 
         // Header row
-        fputcsv($output, $result['head']['vars'], $delimiter);
+        fputcsv($output, $result['head']['vars'], $delimiter, escape: '\\');
 
         // Data rows
         foreach ($result['results']['bindings'] as $binding) {
@@ -1347,7 +1347,7 @@ class SPARQLEndpoint {
                 $value = $binding[$var] ?? null;
                 $row[] = $value ? $value['value'] : '';
             }
-            fputcsv($output, $row, $delimiter);
+            fputcsv($output, $row, $delimiter, escape: '\\');
         }
 
         rewind($output);
