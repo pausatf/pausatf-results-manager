@@ -552,6 +552,7 @@ class AthleteClaim {
         ?>
         <div class="pausatf-claim-form">
             <form id="pausatf-search-claim">
+                <label class="screen-reader-text" for="pausatf-claim-search"><?php esc_html_e('Athlete name', 'pausatf-results'); ?></label>
                 <input type="text" id="pausatf-claim-search" placeholder="<?php esc_attr_e('Search for your name...', 'pausatf-results'); ?>">
                 <button type="submit" class="pausatf-btn"><?php esc_html_e('Search', 'pausatf-results'); ?></button>
             </form>

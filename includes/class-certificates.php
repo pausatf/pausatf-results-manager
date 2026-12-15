@@ -96,9 +96,10 @@ class Certificates {
         ob_start();
         ?>
         <!DOCTYPE html>
-        <html>
+        <html lang="en">
         <head>
             <meta charset="UTF-8">
+            <title><?php echo esc_html($title); ?></title>
             <style>
                 @page { size: landscape; margin: 0; }
                 body {
