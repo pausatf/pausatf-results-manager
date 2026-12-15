@@ -207,6 +207,7 @@ $tabs = [
                                                    <?php checked($is_enabled); ?>
                                                    class="pausatf-feature-checkbox">
                                             <span class="pausatf-slider"></span>
+                                            <span class="screen-reader-text"><?php echo esc_html($feature['name']); ?></span>
                                         </label>
                                         <span class="pausatf-toggle-label">
                                             <?php echo $is_enabled ? esc_html__('Enabled', 'pausatf-results') : esc_html__('Disabled', 'pausatf-results'); ?>

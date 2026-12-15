@@ -49,7 +49,7 @@ const utils = {
      * @returns {string} Formatted time
      */
     formatTime(seconds) {
-        if (seconds == null || isNaN(seconds)) return '--:--';
+        if (seconds == null || Number.isNaN(Number(seconds))) return '--:--';
 
         const hours = Math.floor(seconds / 3600);
         const minutes = Math.floor((seconds % 3600) / 60);
@@ -62,20 +62,15 @@ const utils = {
     },
 
     /**
-     * Parse time string to seconds
+     * Parse seconds or a clock time
      * @param {string} time Time string (HH:MM:SS or MM:SS)
      * @returns {number} Seconds
      */
     parseTime(time) {
-        if (!time || time === '-') return 999999;
+        if (!time || !/^\d+(?::\d+){0,2}(?:\.\d+)?$/.test(time)) return Number.NaN;
 
         const parts = time.split(':').map(Number);
-        if (parts.length === 3) {
-            return parts[0] * 3600 + parts[1] * 60 + parts[2];
-        } else if (parts.length === 2) {
-            return parts[0] * 60 + parts[1];
-        }
-        return 999999;
+        return parts.reduce((seconds, part) => seconds * 60 + part, 0);
     },
 
     /**
@@ -113,9 +108,7 @@ const utils = {
 class ResultsTable {
     #container;
     #table;
-    #rows;
     #countDisplay;
-    #sortColumn = 'place';
     #sortDirection = 'asc';
     #currentFilters = {};
     #perPage = 50;
@@ -127,7 +120,6 @@ class ResultsTable {
     constructor(container) {
         this.#container = container;
         this.#table = container.querySelector('.pausatf-table');
-        this.#rows = this.#table ? Array.from(this.#table.querySelectorAll('tbody tr')) : [];
         this.#countDisplay = container.querySelector('.pausatf-visible-count');
 
         if (this.#table) {
@@ -137,24 +129,38 @@ class ResultsTable {
 
     #init() {
         this.#bindFilters();
-        this.#bindSorting();
-        this.#initPagination();
+        if (this.#table.classList.contains('pausatf-sortable')) {
+            this.#bindSorting();
+        }
+        this.#perPage = Number(this.#container.dataset.perPage) || 50;
+        this.#container.querySelector('[data-action="show-more"]')?.addEventListener('click', () => {
+            this.#currentPage++;
+            this.#applyFilters();
+        });
+        this.#container.addEventListener('pausatf:results-updated', () => {
+            this.#clearSort();
+            this.#currentPage = 1;
+            this.#applyFilters();
+        });
+        this.#applyFilters(false);
     }
 
     #bindFilters() {
         // Division filter
-        const divisionFilter = this.#container.querySelector('#pausatf-division-filter');
+        const divisionFilter = this.#container.querySelector('[data-filter="division"]');
         if (divisionFilter) {
             divisionFilter.addEventListener('change', () => {
+                this.#currentPage = 1;
                 this.#currentFilters.division = divisionFilter.value.toLowerCase();
                 this.#applyFilters();
             });
         }
 
         // Search filter with debounce
-        const searchFilter = this.#container.querySelector('#pausatf-search-filter');
+        const searchFilter = this.#container.querySelector('[data-filter="search"]');
         if (searchFilter) {
             const debouncedSearch = utils.debounce((value) => {
+                this.#currentPage = 1;
                 this.#currentFilters.search = value.toLowerCase();
                 this.#applyFilters();
             }, 300);
@@ -165,10 +171,12 @@ class ResultsTable {
         }
     }
 
-    #applyFilters() {
-        let visibleCount = 0;
+    #applyFilters(announce = true) {
+        const more = this.#container.querySelector('[data-action="show-more"]');
+        const limit = more ? this.#currentPage * this.#perPage : Infinity;
+        let matches = 0;
 
-        this.#rows.forEach((row) => {
+        this.#table.querySelectorAll('tbody tr').forEach((row) => {
             const rowDivision = (row.dataset.division || '').toLowerCase();
             const rowName = (row.dataset.name || '').toLowerCase();
             const rowClub = (row.dataset.club || '').toLowerCase();
@@ -181,36 +189,33 @@ class ResultsTable {
                 rowName.includes(this.#currentFilters.search) ||
                 rowClub.includes(this.#currentFilters.search);
 
-            if (matchesDivision && matchesSearch) {
-                row.classList.remove('hidden');
-                visibleCount++;
-            } else {
-                row.classList.add('hidden');
-            }
+            const match = matchesDivision && matchesSearch;
+            if (match) matches++;
+            row.classList.toggle('hidden', !match || matches > limit);
         });
 
+        const visibleCount = Math.min(matches, limit);
+        if (more) more.hidden = matches <= limit;
         if (this.#countDisplay) {
             this.#countDisplay.textContent = String(visibleCount);
         }
-
-        this.#announce(`Showing ${visibleCount} results`);
+        if (announce) this.#announce(`Showing ${visibleCount} results`);
     }
 
     #bindSorting() {
-        const sortableHeaders = this.#table.querySelectorAll('th.sortable');
-
-        sortableHeaders.forEach((th) => {
+        this.#table.querySelectorAll('th.sortable').forEach((th) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = th.textContent;
+            th.replaceChildren(button);
             th.addEventListener('click', () => this.#handleSort(th));
+        });
+    }
 
-            // Keyboard accessibility
-            th.setAttribute('tabindex', '0');
-            th.setAttribute('role', 'button');
-            th.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    this.#handleSort(th);
-                }
-            });
+    #clearSort() {
+        this.#table.querySelectorAll('th[aria-sort]').forEach((header) => {
+            header.classList.remove('sort-asc', 'sort-desc');
+            header.removeAttribute('aria-sort');
         });
     }
 
@@ -218,11 +223,7 @@ class ResultsTable {
         const sortKey = th.dataset.sort;
         const isAsc = th.classList.contains('sort-asc');
 
-        // Remove sort classes from all headers
-        this.#table.querySelectorAll('th').forEach((header) => {
-            header.classList.remove('sort-asc', 'sort-desc');
-            header.removeAttribute('aria-sort');
-        });
+        this.#clearSort();
 
         // Toggle sort direction
         if (isAsc) {
@@ -235,70 +236,31 @@ class ResultsTable {
             this.#sortDirection = 'asc';
         }
 
-        this.#sortColumn = sortKey;
-        const columnIndex = th.cellIndex;
+        const column = th.cellIndex;
         const direction = isAsc ? -1 : 1;
-
-        // Sort rows
-        const tbody = this.#table.querySelector('tbody');
-        this.#rows.sort((a, b) => {
-            const aCell = a.cells[columnIndex];
-            const bCell = b.cells[columnIndex];
-
-            if (!aCell || !bCell) return 0;
-
-            let aVal = aCell.textContent.trim();
-            let bVal = bCell.textContent.trim();
-
-            // Numeric sorting for place, points
+        // Read and parse each cell once, outside the comparison loop.
+        const tbody = this.#table.tBodies[0];
+        if (!tbody) return;
+        const entries = Array.from(tbody.rows, (row) => {
+            const text = row.cells[column]?.textContent.trim() ?? '';
+            let key = text;
             if (sortKey === 'place' || sortKey === 'points') {
-                const aNum = parseFloat(aVal) || 999999;
-                const bNum = parseFloat(bVal) || 999999;
-                return (aNum - bNum) * direction;
+                key = Number.parseFloat(text.replaceAll(',', ''));
+            } else if (sortKey === 'time') {
+                key = utils.parseTime(text);
             }
-
-            // Time sorting
-            if (sortKey === 'time') {
-                const aTime = utils.parseTime(aVal);
-                const bTime = utils.parseTime(bVal);
-                return (aTime - bTime) * direction;
+            return { row, key };
+        });
+        entries.sort(({ key: a }, { key: b }) => {
+            if (Number.isNaN(a) || Number.isNaN(b)) {
+                return Number.isNaN(a) - Number.isNaN(b);
             }
-
-            // String sorting
-            return aVal.localeCompare(bVal) * direction;
+            return (typeof a === 'string' ? a.localeCompare(b) : a - b) * direction;
         });
 
-        // Re-append sorted rows
-        this.#rows.forEach((row) => tbody.appendChild(row));
-
+        entries.forEach(({ row }) => tbody.appendChild(row));
+        this.#applyFilters(false);
         this.#announce(`Table sorted by ${sortKey}, ${this.#sortDirection}ending`);
-    }
-
-    #initPagination() {
-        if (this.#rows.length > this.#perPage) {
-            // Initially hide rows beyond perPage
-            this.#rows.slice(this.#perPage).forEach((row) => {
-                row.classList.add('pagination-hidden');
-            });
-        }
-
-        const showMoreBtn = this.#container.querySelector('[data-action="show-more"]');
-        if (showMoreBtn) {
-            showMoreBtn.addEventListener('click', () => this.#showMore(showMoreBtn));
-        }
-    }
-
-    #showMore(button) {
-        this.#currentPage++;
-        const showUpTo = this.#currentPage * this.#perPage;
-
-        this.#rows.slice(0, showUpTo).forEach((row) => {
-            row.classList.remove('pagination-hidden');
-        });
-
-        if (showUpTo >= this.#rows.length) {
-            button.hidden = true;
-        }
     }
 
     #announce(message) {
@@ -519,10 +481,7 @@ async function ajaxFilter(eventId, division, search) {
 
         if (data.success) {
             container.querySelector('tbody').innerHTML = data.data.html;
-            const countDisplay = container.querySelector('.pausatf-visible-count');
-            if (countDisplay) {
-                countDisplay.textContent = data.data.count;
-            }
+            container.dispatchEvent(new Event('pausatf:results-updated'));
         }
     } catch (error) {
         console.error('AJAX filter error:', error);

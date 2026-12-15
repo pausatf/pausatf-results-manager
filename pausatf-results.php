@@ -68,7 +68,6 @@ final class Plugin {
     }
 
     private function init_hooks(): void {
-        register_activation_hook(__FILE__, [$this, 'activate']);
         register_deactivation_hook(__FILE__, [$this, 'deactivate']);
 
         add_action('init', [$this, 'init']);
@@ -116,7 +115,8 @@ final class Plugin {
             wp_schedule_event(time(), 'daily', 'pausatf_results_sync');
         }
 
-        flush_rewrite_rules();
+        // Rebuild on the next wp_loaded, once the event type is registered.
+        delete_option('pausatf_results_event_type_owner');
     }
 
     public function deactivate(): void {
@@ -603,6 +603,11 @@ final class Plugin {
         include PAUSATF_RESULTS_DIR . 'admin/views/semantic-web.php';
     }
 }
+
+// Fresh activation includes this file after plugins_loaded has fired.
+register_activation_hook(__FILE__, static function (): void {
+    Plugin::instance()->activate();
+});
 
 // Initialize plugin
 function pausatf_results(): Plugin {
