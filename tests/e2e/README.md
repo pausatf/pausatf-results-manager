@@ -21,6 +21,15 @@ End-to-end tests for the PAUSATF Results Manager WordPress plugin using Docker a
 
 ### Using Docker (Recommended)
 
+Run Compose commands from the repository root. The runner uses www-data (UID 33).
+It reads live test sources from a read-only mount. Keep both tracked .gitignore
+files in place so Docker can mount the writable directories on a fresh checkout.
+Codeception generates actors in a temporary volume and saves reports in the
+project test_results volume. Rebuild the runner when its dependencies change.
+Older volumes can contain root-owned reports. If an overwrite fails, save any
+reports you need and recreate only the project test_results volume. Rebuilding
+the image leaves existing volume permissions unchanged.
+
 1. Start the test environment:
    ```bash
    docker compose up -d
@@ -180,7 +189,7 @@ docker compose exec wordpress bash
 
 ### View test output
 ```bash
-ls tests/_output/
+docker compose run --rm --no-deps test-runner ls -l tests/_output/
 ```
 
 ### Screenshots on failure

@@ -114,7 +114,8 @@ services:
       WEBDRIVER_HOST: chrome
     volumes:
       - ./:/app/plugin:ro
-      - ./tests/e2e/tests:/app/tests
+      - ./tests/e2e/tests:/app/tests:ro
+      - /app/tests/_support/_generated
       - test_results:/app/tests/_output
     networks:
       - pausatf_network

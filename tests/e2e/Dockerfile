@@ -1,10 +1,11 @@
 FROM php:8.6-cli
 
 # Install system dependencies
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     unzip \
     curl \
+    libonig-dev \
     libzip-dev \
     libpng-dev \
     libjpeg-dev \
@@ -12,6 +13,7 @@ RUN apt-get update && apt-get install -y \
     mariadb-client \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j$(nproc) \
+        mbstring \
         pdo_mysql \
         mysqli \
         zip \
@@ -19,7 +21,7 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Composer
-COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 # Set working directory
 WORKDIR /app
@@ -27,17 +29,19 @@ WORKDIR /app
 # Copy composer files first for caching
 COPY composer.json composer.lock ./
 
-# Install PHP dependencies
-RUN composer install --no-scripts --no-autoloader
+RUN composer install --no-interaction --prefer-dist --no-scripts
 
-# Copy test files
-COPY . .
+COPY codeception.yml ./
+COPY tests/*.php tests/*.yml tests/
+COPY tests/_data/*.sql tests/_data/
+COPY tests/_support/*.php tests/_support/
+COPY tests/_support/Helper/*.php tests/_support/Helper/
+COPY tests/acceptance/*.php tests/acceptance/
+COPY tests/api/*.php tests/api/
 
-# Generate autoloader
-RUN composer dump-autoload
+# Only reports and generated Codeception actors need write access.
+RUN install -d -m 0750 -o www-data -g www-data \
+    tests/_output tests/_support/_generated
 
-# Create output directory
-RUN mkdir -p tests/_output && chmod 777 tests/_output
-
-# Default command runs all tests
+USER www-data
 CMD ["vendor/bin/codecept", "run", "--steps"]
