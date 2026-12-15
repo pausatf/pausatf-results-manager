@@ -35,18 +35,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: pausatf/pausatf/.github/actions/codeql@241be5bd74027836d5ed688ee0888cc86528e917
         with:
-          languages: ${{ matrix.language }}
-          config-file: ./.github/codeql/codeql-config.yml
-          queries: security-and-quality
-
-      - name: Autobuild
-        if: matrix.language == 'javascript'
-        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-
-      - name: Analyze
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-        with:
-          category: '/language:${{ matrix.language }}'
+          language: ${{ matrix.language }}

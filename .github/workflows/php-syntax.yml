@@ -26,22 +26,9 @@ jobs:
           php-version: '8.4'
           coverage: none
           tools: composer:v2
-      - name: Check every tracked PHP file
-        shell: bash
-        run: |
-          set -euo pipefail
-          count=0
-          while IFS= read -r -d '' file; do
-            # A compile-time notice is printed before any header. Where errors are
-            # displayed it stops WordPress setting cookies, so fail on one here.
-            output=$(php -d error_reporting=E_ALL -d display_errors=1 -l "./$file" 2>&1) || { echo "$output"; exit 1; }
-            if grep -qE '^(PHP )?(Deprecated|Warning|Notice):' <<<"$output"; then
-              echo "$output"
-              exit 1
-            fi
-            count=$((count + 1))
-          done < <(git ls-files -z '*.php')
-          test "$count" -gt 0
+      - uses: pausatf/pausatf/.github/actions/php-syntax@241be5bd74027836d5ed688ee0888cc86528e917
+        with:
+          strict: 'true'
       - name: Install unit test dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
       - name: Unit tests
