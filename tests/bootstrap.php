@@ -16,6 +16,12 @@ if (!function_exists('__')) {
 
 defined('ARRAY_A') || define('ARRAY_A', 'ARRAY_A');
 
+if (!function_exists('wp_cache_delete')) {
+    function wp_cache_delete($key, $group = '') {
+        return true;
+    }
+}
+
 if (!function_exists('add_shortcode')) {
     function add_shortcode(...$args): void {
     }

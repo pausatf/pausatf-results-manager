@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use PAUSATF\Results\ResultsImporter;
+use PAUSATF\Results\CSVImporter;
 use PAUSATF\Results\Storage\ResultCorrections;
 
 $root = getenv('PAUSATF_ARCHIVE_WP_TEST_PATH');
@@ -152,6 +153,33 @@ $retry = (new ResultsImporter())->import_from_html($corrected, ['event_id' => $i
 check_import(!metadata_exists('post', $id, '_pausatf_pending_result_update'), 'Successful retry left a pending update.');
 check_import($retry['success'] && array_column($rows(), 'club') === ['Club A', 'Club B'], 'Corrected retry failed.');
 check_import(did_action('pausatf_results_imported') === $before_actions + 1, 'Retry must notify listeners once.');
+$csv = tempnam(sys_get_temp_dir(), 'pausatf-fixture');
+check_import($csv !== false, 'Could not create a temporary CSV.');
+try {
+    $csv_importer = new CSVImporter();
+    $existing = $rows();
+    $count = get_post_meta($id, '_pausatf_result_count', true);
+    file_put_contents($csv, "Place,Name,Division Place,Bib,Sex,Time\n3,Zoë Runner,1,008,W,18:30\n4,,2,009,F,18:40\n");
+    check_import(!$csv_importer->import_from_file($csv, ['event_id' => $id, 'replace' => true])['success'], 'Malformed CSV accepted.');
+    check_import($rows() === $existing && get_post_meta($id, '_pausatf_result_count', true) === $count, 'Invalid CSV mutated event.');
+    $source = "Place,Name,Division Place,Bib,Sex,Time\n";
+    for ($i = 3; $i <= 305; ++$i) {
+        $source .= sprintf("%d,Zoë Runner,%d,%05d,W,18:30\n", $i, $i - 2, $i);
+    }
+    file_put_contents($csv, $source);
+    $added = $csv_importer->import_from_file($csv, ['event_id' => $id]);
+    $all = $rows();
+    check_import($added['success'] && $added['imported'] === 303 && count($all) === 305, 'CSV append failed.');
+    check_import(array_slice($all, 0, 2) === $existing && $all[2]['bib'] === '00003', 'CSV changed original IDs or bib.');
+    check_import((int) $all[2]['place'] === 3 && (int) $all[2]['division_place'] === 1, 'CSV lost division place.');
+    check_import((int) get_post_meta($id, '_pausatf_result_count', true) === 305, 'CSV count cache stale.');
+    file_put_contents($csv, "Name,Bib,Place,Time,Sex,Division Place\nZoë Runner,00305,305,18:30,W,303\n");
+    check_import(!$csv_importer->import_from_file($csv, ['event_id' => $id])['success'], 'Duplicate past first page accepted.');
+    check_import($rows() === $all && did_action('pausatf_results_imported') === $before_actions + 2, 'Failed replay changed rows or notified listeners.');
+    check_import(get_permalink($id) === $original_url, 'CSV changed event URL.');
+} finally {
+    unlink($csv);
+}
 
 // The upload form supplies only a filename. A renamed retry has the same bytes.
 $upload = str_replace('Replacement', 'Undated ' . wp_generate_uuid4(), $corrected);

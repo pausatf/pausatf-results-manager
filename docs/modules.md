@@ -74,7 +74,8 @@ Settings tabs:
 | Legacy HTML by URL or upload | Import screen (URL or file), `POST /pausatf/v1/import`, the sync | `ResultsImporter` | Detects table, fixed-width and Word-generated HTML. Replaces the event's existing results. |
 | Scheduled sync and batch | `pausatf_results_sync`, `pausatf_batch_import` | `ResultsImporter` | Reads the file listing at `PAUSATF_LEGACY_SOURCE_URL`. |
 | Canonical event JSON | `POST /pausatf/v1/events/import`, the calendar command | `CanonicalEventService`, then `ResultsRepository` | Creates or updates the event by `event_uid`. Links athletes by source identifier. Sets PAUSATF Site's start, timezone and state keys when that module is loaded. |
-| CSV, Hy-Tek | Race Director Portal; code | `CSVImporter`, `HyTekImporter` | |
+| CSV | Race Director Portal upload handler and site code | `CSVImporter`, then `ResultsRepository` | [Validation and recovery](reference.md#csv-imports). |
+| Hy-Tek | Race Director Portal and site code | `HyTekImporter` | |
 | RunSignUp, Athlinks, timing systems | Code | Each class | Placement time follows the event's stated basis. |
 | UltraSignUp | Code | `UltraSignupImport` | |
 

@@ -97,6 +97,18 @@ final class ResultsDownloadsTest extends TestCase {
         self::assertSame([], $GLOBALS['download_headers']);
     }
 
+    public function test_quotes_and_trailing_backslashes_round_trip_without_shifting_columns(): void {
+        require __DIR__ . '/../includes/class-data-exporter.php';
+        $name = 'Lee \\"L", West\\';
+        $GLOBALS['wpdb']->db->prepare('UPDATE wp_pausatf_results SET athlete_name = ? WHERE id = 1')->execute([$name]);
+        ob_start();
+        DataExporter::instance()->export_csv(1);
+        $row = str_getcsv(explode("\n", ob_get_clean())[1], ',', '"', '');
+        self::assertCount(10, $row);
+        self::assertSame($name, $row[1]);
+        self::assertSame('003', $row[7]);
+    }
+
     public function test_repeated_calendar_meta_does_not_duplicate_finishers(): void {
         require __DIR__ . '/../includes/class-data-exporter.php';
         $GLOBALS['wpdb']->db->exec("INSERT INTO wp_postmeta VALUES (1,'_pausatf_event_start','1998-09-12 08:00:00')");

@@ -134,7 +134,7 @@ class DataExporter {
             'Bib',
             'Event',
             'Date',
-        ], escape: '\\');
+        ], escape: '');
 
         // Data
         foreach ($results as $row) {
@@ -149,7 +149,7 @@ class DataExporter {
                 self::csv_text($row['bib'] ?? ''),
                 self::csv_text($row['event_name'] ?? ''),
                 self::csv_text($row['event_date'] ?? ''),
-            ], escape: '\\');
+            ], escape: '');
         }
 
         fclose($output);

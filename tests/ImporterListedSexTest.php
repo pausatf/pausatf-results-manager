@@ -150,14 +150,23 @@ namespace PAUSATF\Results\Tests {
                 }
                 public function execute_query(string $sql, ?array $params = null): bool|object {
                     if (str_starts_with($sql, 'SELECT')) {
-                        return new class($params[0]) {
-                            public function __construct(private int $event) {}
-                            public function fetch_assoc(): array { return ['ID' => $this->event]; }
+                        $value = str_contains($sql, 'COUNT(*)') ? ['total' => count($this->rows)] : ['ID' => $params[0]];
+                        return new class($value) {
+                            public function __construct(private array $value) {}
+                            public function fetch_assoc(): array { return $this->value; }
                             public function fetch_all(int $mode): array { return []; }
                         };
                     }
+                    if (str_starts_with($sql, 'UPDATE `wp_postmeta`') || str_starts_with($sql, 'INSERT INTO `wp_postmeta`')) {
+                        return update_post_meta($params[1], $params[2], $params[0]);
+                    }
                     if (preg_match('/^INSERT INTO `wp_pausatf_results` \((.*?)\) VALUES/', $sql, $matches)) {
-                        $this->rows[] = array_combine(explode(', ', str_replace('`', '', $matches[1])), $params);
+                        $keys = explode(', ', str_replace('`', '', $matches[1]));
+                        $this->affected_rows = 0;
+                        foreach (array_chunk($params, count($keys)) as $values) {
+                            $this->rows[] = array_combine($keys, $values);
+                            ++$this->affected_rows;
+                        }
                     }
                     return true;
                 }
