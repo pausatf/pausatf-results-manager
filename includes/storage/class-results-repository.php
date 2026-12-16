@@ -353,6 +353,21 @@ class ResultsRepository {
                 }
             }
         }
+        if (!$replace && $format === 'html') {
+            foreach ($results as $index => $row) {
+                if (!isset($row['age_group_raw'])) {
+                    continue;
+                }
+                $identified[$keys[$index]] = $index + 1;
+                $identified['grouped-table'] = 1;
+                // Earlier “Division” reports retained the age. “Age Group” overwrote it
+                // with all the digits of the group cell, including the printed rank.
+                $row['athlete_age'] ??= 0; // The old parser cast an empty Age cell to zero.
+                $identified[self::group_identity($row)] = $index + 1;
+                $row['athlete_age'] = (int) preg_replace('/\D/', '', $row['age_group_raw']);
+                $identified[self::group_identity($row)] = $index + 1;
+            }
+        }
         $digest = ResultFields::batch_digest($keys);
         if (!$replace && $format === 'html' && $repeated_headers) {
             // Older imports counted repeated headings as bibless finishers. Compare both
@@ -741,13 +756,20 @@ class ResultsRepository {
     }
 
     /**
-     * Match uploads from before the parser retained printed hometowns.
+     * Ignore presentation differences in hometowns and the printed group. Parsed group fields remain part of the key.
      * @param array<string,mixed> $row
      * @return array<string,mixed>
      */
     private static function html_identity(array $row): array {
-        unset($row['city_raw'], $row['state_raw']);
+        unset($row['city_raw'], $row['state_raw'], $row['age_group_raw']);
         return $row;
+    }
+
+    /** @param array<string,mixed> $row */
+    private static function group_identity(array $row): string {
+        return 'group:' . ResultFields::csv_fingerprint(array_intersect_key($row, array_flip([
+            'place', 'athlete_name', 'athlete_age', 'bib', 'time_display', 'pace',
+        ])));
     }
 
     /** @param array<string,mixed> $row */
@@ -786,6 +808,11 @@ class ResultsRepository {
             $key = $source['row'] ?? null;
             if (is_string($raw['source_line'] ?? null) && is_string($raw['sex'] ?? null)
                 && isset($identified[ResultFields::printout_key($raw['source_line'], $raw['sex'])])) {
+                throw new RepeatedUploadResult();
+            }
+            if (isset($identified['grouped-table']) && is_array($raw) && !isset($raw['age_group_raw'])
+                && ($source === null || ($source['format'] ?? '') === 'html')
+                && isset($identified[self::group_identity($raw)])) {
                 throw new RepeatedUploadResult();
             }
             if ($road) {

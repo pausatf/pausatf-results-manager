@@ -263,6 +263,85 @@ HTML;
         $this->assertCount(1, $report->repeated_headers);
     }
 
+    public function testOverallTableSeparatesAgeFromRankedAgeGroup(): void
+    {
+        foreach (['DIV PL', 'Division', 'Age Group'] as $label) {
+            $heading = '<tr><td>Place</td><td>Name</td><td>City</td><td>Age</td><td>' . $label . '</td><td>Time</td><td>Pace</td></tr>';
+            $html = '<table>' . $heading
+                . '<tr><td>57</td><td>Runner</td><td>Davis</td><td>43</td><td> 7 F 40- 44 </td><td>18:00</td><td>5:48</td></tr>'
+                . str_replace($label, 'Age Group', $heading)
+                . '<tr><td>58</td><td>Other</td><td></td><td>&nbsp;</td><td>2 0- 0</td><td>18:03</td><td>5:49</td></tr></table>';
+            $report = $this->parser->parse($html);
+            $this->assertSame([], $report->errors);
+            $this->assertCount(1, $report->repeated_headers);
+            $this->assertSame([57, 58], array_column($report->results, 'place'));
+            $this->assertSame([43, null], array_column($report->results, 'athlete_age'));
+            $this->assertSame(['F', null], array_column($report->results, 'sex'));
+            $this->assertSame([7, 2], array_column($report->results, 'division_place'));
+            $this->assertSame('F 40-44', $report->results[0]['division']);
+            $this->assertSame(' 7 F 40- 44 ', $report->results[0]['age_group_raw']);
+        }
+    }
+
+    public function testCityAndBibAreOptionalAndAnEmptyGroupRemainsEmpty(): void
+    {
+        $report = $this->parser->parse('<table><tr><td>Place</td><td>Name</td><td>Age</td><td>Age Group</td><td>Time</td><td>Pace</td></tr>'
+            . '<tr><td>1</td><td>Example</td><td>29</td><td></td><td>17:19</td><td>5:34</td></tr></table>');
+        $this->assertSame([], $report->errors);
+        $this->assertSame(29, $report->results[0]['athlete_age']);
+        $this->assertNull($report->results[0]['division_place']);
+        $this->assertNull($report->results[0]['sex']);
+    }
+
+    public function testNamedDivisionAndUnrankedAgeGroupAreDistinct(): void
+    {
+        $html = '<table><tr><th>Place</th><th>Name</th><th>Age</th><th>Division</th><th>Time</th><th>Pace</th></tr>'
+            . '<tr><td>1</td><td>Example</td><td>46</td><td>Masters</td><td>19:00</td><td>6:07</td></tr></table>';
+        $this->assertSame('Masters 40+', $this->parser->parse($html)->results[0]['division']);
+        $unranked = str_replace(['Division', 'Masters'], ['Age Group', '45-49'], $html);
+        $result = $this->parser->parse($unranked)->results[0];
+        $this->assertSame(46, $result['athlete_age']);
+        $this->assertSame('45-49', $result['division']);
+        $this->assertNull($result['division_place']);
+    }
+
+    public function testUnrankedAgeBandValuesAreParsedUnderLegacyGroupHeadings(): void
+    {
+        foreach (['DIV PL', 'Division'] as $label) {
+            $html = '<table><tr><th>Place</th><th>Name</th><th>Age</th><th>' . $label . '</th><th>Time</th><th>Pace</th></tr>'
+                . '<tr><td>12</td><td>Example</td><td>43</td><td>F 40-44</td><td>19:00</td><td>6:07</td></tr></table>';
+            $report = $this->parser->parse($html);
+            $this->assertSame([], $report->errors);
+            $this->assertSame(43, $report->results[0]['athlete_age']);
+            $this->assertSame('F', $report->results[0]['sex']);
+            $this->assertSame('F 40-44', $report->results[0]['division']);
+            $this->assertNull($report->results[0]['division_place']);
+        }
+    }
+
+    public function testSectionSexSurvivesMissingValuesAndConflictsStopImport(): void
+    {
+        $html = '<html><body><h2>Women</h2><table><tr><th>Place</th><th>Name</th><th>Age</th><th>Age Group</th><th>Time</th><th>Pace</th></tr>'
+            . '<tr><td>7</td><td>Example</td><td>46</td><td>2 45-49</td><td>19:00</td><td>6:07</td></tr></table></body></html>';
+        $this->assertSame('F', $this->parser->parse($html)->results[0]['sex']);
+        $this->assertSame('F', $this->parser->parse(str_replace('2 45-49', '', $html))->results[0]['sex']);
+        $this->assertTrue($this->parser->parse(str_replace('2 45-49', '2 M 45-49', $html))->has_errors());
+        $links = str_replace('<h2>Women</h2>', '<p><a href="#">Men</a> | <a href="#">Women</a></p>', $html);
+        $this->assertNull($this->parser->parse($links)->results[0]['sex']);
+        $this->assertSame('F', $this->parser->parse(str_replace('2 45-49', '2 F 45-49', $links))->results[0]['sex']);
+    }
+
+    public function testPrintedRanksSurviveAReportedDiscrepancy(): void
+    {
+        $html = '<table><tr><th>Place</th><th>Name</th><th>Age</th><th>Age Group</th><th>Time</th><th>Pace</th></tr>'
+            . '<tr><td>7</td><td>Example</td><td>36</td><td>8 M 1-99</td><td>19:00</td><td>6:07</td></tr></table>';
+        $report = $this->parser->parse($html);
+        $this->assertSame([], $report->errors);
+        $this->assertCount(1, $report->warnings);
+        $this->assertSame(7, $report->results[0]['place']);
+        $this->assertSame(8, $report->results[0]['division_place']);
+    }
+
     public function testGetPriority(): void
     {
         $this->assertEquals(20, $this->parser->get_priority());

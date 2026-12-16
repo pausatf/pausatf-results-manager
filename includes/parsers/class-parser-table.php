@@ -9,12 +9,14 @@ namespace PAUSATF\Results\Parsers;
 
 use DOMDocument;
 use DOMXPath;
+use PAUSATF\Results\ListedSex;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
 require_once __DIR__ . '/class-parser-pre.php';
+require_once dirname(__DIR__) . '/class-listed-sex.php';
 
 /**
  * Parser for HTML table formatted results
@@ -221,6 +223,7 @@ class ParserTable implements ParserInterface {
         $event = null;
 
         foreach ($tables as $table) {
+            $section_sex = null;
             // Check for division header before this table
             $previous = $table->previousSibling;
             while ($previous) {
@@ -235,6 +238,11 @@ class ParserTable implements ParserInterface {
                     // Check for sex markers
                     if (preg_match('/\b(men|women|male|female)\b/i', $text, $sex_match)) {
                         $current_sex = strtolower($sex_match[1]) === 'women' || strtolower($sex_match[1]) === 'female' ? 'F' : 'M';
+                        // Overall reports often link to both men's and women's lists above the table.
+                        if (!$xpath->evaluate('boolean(self::a | .//a | self::table | .//table | .//nav)', $previous)
+                            && !preg_match('/\b(men|male)\b.*\b(women|female)\b|\b(women|female)\b.*\b(men|male)\b/is', $text)) {
+                            $section_sex = $current_sex;
+                        }
                     }
 
                     break;
@@ -250,17 +258,23 @@ class ParserTable implements ParserInterface {
 
             $place_column = null;
             $event_column = null;
+            $group_column = null;
             foreach ($rows as $row_number => $row) {
                 $cells = $xpath->query('.//td|.//th', $row);
                 $cell_values = [];
+                $group = null;
                 $check_labels = !$labels || $row_number < 2;
 
                 foreach ($cells as $column => $cell) {
                     $field = $headers[$column] ?? null;
-                    $check_labels = $check_labels || self::label($cell->textContent) === 'event';
+                    $text = $cell->textContent;
+                    if ($column === $group_column) {
+                        $group = $text;
+                    }
+                    $check_labels = $check_labels || self::label($text) === 'event';
                     $cell_values[] = $field === 'city_raw' || $field === 'state_raw'
-                        ? $cell->textContent
-                        : trim(preg_replace('/\s+/', ' ', $cell->textContent));
+                        ? $text
+                        : trim(preg_replace('/\s+/', ' ', $text));
                 }
 
                 // A title can resemble a header. Check later Event headings even when
@@ -292,6 +306,7 @@ class ParserTable implements ParserInterface {
                         }
                         $place_column = array_search('place', $headers, true);
                         $labels = $cell_values;
+                        $group_column = self::group_column($labels);
                     }
                     $is_first_row = false;
                     continue;
@@ -305,7 +320,7 @@ class ParserTable implements ParserInterface {
 
                 // Parse result row
                 $result = $this->parse_result_row($cell_values, $headers, $current_division, $current_sex);
-                if ($result && $labels && $this->repeats_heading($cell_values, $labels)) {
+                if ($result && $labels && $this->repeats_heading($cell_values, $labels, $group_column)) {
                     if (!$results->repeated_headers) {
                         $results->add_warning(__('Skipped repeated table headings. Check the finisher count.', 'pausatf-results'));
                     }
@@ -323,6 +338,24 @@ class ParserTable implements ParserInterface {
                     }
                 }
                 if ($result) {
+                    if ($group_column !== null) {
+                        $fields = self::ranked_group($cell_values, $group_column, $group, $labels[$group_column] ?? '', $section_sex);
+                        if ($fields === null) {
+                            $results->add_error(sprintf(
+                                /* translators: %d is the row number in a results table. */
+                                __('Check the age and division in table row %d.', 'pausatf-results'), $row_number + 1
+                            ));
+                            continue;
+                        }
+                        $result = $fields + $result;
+                        if (($result['division_place'] ?? 0) > $result['place']) {
+                            $results->add_warning(sprintf(
+                                /* translators: %d is a row number in the original report. */
+                                __('The division place exceeds the overall place in table row %d. Check the printed ranks.', 'pausatf-results'),
+                                $row_number + 1
+                            ));
+                        }
+                    }
                     $first_result_header ??= $rows ? $rows->item(0) : null;
                     $results->add_result($result);
                 } elseif (is_int($place_column) && preg_match('/^\d+\.?$/D', $cell_values[$place_column] ?? '')) {
@@ -342,6 +375,62 @@ class ParserTable implements ParserInterface {
         $results->divisions = array_unique(array_column($results->results, 'division'));
 
         libxml_clear_errors();
+    }
+
+    /**
+     * These overall reports print rank, sex and age band together immediately after Age.
+     * Restrict the heading aliases to this layout so a standalone Division stays intact.
+     *
+     * @param list<string> $labels
+     */
+    private static function group_column(array $labels): ?int {
+        $lower = array_map(self::label(...), $labels);
+        $index = array_search('age', $lower, true);
+        if ($index === false || $index < 2 || !in_array($lower[0], ['place', 'place*'], true) || $lower[1] !== 'name'
+            || !in_array(array_slice($lower, 2, $index - 2), [[], ['city'], ['bib no'], ['city', 'bib no']], true)
+            || !in_array($lower[$index + 1] ?? '', ['age group', 'div pl', 'division'], true)
+            || ($lower[$index + 2] ?? '') !== 'time' || !in_array($lower[$index + 3] ?? '', ['pace', 'heat'], true)
+            || !in_array(array_slice($lower, $index + 4), [[], ['']], true)) {
+            return null;
+        }
+        return $index + 1;
+    }
+
+    /**
+     * @param list<string> $cells
+     * @return array<string,mixed>|null Fields overriding the legacy interpretation, or null on a bad row.
+     */
+    private static function ranked_group(
+        array $cells, int $index, ?string $raw, string $heading, ?string $section_sex
+    ): ?array {
+        $age = self::label($cells[$index - 1] ?? '');
+        if ($raw === null || !isset($cells[$index + 2]) || self::label($cells[$index + 1]) === ''
+            || ($age !== '' && (!ctype_digit($age) || (int) $age > 120))) {
+            return null;
+        }
+        // A named Division (such as Masters) isn't a combined rank and age band.
+        if (self::label($heading) !== 'age group'
+            && !preg_match('/^\s*(?:\d+\s+\S|[A-Za-z]{1,20}\s+\d{1,3}\s*-|\d{1,3}\s*-)/u', $raw)) {
+            return [];
+        }
+        $fields = ['athlete_age' => $age === '' ? null : (int) $age, 'age_group_raw' => $raw];
+        if (self::label($raw) === '') {
+            return $fields + ['division' => null, 'division_place' => null, 'sex' => $section_sex];
+        }
+        if (!preg_match('/^\s*(?:(\d+)\s+)?(?:([A-Za-z]{1,20})\s+)?(\d{1,3})\s*-\s*(\d{1,3})\s*$/uD', $raw, $parts)
+            || ($parts[1] !== '' && (int) $parts[1] < 1) || (int) $parts[1] > 65535 || (int) $parts[3] > (int) $parts[4]
+            || (int) $parts[4] > 120 || ($age !== '' && ((int) $age < (int) $parts[3] || (int) $age > (int) $parts[4]))) {
+            return null;
+        }
+        $sex = $parts[2] === '' ? $section_sex : $parts[2];
+        if ($section_sex !== null && ListedSex::category($sex) !== $section_sex) {
+            return null;
+        }
+        return $fields + [
+            'sex' => $sex,
+            'division_place' => $parts[1] === '' ? null : (int) $parts[1],
+            'division' => trim($sex . ' ' . $parts[3] . '-' . $parts[4]),
+        ];
     }
 
     /** Compare labels and event values without changing the printed result fields. */
@@ -375,11 +464,14 @@ class ParserTable implements ParserInterface {
      * @param list<string> $cells
      * @param list<string> $labels
      */
-    private function repeats_heading(array $cells, array $labels): bool {
+    private function repeats_heading(array $cells, array $labels, ?int $group_column = null): bool {
         if (count($cells) !== count($labels)) {
             return false;
         }
         foreach ($labels as $index => $label) {
+            if ($index === $group_column && in_array(self::label($cells[$index]), ['div pl', 'division', 'age group'], true)) {
+                continue;
+            }
             if (strcasecmp(trim($cells[$index]), $label) !== 0
                 && self::label($cells[$index]) !== self::label($label)) {
                 return false;

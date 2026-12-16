@@ -1549,6 +1549,85 @@ namespace PAUSATF\Results\Tests {
             self::assertSame([[42, 4], [42, 2]], $this->fired('pausatf_results_imported'));
         }
 
+        public function test_ranked_age_groups_reject_historical_replays_and_partial_replacements(): void {
+            $this->existing_results();
+            $options = ['event_id' => 42, 'results_only' => true];
+            $importer = new ResultsImporter();
+            $heading = '<tr><th>Place</th><th>Name</th><th>City</th><th>Age</th><th>Division</th><th>Time</th><th>Pace</th></tr>';
+            $row = '<tr><td>8</td><td>Ann Runner</td><td>Oakland</td><td>43</td><td>2 F 40-44</td><td>17:00</td><td>5:28</td></tr>';
+            $html = '<table>' . $heading . $row . str_replace('Division', 'Age Group', $heading) . '</table>';
+            $old = new \PAUSATF\Results\Parsers\ParsedResults();
+            $old->add_result(['place' => 8, 'athlete_name' => 'Ann Runner', 'athlete_age' => 43,
+                'division' => '2 F 40-44', 'time_display' => '17:00', 'time_seconds' => 1020, 'pace' => '5:28']);
+            $old->add_result(['place' => 0, 'athlete_name' => 'Name', 'athlete_age' => 0,
+                'division' => 'Age Group', 'time_display' => 'Time', 'pace' => 'Pace']);
+            self::assertIsInt((new ResultsRepository())->store_upload(42, $old->results, true, 'html'));
+            $saved = $this->db->results[42];
+            self::assertFalse($importer->import_from_html($html, $options)['success']);
+            self::assertSame($saved, $this->db->results[42]);
+
+            $renamed = str_replace('Division', 'Age Group', $html);
+            self::assertFalse($importer->import_from_html($renamed, $options)['success']);
+            self::assertSame($saved, $this->db->results[42]);
+            $replace = $options + ['replace' => true];
+            self::assertTrue($importer->import_from_html($html, $replace)['success']);
+            $correct = $this->db->results[42];
+            self::assertCount(1, $correct);
+            self::assertSame(43, $correct[0]['athlete_age']);
+            self::assertSame(2, $correct[0]['division_place']);
+            self::assertSame('F', $correct[0]['sex']);
+            self::assertSame('2 F 40-44', json_decode($correct[0]['raw_data'], true)['age_group_raw']);
+            self::assertFalse($importer->import_from_html(str_replace('Division', 'Age Group', $html), $options)['success']);
+            foreach (['0 F 40-44', '2 F 40-39', '2 F 50-54', '65536 F 40-44', '2 F 40-'] as $bad) {
+                self::assertFalse($importer->import_from_html(str_replace('2 F 40-44', $bad, $html), $replace)['success']);
+            }
+            $truncated = '<table>' . $heading . $row . '<tr><td>9</td><td>Other</td><td>Oakland</td><td>27</td></tr></table>';
+            self::assertFalse($importer->import_from_html($truncated, $replace)['success']);
+            self::assertSame($correct, $this->db->results[42]);
+            self::assertSame([[42, 2], [42, 1]], $this->fired('pausatf_results_imported'));
+        }
+
+        public function test_repeated_bib_is_detected_across_an_age_group_heading_change(): void {
+            $this->existing_results();
+            $old = new \PAUSATF\Results\Parsers\ParsedResults();
+            $old->add_result(['place' => 17, 'athlete_name' => 'Example', 'athlete_age' => 36, 'bib' => '007',
+                'division' => '2 F 35-39', 'time_display' => '18:00', 'time_seconds' => 1080, 'pace' => '5:48']);
+            self::assertIsInt((new ResultsRepository())->store_upload(42, $old->results, true, 'html'));
+            $saved = $this->db->results[42];
+            $head = '<table><tr><th>Place</th><th>Name</th><th>Bib No</th><th>Age</th><th>Age Group</th><th>Time</th><th>Pace</th></tr>';
+            $row = '<tr><td>17</td><td>Example</td><td>007</td><td>36</td><td>2 F 35-39</td><td>18:00</td><td>5:48</td></tr>';
+            $other = str_replace(['17', '007', 'Example'], ['18', '008', 'Other'], $row);
+            $importer = new ResultsImporter();
+            $options = ['event_id' => 42, 'results_only' => true];
+            self::assertFalse($importer->import_from_html($head . $row . $other . '</table>', $options)['success']);
+            self::assertSame($saved, $this->db->results[42]);
+            $legacy = $old->results[0];
+            $legacy['athlete_age'] = 23539;
+            $legacy['division'] = 'Open';
+            $this->db->results[42][0]['raw_data'] = json_encode($legacy);
+            self::assertFalse($importer->import_from_html($head . $row . '</table>', $options)['success']);
+            self::assertTrue($importer->import_from_html($head . $other . '</table>', $options)['success']);
+            self::assertCount(2, $this->db->results[42]);
+        }
+
+        public function test_an_empty_age_matches_the_old_zero_in_a_division_upload(): void {
+            $this->existing_results();
+            foreach (['', '007'] as $bib) {
+                $old = new \PAUSATF\Results\Parsers\ParsedResults();
+                $old->add_result(['place' => 12, 'athlete_name' => 'Runner', 'athlete_age' => 0, 'bib' => $bib ?: null,
+                    'division' => '2 F 40-44', 'time_display' => '19:00', 'time_seconds' => 1140, 'pace' => '6:07']);
+                self::assertIsInt((new ResultsRepository())->store_upload(42, $old->results, true, 'html'));
+                $saved = $this->db->results[42];
+                $html = '<table><tr><th>Place</th><th>Name</th>' . ($bib ? '<th>Bib No</th>' : '')
+                    . '<th>Age</th><th>Age Group</th><th>Time</th><th>Pace</th></tr><tr><td>12</td><td>Runner</td>'
+                    . ($bib ? '<td>007</td>' : '') . '<td></td><td>2 F 40-44</td><td>19:00</td><td>6:07</td></tr></table>';
+                $result = (new ResultsImporter())->import_from_html($html, ['event_id' => 42, 'results_only' => true]);
+                self::assertFalse($result['success']);
+                self::assertStringContainsString('already been imported', $result['error']);
+                self::assertSame($saved, $this->db->results[42]);
+            }
+        }
+
         public function test_printed_cities_survive_without_changing_upload_identity(): void {
             $this->existing_results();
             $options = ['event_id' => 42, 'results_only' => true, 'replace' => true];

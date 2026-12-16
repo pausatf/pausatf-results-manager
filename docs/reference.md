@@ -141,6 +141,8 @@ The preview, source check and import notice show the first parser warning. When 
 
 The table importer retains the decoded text of cells headed **City** and **State** in the private source fields `raw_data.city_raw` and `raw_data.state_raw`. An empty cell stays empty. A missing column produces no field. Printed hometowns do not set the event venue or distinguish uploads of the same performance. Keep the original HTML with its checksum for review.
 
+In historical overall tables, **Age** can be followed by a combined **Age Group**, **Div Pl** or **Division** cell before **Time** and **Pace** or **Heat**. For example, `7 F 40-44` records seventh in the printed F 40-44 division. The athlete’s age comes from the separate Age column. The original group cell stays in `raw_data.age_group_raw`. Check printed rank discrepancies and missing categories against the original. A truncated row, contradictory age band or conflicting category stops the import. Existing events require separate review.
+
 ### Fixed-width HTML results
 
 Use one race per document. The importer reads individual finishers from `<pre>` sections. It accepts UTF-8 and can convert a declared Windows-1252 or ISO-8859-1 source. Keep the original file separately. Each accepted row stores its decoded text in `raw_data.source_line`. HTML tags and original file bytes are not stored there.
