@@ -46,6 +46,11 @@ final class PublicResultsWpdb {
         return $this->db->query($sql)->fetchAll($mode === ARRAY_A ? \PDO::FETCH_ASSOC : \PDO::FETCH_OBJ);
     }
 
+    public function get_col(string $sql): array {
+        ++$this->queries;
+        return $this->db->query($sql)->fetchAll(\PDO::FETCH_COLUMN);
+    }
+
     public function get_var(string $sql): mixed {
         ++$this->queries;
         if (str_starts_with($sql, 'SELECT ENGINE FROM information_schema.tables')) {

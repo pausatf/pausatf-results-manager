@@ -973,6 +973,29 @@ try {
     delete_option('pausatf_usatf_api_secret');
 }
 
+// An explicitly supplied UID must remain usable even when the HTML has no date or URL.
+$uid_options = ['event_uid' => 'fixture-' . wp_generate_uuid4()];
+$uid_page = '<h1>UID fixture</h1><table><tr><th>Place</th><th>Name</th><th>Time</th></tr>'
+    . '<tr><td>1</td><td>Fixture Runner</td><td>17:02</td></tr></table>';
+$uid_first = (new ResultsImporter())->import_from_html($uid_page, $uid_options);
+$uid_again = (new ResultsImporter())->import_from_html($uid_page, $uid_options);
+check_import($uid_first['success'] && $uid_again['success'] && $uid_first['event_id'] === $uid_again['event_id']
+    && get_post_meta($uid_first['event_id'], '_pausatf_event_uid', true) === $uid_options['event_uid'],
+    'A second import lost its supplied UID.');
+
+// Simulate an independent writer after this request has cached the original source.
+$warm_url = 'https://example.test/' . wp_generate_uuid4() . '.html';
+$warm_id = wp_insert_post(['post_title' => 'Warm fixture', 'post_type' => 'pausatf_event', 'post_status' => 'private',
+    'meta_input' => ['_pausatf_source_url' => $warm_url, '_pausatf_event_date' => 'March 1, 2026']]);
+check_import($warm_id && get_post_meta($warm_id, '_pausatf_source_url', true) === $warm_url, 'Source cache setup failed.');
+check_import($wpdb->update($wpdb->postmeta, ['meta_value' => $warm_url . '?moved'],
+    ['post_id' => $warm_id, 'meta_key' => '_pausatf_source_url']) === 1, 'Source move failed.');
+$warm_source = new \PAUSATF\Results\Parsers\ParsedResults();
+$warm_source->event_name = 'Warm fixture';
+$warm_source->event_date = '2026-03-01';
+$warm_match = \PAUSATF\Results\Storage\ResultsRepository::resolve_event($warm_source, ['source_url' => $warm_url], hash('sha256', 'warm'));
+check_import(is_wp_error($warm_match) && $warm_match->get_error_code() === 'event_review_needed', 'A stale URL allowed replacement.');
+
 // A scheduled import must leave existing and concurrently edited competitions alone.
 $background_results = static function (string $name): array {
     $page = '<h1>' . $name . '</h1><p>March 1, 2026</p>'
@@ -1059,7 +1082,7 @@ check_import($published['success'] && get_post_status($published['event_id']) ==
 
 // Serve a synthetic page through WordPress's HTTP API. Preview must leave all rows in place.
 require_once PAUSATF_RESULTS_DIR . 'admin/class-admin-import.php';
-$review_url = PAUSATF_LEGACY_SOURCE_URL . '2001/fixture-' . wp_generate_uuid4() . '.html';
+$review_url = PAUSATF_LEGACY_SOURCE_URL . '2001/fixture%20race-' . wp_generate_uuid4() . '.html';
 $review_page = '<h1>Review fixture</h1><table><tr><th>Place</th><th>Name</th><th>Time</th></tr>'
     . '<tr><td>1</td><td>Review Runner</td><td>15:30</td></tr></table>';
 $serve_review = static function ($pre, $args, $url) use ($review_url, &$review_page) {
@@ -1095,6 +1118,56 @@ try {
     check_import($check['success'] && str_contains($check['message'], 'Source only: 1. Live only: 1.'), 'Changed performance missed.');
     check_import($log === $log_snapshot() && $saved === $saved_rows() && did_action('pausatf_results_imported') === $actions,
         'Source review modified history or notified listeners.');
+    check_import(get_post_meta($event, '_pausatf_source_url', true) === $review_url, 'Encoded source URL changed.');
+    $mirror = (new ResultsImporter())->import_from_html(str_replace('15:31', '15:30', $review_page), [
+        'source_url' => str_replace('2001/', '2000/2001/', $review_url),
+    ]);
+    check_import(!$mirror['success'] && $saved === $saved_rows(), 'Mirror became a second event.');
+    wp_update_post(['ID' => $event, 'post_status' => 'private']);
+    $retry = (new ResultsImporter())->import_from_url($review_url);
+    check_import($retry['success'] && $retry['event_id'] === $event && get_post_status($event) === 'private'
+        && $saved_rows()[0]['time_display'] === '15:31', 'Private source replacement changed identity or status.');
+    // A second writer can withdraw a post after the row commit, while this request
+    // still has the previously published post in its local WordPress cache.
+    wp_update_post(['ID' => $event, 'post_status' => 'publish']);
+    $withdraw = static function ($meta_id, $post_id, $key) use ($wpdb, $event) {
+        if ((int) $post_id === $event && $key === '_pausatf_result_count') {
+            $wpdb->update($wpdb->posts, ['post_status' => 'private'], ['ID' => $event]);
+        }
+    };
+    $review_page = str_replace('</table>', '<tr><td>2</td><td>Second Runner</td><td>16:10</td></tr></table>', $review_page);
+    $notifications = did_action('pausatf_results_imported');
+    add_action('updated_post_meta', $withdraw, 10, 3);
+    try {
+        $changed = (new ResultsImporter())->import_from_url($review_url);
+    } finally {
+        remove_action('updated_post_meta', $withdraw, 10);
+    }
+    wp_cache_delete($event, 'posts');
+    check_import(!$changed['success'] && get_post_status($event) === 'private' && count($saved_rows()) === 2
+        && did_action('pausatf_results_imported') === $notifications, 'A concurrent withdrawal was lost.');
+    $marker = get_post_meta($event, '_pausatf_pending_result_update', true);
+    check_import(($marker['requested_status'] ?? '') === 'publish', 'Withdrawal lost the pending review marker.');
+    $pending_mirror = (new ResultsImporter())->import_from_html($review_page, ['source_url' => $review_url . '?mirror']);
+    check_import(!$pending_mirror['success'] && get_post_meta($event, '_pausatf_pending_result_update', true) === $marker,
+        'A mirror of the pending HTML created another event.');
+    $blocked_retry = (new ResultsImporter())->import_from_url($review_url);
+    check_import(!$blocked_retry['success'] && get_post_meta($event, '_pausatf_pending_result_update', true) === $marker,
+        'A retry cleared the pending publication decision.');
+    wp_update_post(['ID' => $event, 'post_status' => 'publish']);
+    $approved_retry = (new ResultsImporter())->import_from_url($review_url);
+    check_import($approved_retry['success'] && !metadata_exists('post', $event, '_pausatf_pending_result_update'),
+        'Restored publication did not allow the reviewed retry.');
+    $another = wp_insert_post([
+        'post_type' => 'pausatf_event', 'post_status' => 'draft', 'post_title' => 'Another race',
+        'meta_input' => ['_pausatf_source_url' => $review_url],
+    ], true);
+    check_import(!is_wp_error($another) && $another > 0, 'Ambiguous source fixture failed.');
+    $snapshot = $saved_rows();
+    $review_page = str_replace('15:31', '16:18', $review_page);
+    $ambiguous = (new ResultsImporter())->import_from_url($review_url);
+    check_import(!$ambiguous['success'] && $snapshot === $saved_rows() && get_post_status($another) === 'draft',
+        'An ambiguous source selected a post.');
 } finally {
     remove_filter('pre_http_request', $serve_review, 10);
     wp_set_current_user($administrator);
@@ -1219,6 +1292,11 @@ $again = (new ResultsImporter())->import_from_html($upload, ['source_file' => 'r
 check_import(!$again['success'] && str_contains($again['error'], (string) $draft), 'Upload retry did not identify the pending event.');
 check_import($draft === (int) $wpdb->get_var("SELECT MAX(ID) FROM {$wpdb->posts} WHERE post_type = 'pausatf_event'"),
     'Upload retry created a second event.');
+$held = (new ResultsImporter())->import_from_html($upload, ['event_id' => $draft]);
+check_import(!$held['success'] && get_post_status($draft) === 'draft'
+    && get_post_meta($draft, '_pausatf_pending_html_sha256', true) === hash('sha256', $upload),
+    'An explicit retry bypassed publication review or lost its digest.');
+wp_update_post(['ID' => $draft, 'post_status' => 'publish']);
 $resolved = (new ResultsImporter())->import_from_html($upload, ['event_id' => $draft]);
 check_import($resolved['success'] && $resolved['event_id'] === $draft && !metadata_exists('post', $draft, '_pausatf_pending_html_sha256'),
     'Explicit upload recovery did not clear the pending digest.');
@@ -1239,6 +1317,7 @@ check_import($untracked_id > $draft && !metadata_exists('post', $untracked_id, '
     'Expected a new event without an upload digest.');
 check_import(!$untracked_import['success'] && str_contains($untracked_import['error'], "event ID $untracked_id")
     && str_contains($untracked_import['error'], 'duplicate'), 'Missing digest must warn against a blind retry.');
+wp_update_post(['ID' => $untracked_id, 'post_status' => 'publish']);
 $recovered = (new ResultsImporter())->import_from_html($untracked, ['event_id' => $untracked_id]);
 check_import($recovered['success'] && $recovered['event_id'] === $untracked_id,
     'Recovery by event ID failed without an upload digest.');

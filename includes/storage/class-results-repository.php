@@ -55,12 +55,22 @@ class ResultsRepository {
         if (self::reset_pending()) {
             return new \WP_Error('reset_pending', __('Cannot import during a results reset. Please try again later.', 'pausatf-results'));
         }
-        $existing_id = self::find_by_uid($parsed, $metadata) ?? $this->find_existing_event($parsed, $metadata);
+        if (isset($metadata['event_uid']) && trim((string) $metadata['event_uid']) === '') {
+            return self::event_conflict();
+        }
+        $existing_id = self::resolve_event($parsed, $metadata);
+        if (is_wp_error($existing_id)) {
+            return $existing_id;
+        }
 
+        $status = $existing_id ? self::replacement_status($existing_id) : 'publish';
+        if (is_wp_error($status)) {
+            return $status;
+        }
         $post_data = [
             'post_type' => 'pausatf_event',
             'post_title' => $this->sanitize_event_name($parsed->event_name),
-            'post_status' => 'publish',
+            'post_status' => $status,
             'meta_input' => $this->prepare_event_meta($parsed, $metadata),
         ];
 
@@ -70,6 +80,12 @@ class ResultsRepository {
 
         if ($existing_id) {
             $post_data['ID'] = $existing_id;
+            unset($post_data['post_status']);
+            if (trim($parsed->event_name) === '') {
+                unset($post_data['post_title']);
+            }
+            $post_data['meta_input'] = array_filter($post_data['meta_input'],
+                static fn($value) => $value !== null && $value !== '');
             $event_id = wp_update_post($post_data, true);
 
             /**
@@ -154,8 +170,16 @@ class ResultsRepository {
             $post = ['post_status' => 'publish'];
         }
 
-        $post['ID'] = $event_id;
-        $updated = wp_update_post($post, true);
+        // Existing HTML imports must not undo a withdrawal made during parsing.
+        $update = ['ID' => $event_id] + $post;
+        $can_update = true;
+        if ($parsed && isset($post['ID']) && !$hytek) {
+            // wp_update_post merges the cached post with the supplied fields.
+            wp_cache_delete($event_id, 'posts');
+            $can_update = get_post_type($event_id) === 'pausatf_event' && get_post_status($event_id) === $post['post_status'];
+            unset($update['post_status']);
+        }
+        $updated = $can_update ? wp_update_post($update, true) : false;
         if (is_wp_error($updated) || !$updated || get_post_status($event_id) !== $post['post_status']) {
             // WordPress publication filters can keep a post in draft even on a positive ID.
             return $this->record_pending_update(
@@ -924,88 +948,262 @@ class ResultsRepository {
         return $data + ListedSex::columns($result['sex'] ?? null);
     }
 
-    /**
-     * Prefer an exact ID match before checking the source and event details.
-     */
+    /** @param array<string,mixed> $metadata */
     public static function find_by_uid(ParsedResults $parsed, array $metadata): ?int {
-        global $wpdb;
+        // Retain the nullable public lookup. Writers must distinguish errors from absence.
+        $id = self::match_uids($parsed, $metadata);
+        return is_int($id) ? $id : null;
+    }
 
-        $uid = $metadata['event_uid'] ?? $parsed->fallback_event_uid($metadata);
-        $candidates = [$uid];
-        if (!isset($metadata['event_uid']) && $uid !== '') {
-            $candidates[] = self::previous_event_uid($parsed, $metadata);
+    /** @param array<string,mixed> $metadata */
+    private static function match_uids(ParsedResults $parsed, array $metadata): int|\WP_Error|null {
+        if (isset($metadata['event_uid'])) {
+            return self::event_for_uid((string) $metadata['event_uid']);
         }
-        foreach ($candidates as $event_uid) {
-            if ($event_uid === '') {
+        $current = $parsed->fallback_event_uid($metadata);
+        if ($current === '') {
+            return null;
+        }
+        // Both generations use the same meta key. Look for either in one scan.
+        global $wpdb;
+        $previous = self::previous_event_uid($parsed, $metadata);
+        return self::one_event($wpdb->prepare(
+            "SELECT DISTINCT CASE WHEN HEX(m.meta_value) IN (HEX(%s), HEX(%s)) THEN p.ID ELSE 0 END
+             FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id
+             WHERE p.post_type = 'pausatf_event' AND m.meta_key = '_pausatf_event_uid'
+               AND m.meta_value IN (%s, %s) LIMIT 2",
+            $current, $previous, $current, $previous
+        ));
+    }
+
+    public static function event_for_uid(string $uid): int|\WP_Error|null {
+        $match = self::match_meta('_pausatf_event_uid', $uid);
+        return is_int($match) ? self::check_event($match, $uid) : $match;
+    }
+
+    /** Preserve publication decisions and incomplete recovery markers on reimport. */
+    public static function replacement_status(int $id, string $uid = ''): string|\WP_Error {
+        $checked = self::check_event($id, $uid);
+        if (is_wp_error($checked)) {
+            return $checked;
+        }
+        wp_cache_delete($id, 'posts');
+        $status = get_post_status($id);
+        $pending = get_post_meta($id, '_pausatf_pending_result_update', true);
+        if (!$status || in_array($status, ['trash', 'auto-draft', 'inherit'], true)
+            || ($pending !== '' && ($pending['requested_status'] ?? null) !== $status)) {
+            return new \WP_Error('invalid_event', __('Check the event status and any pending publication before replacing results.', 'pausatf-results'));
+        }
+        return $status;
+    }
+
+    private static function lookup_failed(): \WP_Error {
+        return new \WP_Error('event_lookup_failed', __('Could not check for existing events.', 'pausatf-results'));
+    }
+
+    private static function check_event(int $id, string $uid = '', string $url = ''): int|\WP_Error {
+        global $wpdb;
+        wp_cache_delete($id, 'post_meta');
+        if (update_meta_cache('post', [$id]) === false || !empty($wpdb->last_error)) {
+            return self::lookup_failed();
+        }
+        foreach (['_pausatf_event_uid' => $uid, '_pausatf_source_url' => $url] as $field => $expected) {
+            $stored = get_post_meta($id, $field, false);
+            if (!is_array($stored)) {
+                return self::lookup_failed();
+            }
+            // Even a blank first value matters. WordPress reads the first and
+            // updates every row for this key when no previous value is given.
+            foreach ($stored as $value) {
+                if (!is_string($value) || $value !== $stored[0]
+                    || ($expected !== '' && $value !== '' && $value !== $expected)) {
+                    return self::event_conflict();
+                }
+            }
+        }
+        return $id;
+    }
+
+    private static function competition_day(string $date): string {
+        return EventDate::calendar_day($date) ?: $date;
+    }
+
+    private static function match_competition(string $name, string $date, bool $background): int|\WP_Error|null {
+        global $wpdb;
+        // Read the first date values directly. Another writer may have changed
+        // the competition since WordPress populated this request's meta cache.
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT r.event_id, " . EventDate::history_fields_sql() . "
+             FROM (SELECT ID AS event_id FROM {$wpdb->posts}
+                   WHERE post_type = 'pausatf_event' AND post_title = %s) r",
+            $name
+        ), 'ARRAY_A');
+        if (!is_array($rows) || !empty($wpdb->last_error)) {
+            return self::lookup_failed();
+        }
+        $day = self::competition_day($date);
+        $match = null;
+        foreach ($rows as $row) {
+            $stored = EventDate::from_meta(
+                $row['history_start'] ?? '', $row['history_legacy'] ?? '', $row['history_timezone'] ?? ''
+            );
+            if ($background && EventDate::calendar_day($stored) === '') {
+                return self::event_conflict();
+            }
+            if (self::competition_day($stored) !== $day) {
                 continue;
             }
-            $existing = $wpdb->get_var($wpdb->prepare(
-                "SELECT m.post_id FROM {$wpdb->postmeta} m
-                 JOIN {$wpdb->posts} p ON p.ID = m.post_id
-                 WHERE p.post_type = 'pausatf_event' AND m.meta_key = '_pausatf_event_uid' AND m.meta_value = %s LIMIT 1",
-                $event_uid
-            ));
-            if (!empty($metadata['background']) && !empty($wpdb->last_error)) {
-                return null;
+            if ($match !== null) {
+                return self::event_conflict();
             }
-            if ($existing) {
-                return (int) $existing;
-            }
+            $match = (int) $row['event_id'];
+        }
+        return $match;
+    }
+
+    private static function event_conflict(): \WP_Error {
+        return new \WP_Error('event_review_needed', __(
+            'The source may belong to another event. Check the original URL, event date and existing results before importing.',
+            'pausatf-results'
+        ));
+    }
+
+    private static function match_meta(string $key, string $value): int|\WP_Error|null {
+        global $wpdb;
+        if ($value === '') {
+            return null;
+        }
+        // A case-insensitive database can match different paths or identifiers.
+        // Keep its indexed comparison, but flag any non-identical value for review.
+        return self::one_event($wpdb->prepare(
+            "SELECT DISTINCT CASE WHEN HEX(m.meta_value) = HEX(%s) THEN p.ID ELSE 0 END
+             FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id
+             WHERE p.post_type = 'pausatf_event' AND m.meta_key = %s AND m.meta_value = %s LIMIT 2",
+            $value, $key, $value
+        ));
+    }
+
+    private static function one_event(string $sql): int|\WP_Error|null {
+        global $wpdb;
+        $ids = $wpdb->get_col($sql);
+        if (!is_array($ids) || !empty($wpdb->last_error)) {
+            return self::lookup_failed();
+        }
+        if (!$ids) {
+            return null;
+        }
+        return count($ids) === 1 && (int) $ids[0] > 0 ? (int) $ids[0] : self::event_conflict();
+    }
+
+    /**
+     * Collect independent evidence before replacing a post. Neither a matching
+     * upload basename nor identical HTML alone authorizes an HTML replacement.
+     *
+     * @param array<string,mixed> $metadata
+     */
+    public static function resolve_event(ParsedResults $parsed, array $metadata, ?string $html_hash = null): int|\WP_Error|null {
+        $url = (string) ($metadata['source_url'] ?? '');
+        $uid = (string) ($metadata['event_uid'] ?? '');
+        $candidates = [];
+        if ($html_hash !== null && $uid !== '') {
+            $candidates[] = self::event_for_uid($uid);
+        }
+        if ($html_hash === null || $url !== '') {
+            $candidates[] = self::match_uids($parsed, $html_hash === null ? $metadata : ['source_url' => $url]);
+        }
+        $source = self::match_meta('_pausatf_source_url', $url);
+        if (is_wp_error($source)) {
+            return $source;
+        }
+        $candidates[] = $source;
+        if ($parsed->event_name !== '' && $parsed->event_date) {
+            $candidates[] = self::match_competition($parsed->event_name, $parsed->event_date, !empty($metadata['background']));
+        }
+        $existing = self::unique_candidate($candidates);
+        if (is_wp_error($existing)) {
+            return $existing;
         }
 
+        $file = (string) ($metadata['source_file'] ?? '');
+        $conflict = self::check_copies($existing, $source, $file, $html_hash);
+        if ($conflict) {
+            return $conflict;
+        }
+        return $existing ? self::confirm_competition($existing, $parsed, $uid, $url) : null;
+    }
+
+    /** @param list<int|\WP_Error|null> $candidates */
+    private static function unique_candidate(array $candidates): int|\WP_Error|null {
+        $existing = null;
+        foreach ($candidates as $candidate) {
+            if (is_wp_error($candidate)) {
+                return $candidate;
+            }
+            if ($existing && $candidate && $candidate !== $existing) {
+                return self::event_conflict();
+            }
+            $existing ??= $candidate;
+        }
+        return $existing;
+    }
+
+    private static function check_copies(?int $existing, ?int $source, string $file, ?string $html_hash): ?\WP_Error {
+        if ($html_hash !== null) {
+            $pending = self::match_meta('_pausatf_pending_html_sha256', $html_hash);
+            if (is_wp_error($pending)) {
+                return $pending;
+            }
+            if ($pending && $pending !== $source) {
+                return new \WP_Error('pending_upload', sprintf(
+                    /* translators: %d is the WordPress event ID. */
+                    __('This upload has a pending update. Check event %d and retry with its event ID.', 'pausatf-results'),
+                    $pending
+                ));
+            }
+            $copy = self::match_meta('_pausatf_import_html_sha256', $html_hash);
+            if (is_wp_error($copy)) {
+                return $copy;
+            }
+            if ($copy && $copy !== $existing) {
+                return self::event_conflict();
+            }
+        }
+        // A common upload basename cannot select a post. When another key
+        // selects one, check that the file does not belong to a different race.
+        if ($existing || $html_hash === null) {
+            $owner = self::match_meta('_pausatf_source_file', $file);
+            if (is_wp_error($owner)) {
+                return $owner;
+            }
+            if ($owner && $owner !== $existing) {
+                return self::event_conflict();
+            }
+        }
         return null;
     }
 
-    private function find_existing_event(ParsedResults $parsed, array $metadata): ?int {
+    private static function confirm_competition(int $existing, ParsedResults $parsed, string $uid, string $url): int|\WP_Error {
         global $wpdb;
-
-        // Check by source URL first (most reliable)
-        if (!empty($metadata['source_url'])) {
-            $existing = $wpdb->get_var($wpdb->prepare(
-                "SELECT post_id FROM {$wpdb->postmeta}
-                 WHERE meta_key = '_pausatf_source_url' AND meta_value = %s
-                 LIMIT 1",
-                $metadata['source_url']
+        $checked = self::check_event($existing, $uid, $url);
+        if (is_wp_error($checked)) {
+            return $checked;
+        }
+        $date = EventDate::get($existing);
+        if ($parsed->event_date && $date !== '' && self::competition_day($parsed->event_date) !== self::competition_day($date)) {
+            return self::event_conflict();
+        }
+        if ($parsed->event_name !== '') {
+            $title = $wpdb->get_var($wpdb->prepare(
+                "SELECT post_title FROM {$wpdb->posts} WHERE ID = %d AND post_type = 'pausatf_event'", $existing
             ));
-
-            if ($existing) {
-                return (int) $existing;
+            if (!empty($wpdb->last_error)) {
+                return self::lookup_failed();
+            }
+            if ($title && strcasecmp(trim(html_entity_decode($title)), trim(html_entity_decode($parsed->event_name))) !== 0) {
+                return self::event_conflict();
             }
         }
-
-        // Check by source file
-        if (!empty($metadata['source_file'])) {
-            $existing = $wpdb->get_var($wpdb->prepare(
-                "SELECT post_id FROM {$wpdb->postmeta}
-                 WHERE meta_key = '_pausatf_source_file' AND meta_value = %s
-                 LIMIT 1",
-                $metadata['source_file']
-            ));
-
-            if ($existing) {
-                return (int) $existing;
-            }
-        }
-
-        // Check by name and date (fallback)
-        if (!empty($parsed->event_name) && !empty($parsed->event_date)) {
-            $existing = $wpdb->get_var($wpdb->prepare(
-                "SELECT p.ID FROM {$wpdb->posts} p
-                 " . EventDate::sql_join('p.ID', 'm') . "
-                 WHERE p.post_type = 'pausatf_event'
-                 AND p.post_title = %s
-                 AND " . EventDate::sql_expr('m') . " = %s
-                 LIMIT 1",
-                $parsed->event_name,
-                $parsed->event_date
-            ));
-
-            if ($existing) {
-                return (int) $existing;
-            }
-        }
-
-        return null;
+        return $existing;
     }
 
     /**

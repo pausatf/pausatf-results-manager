@@ -26,7 +26,7 @@ $GLOBALS['wpdb']->db->exec("
     CREATE INDEX source_url ON wp_pausatf_imports(source_url);
     CREATE INDEX status ON wp_pausatf_imports(status);
     CREATE TABLE wp_posts (ID INTEGER PRIMARY KEY, post_status TEXT, post_type TEXT, post_password TEXT COLLATE RTRIM);
-    CREATE TABLE wp_postmeta (post_id INTEGER, meta_key TEXT, meta_value TEXT COLLATE NOCASE);
+    CREATE TABLE wp_postmeta (meta_id INTEGER PRIMARY KEY, post_id INTEGER, meta_key TEXT, meta_value TEXT COLLATE NOCASE);
     CREATE TABLE wp_pausatf_results (id INTEGER PRIMARY KEY, event_id INTEGER, athlete_name TEXT,
         bib TEXT, division TEXT, place INTEGER, time_display TEXT, club TEXT);
     CREATE INDEX event_id ON wp_pausatf_results(event_id);
@@ -36,12 +36,18 @@ $GLOBALS['wpdb']->db->exec("
         (3, 'https://example.test/data/2001/spring.html', 'failed', 0),
         (4, 'https://example.test/data/2002/Old.htm', 'pending', 2);
     INSERT INTO wp_posts VALUES (9, 'publish', 'pausatf_event', '');
-    INSERT INTO wp_postmeta VALUES (9, '_pausatf_source_url', 'https://example.test/data/2001/Spring.html');
+    INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (9, '_pausatf_source_url', 'https://example.test/data/2001/Spring.html');
     INSERT INTO wp_pausatf_results VALUES
         (1, 9, 'Bea Runner', NULL, 'Open', 2, '17:30', NULL),
         (2, 9, 'Ann Runner', NULL, 'Open', 1, '17:00', NULL);
 ");
 
+function update_meta_cache($type, $ids) { return []; }
+function get_post_meta($id, $key, $single = false) {
+    global $wpdb;
+    $rows = $wpdb->get_col($wpdb->prepare('SELECT meta_value FROM wp_postmeta WHERE post_id = %d AND meta_key = %s', $id, $key));
+    return $single ? ($rows[0] ?? '') : $rows;
+}
 function wp_safe_remote_get($url, $args = []) {
     $GLOBALS['review_requests'][] = [$url, $args];
     return $GLOBALS['review_response'];
