@@ -11,6 +11,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 
 ### Fixed
 
+- Results without a finishing place, such as DNF, now follow the finishers in event tables, division lists, REST and GraphQL responses, linked data, club entries and downloads.
 - Directory imports now read the selected folder literally, including brackets in its name. They distinguish missing folders from empty folders and preserve the CLI execution limit.
 - [Scheduled imports](docs/reference.md#cron) register both callbacks during startup and honor the saved interval. Batch imports accept the current year and report duplicate or failed queue requests. Background imports skip completed sources and leave existing events for manual review.
 - [Integration settings](docs/modules.md) preserve saved values for disabled providers and blank fields. Administrators can set the USATF secret and see the Strava callback URL used by the plugin.

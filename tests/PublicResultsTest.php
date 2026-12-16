@@ -201,6 +201,32 @@ final class PublicResultsTest extends TestCase {
         self::assertSame([1, 5], array_column($api->get_event_results($this->request($params))->get_data()['results'], 'id'));
     }
 
+    public function test_results_without_a_place_follow_the_finishers(): void {
+        require_once __DIR__ . '/fixtures/download-doubles.php';
+        require_once __DIR__ . '/../includes/class-graphql-api.php';
+        require_once __DIR__ . '/../includes/class-data-exporter.php';
+        $GLOBALS['wpdb']->db->exec("UPDATE wp_pausatf_results SET place = NULL WHERE id IN (1, 2);
+            UPDATE wp_pausatf_results SET place = 2 WHERE id = 4;
+            INSERT INTO wp_pausatf_results (id,event_id,athlete_name,division,place) VALUES
+                (11,1,'Masters DNF','Masters',0)");
+        $expected = [5, 4, 1, 2, 11];
+
+        $results = RestAPI::instance()->get_event_results($this->request(['id' => 1, 'limit' => 10]))->get_data();
+        self::assertSame($expected, array_column($results['results'], 'id'));
+
+        $graphql = new \PAUSATF\Results\GraphQLAPI();
+        $execute = new \ReflectionMethod($graphql, 'execute_query');
+        $data = $execute->invoke($graphql, '{ results { id } }', [])['data'];
+        self::assertSame([3, ...$expected], array_column($data['results'], 'id'));
+
+        $export = new \ReflectionMethod(\PAUSATF\Results\DataExporter::class, 'get_export_data');
+        $exporter = (new \ReflectionClass(\PAUSATF\Results\DataExporter::class))->newInstanceWithoutConstructor();
+        self::assertSame([1, 2, null, null, 0], array_column($export->invoke($exporter, 1), 'place'));
+
+        // Masters has no placed finisher, so Open is the first division.
+        self::assertSame(['Open', 'Masters'], \PAUSATF\Results\PublicResults::table_summary(1, '')['divisions']);
+    }
+
     public function test_hidden_events_have_the_same_empty_response_as_missing_events(): void {
         foreach ([0, 3, 4, 5, 6, 99] as $id) {
             $data = RestAPI::instance()->get_event_results($this->request(['id' => $id, 'limit' => 5]))->get_data();
