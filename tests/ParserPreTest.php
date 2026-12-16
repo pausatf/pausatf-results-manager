@@ -207,6 +207,23 @@ HTML;
         self::assertNotEmpty($unlabelled->warnings);
     }
 
+    public function testSplitRoadTitlesRequireTheSameRaceAndDistance(): void
+    {
+        $html = file_get_contents(__DIR__ . '/fixtures/road-printout.html');
+        $page = str_replace(['<title>Spring 12K</title>', 'h3>'], ['<title>12K Mens Results - 2003</title>', 'h1>'], $html);
+        $men = str_replace('<pre>', '<h4>MENS RESULTS</h4><pre>', preg_replace('/^ +[13] .*\n/m', '', $page));
+        $women = str_replace(['<pre>', 'Mens Results'], ['<h4>WOMENS RESULTS</h4><pre>', 'Womens Results'], preg_replace('/^ +2 .*\n/m', '', $page));
+        $race = $this->parser->parse($men);
+        self::assertSame('Spring 12K', $race->event_name);
+        $key = $race->results[0]['road_event'];
+        self::assertNotEmpty($key);
+        self::assertSame($key, $this->parser->parse($women)->results[0]['road_event']);
+        foreach (['Spring 12K' => 'Winter 12K', '12K Womens' => '10K Womens', '<h1>' => '<h1>Other</h1><h1>'] as $from => $to) {
+            $other = $this->parser->parse(str_replace($from, $to, $women));
+            self::assertNotSame($key, $other->results[0]['road_event']);
+        }
+    }
+
     public function testDamagedRoadPrintoutsReturnNoPartialResults(): void
     {
         $html = file_get_contents(__DIR__ . '/fixtures/road-printout.html');

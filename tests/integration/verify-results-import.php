@@ -1040,6 +1040,8 @@ check_import($venue_again['success'] && $venue_again['event_id'] === $venue_firs
 $road_html = file_get_contents(__DIR__ . '/../fixtures/road-printout.html');
 $road_women = str_replace('<pre>', '<h4 class="title">WOMENS RESULTS</h4><hr><pre>', preg_replace('/^ +2 Chris.*\n/m', '', $road_html));
 $road_men = str_replace(['<pre>', "\n       2"], ['<h4>MENS RESULTS</h4><pre>', "\n\f       2"], preg_replace('/^ +[13] .*\n/m', '', $road_html));
+$road_women = str_replace(['<title>Spring 12K</title>', 'h3>'], ['<title>12K Womens Results - 2003</title>', 'h1>'], $road_women);
+$road_men = str_replace(['<title>Spring 12K</title>', 'h3>'], ['<title>12K Mens Results - 2003</title>', 'h1>'], $road_men);
 $road_importer = new ResultsImporter();
 $road_start = $road_importer->import_from_html($road_women, ['event_uid' => 'road-' . wp_generate_uuid4()]);
 check_import($road_start['success'] && get_post_status($road_start['event_id']) === 'draft', 'A separate road list must start in draft.');
@@ -1049,7 +1051,9 @@ $road_rows = static fn() => $wpdb->get_results($wpdb->prepare(
     "SELECT id, place, bib, time_seconds, raw_data FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d ORDER BY place", $road_id
 ), ARRAY_A);
 $road_initial = $road_rows();
-check_import(count($road_initial) === 2
+check_import(count($road_initial) === 2 && get_the_title($road_id) === 'Spring 12K'
+    && !$road_importer->import_from_html(str_replace('Spring 12K', 'Winter 12K', $road_men), $road_target)['success']
+    && !$road_importer->import_from_html(str_replace('12K Mens', '10K Mens', $road_men), $road_target)['success']
     && !$road_importer->import_from_html(str_replace('Mar 23', 'Mar 24', $road_men), $road_target)['success']
     && $road_rows() === $road_initial, 'A different race changed the draft.');
 wp_update_post(['ID' => $road_id, 'post_status' => 'publish']);

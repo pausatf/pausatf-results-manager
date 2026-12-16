@@ -221,12 +221,38 @@ class ParserPre implements ParserInterface {
             $results->metadata['road_list'] = $listed;
             $results->add_warning(__('Review both lists and their overall places before publishing this event.', 'pausatf-results'));
         }
-        $event = $results->event_name !== '' && $results->event_date ? $results->fallback_event_uid([]) : '';
+        $event = $listed ? self::road_event($before, $listed, $results) : '';
         foreach ($results->results as $index => $result) {
             // Keep provenance even when a caller passes only the rows to storage.
             $results->results[$index]['road_list'] = $listed ?? 'combined';
             $results->results[$index]['road_event'] = $event;
         }
+    }
+
+    private static function road_event(string $before, string $listed, ParsedResults $results): string {
+        if (!$results->event_date || $results->event_name === '') {
+            return '';
+        }
+        // The 2003 lists share a race heading but have category-specific browser titles.
+        // Retain distance and year in the comparison even when the heading is generic.
+        $title = $results->event_name;
+        if (!preg_match('~<h1\b~i', $before)) {
+            return $results->fallback_event_uid([]);
+        }
+        if (preg_match_all('~<h1\b~i', $before) !== 1 || !preg_match('~<h1\b[^>]*>([^<]+)</h1\s*>~i', $before, $match)) {
+            return '';
+        }
+        $heading = trim(html_entity_decode($match[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        if ($heading === '') {
+            return '';
+        }
+        $category = $listed === 'M' ? 'men' : 'women';
+        $label = '~\b' . $category . '[\x27’]?s\h+results\b~iu';
+        $title = (string) preg_replace($label, 'results', $title, 1, $changed);
+        if ($changed) {
+            $results->event_name = $heading;
+        }
+        return hash('sha256', serialize([strtolower($title), strtolower($heading), $results->event_date]));
     }
 
     /** @return array<string,mixed> */
