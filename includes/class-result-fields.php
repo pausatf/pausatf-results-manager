@@ -36,6 +36,27 @@ final class ResultFields {
         return hash('sha256', json_encode(self::ordered_fields([$result, $extra]), JSON_THROW_ON_ERROR));
     }
 
+    /**
+     * Older PRE imports could put an end-of-line finish in pace. Compare
+     * the printed mark rather than derived seconds, location or padding.
+     * @param array<string,mixed> $row
+     */
+    public static function pre_identity(array $row, bool $missing_mark = false): string {
+        $mark = $row['time_display'] ?? $row['pace'] ?? null;
+        $id = [(string) $row['bib'], (int) $row['place']];
+        if ($missing_mark || $mark === null || $mark === '') {
+            // Earlier parsers lost an H:MM:SS mark at the line end entirely.
+            $name = $row['athlete_name'] ?? null;
+            // The legacy reader stripped a trailing city or given name after
+            // a comma. Apply its alias only when comparing a missing mark.
+            if (is_string($name)) {
+                $name = preg_replace('/,\s*(?:[A-Z]{2}|[A-Z][a-z]+)$/D', '', rtrim($name, '., '));
+            }
+            return 'pre-name:' . serialize([$id, $name]);
+        }
+        return 'pre-time:' . serialize([$id, $mark]);
+    }
+
     /** @param list<string> $keys */
     public static function batch_digest(array $keys): string {
         // Preserve multiplicity but ignore reordering.

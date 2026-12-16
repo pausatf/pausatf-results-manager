@@ -75,6 +75,22 @@ check_import(get_post_meta($id, '_pausatf_source_hash', true) === $original_hash
 check_import((int) get_post_meta($id, '_pausatf_result_count', true) === 2, 'Stored result count changed.');
 check_import(did_action('pausatf_results_imported') === $before_actions, 'Failed import notified listeners.');
 
+// Reject the whole replacement when the second printed section is incomplete.
+$printed = "<pre>Winter 5K\nPlace Name Bib Time\n1. María Runner   003  14:13.01</pre>"
+    . "<pre>Place Name Bib Time\n2. 李 明   004  14:91</pre>";
+$first_page = "<pre>Winter 5K\nPlace Name Bib Time\n1. Ana Runner  003  15:00</pre>";
+foreach ([
+    $printed,
+    $first_page . "<pre>8 km Results\nPlace Name Bib Time\n1. Bob Runner  004  28:00</pre>",
+    $first_page . "<pre>Place\tName\tBib\tTime\tPace\n2\tJo Li\t004\t\t5:10</pre>",
+    $first_page . "<pre>Place Name Bib Time\n2. Jo Li  004  16:00   3. Bob Runner  005</pre>",
+] as $invalid_printout) {
+    $rejected = (new ResultsImporter())->import_from_html($invalid_printout, ['event_id' => $id]);
+    check_import(!$rejected['success'] && $rejected['parser'] === 'pre', 'Invalid second section accepted.');
+}
+check_import($rows() === $before && get_the_title($id) === 'Winter 5K', 'A partial printout changed the event.');
+check_import(did_action('pausatf_results_imported') === $before_actions, 'Partial printout notified listeners.');
+
 // A failed fetch or parse must remain eligible for the next scheduled sync.
 foreach ([503 => $html, 200 => '<p>Results pending</p>'] as $code => $body) {
     $url = 'https://example.invalid/' . wp_generate_uuid4() . '.html';
@@ -473,6 +489,25 @@ try {
     remove_filter('pre_http_request', $history_feed);
     remove_filter('pre_option_pausatf_athlinks_api_key', $client_option);
 }
+
+$print_notices = did_action('pausatf_results_imported');
+$fixed_id = wp_insert_post(['post_type' => 'pausatf_event', 'post_status' => 'publish', 'post_title' => 'Historical Printout'], true);
+check_import(is_int($fixed_id) && $fixed_id > 0, 'Failed to create the printout fixture.');
+$fixed_url = get_permalink($fixed_id);
+$upload = ['event_id' => $fixed_id, 'results_only' => true, 'replace' => false];
+$complete = str_replace('14:91', '14:14', $printed);
+$fixed = (new ResultsImporter())->import_from_html($complete, $upload);
+check_import($fixed['success'] && $fixed['records_imported'] === 2, 'Incomplete fixed-width upload.');
+$repeat = (new ResultsImporter())->import_from_html(str_replace('   004', '      004', $complete), $upload);
+check_import(!$repeat['success'] && get_permalink($fixed_id) === $fixed_url, 'Reformatted upload duplicated a row or changed the URL.');
+$print_rows = $wpdb->get_results($wpdb->prepare(
+    "SELECT athlete_name, bib, time_seconds, raw_data FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d ORDER BY id", $fixed_id
+), ARRAY_A);
+check_import(count($print_rows) === 2 && $print_rows[0]['bib'] === '003' && (int) $print_rows[0]['time_seconds'] === 854,
+    'Fixed-width time, count or bib changed.');
+check_import($print_rows[1]['athlete_name'] === '李 明'
+    && json_decode($print_rows[1]['raw_data'], true)['source_line'] === '2. 李 明   004  14:14', 'Printed row changed.');
+check_import(did_action('pausatf_results_imported') === $print_notices + 1, 'Wrong number of printout notices.');
 
 // The upload form supplies only a filename. A renamed retry has the same bytes.
 $upload = str_replace('Replacement', 'Undated ' . wp_generate_uuid4(), $corrected);
