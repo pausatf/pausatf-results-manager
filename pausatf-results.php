@@ -400,6 +400,7 @@ final class Plugin {
         require_once PAUSATF_RESULTS_DIR . 'includes/class-results-importer.php';
         require_once PAUSATF_RESULTS_DIR . 'includes/storage/class-results-repository.php';
         require_once PAUSATF_RESULTS_DIR . 'includes/class-canonical-event-service.php';
+        require_once PAUSATF_RESULTS_DIR . 'includes/class-public-results.php';
         require_once PAUSATF_RESULTS_DIR . 'includes/class-athlete-database.php';
 
         // Load optional core features

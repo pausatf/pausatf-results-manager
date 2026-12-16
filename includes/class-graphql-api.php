@@ -167,6 +167,7 @@ class GraphQLAPI {
             'post_type' => 'pausatf_event',
             'posts_per_page' => min((int) ($args['limit'] ?? 20), 100),
             'post_status' => 'publish',
+            'has_password' => false,
         ];
 
         if (!empty($args['season'])) {
@@ -185,7 +186,7 @@ class GraphQLAPI {
             ];
         }
 
-        $events = get_posts($query_args);
+        $events = PublicResults::filter_posts(get_posts($query_args));
 
         return array_map([$this, 'format_event'], $events);
     }
@@ -200,9 +201,9 @@ class GraphQLAPI {
             return null;
         }
 
-        $event = get_post($id);
+        $event = PublicResults::post($id);
 
-        if (!$event || $event->post_type !== 'pausatf_event') {
+        if (!$event) {
             return null;
         }
 
@@ -240,16 +241,7 @@ class GraphQLAPI {
      * Get results for event
      */
     private function get_event_results(int $event_id, int $limit = 100): array {
-        global $wpdb;
-        $table = $wpdb->prefix . 'pausatf_results';
-
-        $results = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE event_id = %d ORDER BY place ASC LIMIT %d",
-            $event_id,
-            $limit
-        ), ARRAY_A);
-
-        return array_map([$this, 'format_result'], $results);
+        return array_map([$this, 'format_result'], PublicResults::rows($event_id, limit: $limit));
     }
 
     /**
@@ -260,13 +252,14 @@ class GraphQLAPI {
             'post_type' => 'pausatf_athlete',
             'posts_per_page' => min((int) ($args['limit'] ?? 20), 100),
             'post_status' => 'publish',
+            'has_password' => false,
         ];
 
         if (!empty($args['search'])) {
             $query_args['s'] = sanitize_text_field($args['search']);
         }
 
-        $athletes = get_posts($query_args);
+        $athletes = PublicResults::filter_posts(get_posts($query_args), 'pausatf_athlete');
 
         return array_map([$this, 'format_athlete'], $athletes);
     }
@@ -281,9 +274,9 @@ class GraphQLAPI {
             return null;
         }
 
-        $athlete = get_post($id);
+        $athlete = PublicResults::post($id, 'pausatf_athlete');
 
-        if (!$athlete || $athlete->post_type !== 'pausatf_athlete') {
+        if (!$athlete) {
             return null;
         }
 
@@ -324,7 +317,7 @@ class GraphQLAPI {
             $params[] = '%' . $wpdb->esc_like($args['athleteName']) . '%';
         }
 
-        if (!empty($args['division'])) {
+        if (isset($args['division']) && $args['division'] !== '') {
             $where[] = 'division = %s';
             $params[] = $args['division'];
         }
@@ -338,7 +331,8 @@ class GraphQLAPI {
         $where_sql = implode(' AND ', $where);
 
         $results = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE {$where_sql} ORDER BY place ASC LIMIT %d OFFSET %d",
+            "SELECT r.* FROM {$table} r " . PublicResults::event_join()
+            . " WHERE {$where_sql} ORDER BY r.place, r.id LIMIT %d OFFSET %d",
             ...$params
         ), ARRAY_A);
 

@@ -1,0 +1,53 @@
+<?php
+/** Loaded only in isolated PHPUnit processes. */
+namespace PAUSATF\Results {
+    function get_post($id): ?object {
+        global $wpdb;
+        $row = $wpdb->get_row($wpdb->prepare("SELECT * FROM wp_posts WHERE ID = %d", $id), ARRAY_A);
+        return $row ? (object) $row : null;
+    }
+
+    function get_the_title(int $id): string {
+        return get_post($id)->post_title;
+    }
+
+    function shortcode_atts(array $defaults, array $atts): array {
+        return array_replace($defaults, $atts);
+    }
+
+    function esc_html__($text, $domain): string {
+        return esc_html($text);
+    }
+
+    function esc_html_e($text, $domain): void {
+        echo esc_html($text);
+    }
+
+    function get_post_meta(...$args): string {
+        return '';
+    }
+}
+
+namespace {
+    if (!class_exists('WP_REST_Request')) {
+        class WP_REST_Request {
+            private array $params = [];
+            public function __construct(string $method) {}
+            public function set_query_params(array $params): void {
+                $this->params = $params;
+            }
+            public function get_param(string $key): mixed {
+                return $this->params[$key] ?? null;
+            }
+        }
+        class WP_REST_Response {
+            public function __construct(private array $data, private int $status = 200) {}
+            public function get_data(): array {
+                return $this->data;
+            }
+            public function get_status(): int {
+                return $this->status;
+            }
+        }
+    }
+}

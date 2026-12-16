@@ -95,11 +95,16 @@ class FrontendDisplay {
             return '<p>Please specify an event_id</p>';
         }
 
-        $results = $this->get_event_results($event_id);
-        $event = get_post($event_id);
+        if (!PublicResults::post($event_id)) {
+            return '<p>' . esc_html__('Event not found.', 'pausatf-results') . '</p>';
+        }
+        $results = PublicResults::rows($event_id);
         $per_page = max(1, (int) $atts['per_page']);
         $table_id = wp_unique_id('pausatf-results-table-');
-        $divisions = array_unique(array_filter(array_column($results, 'division')));
+        $divisions = array_unique(array_filter(
+            array_column($results, 'division'),
+            static fn($division) => $division !== null && $division !== ''
+        ));
 
         ob_start();
         ?>
@@ -222,6 +227,8 @@ class FrontendDisplay {
 
         $args = [
             'post_type' => 'pausatf_event',
+            'post_status' => 'publish',
+            'has_password' => false,
             'posts_per_page' => $atts['limit'],
         ];
 
@@ -236,7 +243,7 @@ class FrontendDisplay {
         }
 
         /** @var \WP_Post[] $events */
-        $events = get_posts(EventDate::order_query($args));
+        $events = PublicResults::filter_posts(get_posts(EventDate::order_query($args)));
 
         ob_start();
         ?>
@@ -293,11 +300,11 @@ class FrontendDisplay {
             return '<p>Please specify club id or name</p>';
         }
 
-        if (!$club_id) {
-            return '<p>Club not found</p>';
+        $club = PublicResults::post($club_id, 'pausatf_club');
+        if (!$club) {
+            return '<p>' . esc_html__('Club not found.', 'pausatf-results') . '</p>';
         }
 
-        $club = get_post($club_id);
         $stats = $club_manager->get_club_stats($club_id);
         $members = $club_manager->get_club_members($club_id);
 
@@ -380,42 +387,12 @@ class FrontendDisplay {
         $division = sanitize_text_field($_POST['division'] ?? '');
         $search = sanitize_text_field($_POST['search'] ?? '');
 
-        $results = $this->get_event_results($event_id, $division, $search);
+        $results = PublicResults::rows($event_id, $division, $search);
 
         wp_send_json_success([
             'count' => count($results),
             'html' => $this->render_results_rows($results),
         ]);
-    }
-
-    /**
-     * Get event results with optional filtering
-     */
-    private function get_event_results(int $event_id, string $division = '', string $search = ''): array {
-        global $wpdb;
-        $table = $wpdb->prefix . 'pausatf_results';
-
-        $where = ['event_id = %d'];
-        $params = [$event_id];
-
-        if ($division) {
-            $where[] = 'division = %s';
-            $params[] = $division;
-        }
-
-        if ($search) {
-            $where[] = '(athlete_name LIKE %s OR club LIKE %s)';
-            $like = '%' . $wpdb->esc_like($search) . '%';
-            $params[] = $like;
-            $params[] = $like;
-        }
-
-        $where_clause = implode(' AND ', $where);
-
-        return $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE {$where_clause} ORDER BY place ASC LIMIT 500",
-            ...$params
-        ), ARRAY_A);
     }
 
     /**

@@ -34,6 +34,9 @@ class RestAPI {
      * Register REST routes
      */
     public function register_routes(): void {
+        $page = ['type' => 'integer', 'default' => 1, 'minimum' => 1, 'maximum' => intdiv(PHP_INT_MAX, 500)];
+        $club = ['type' => 'string', 'maxLength' => 100];
+
         // Get event results
         register_rest_route(self::REST_NAMESPACE, '/events/(?P<id>\d+)/results', [
             'methods' => 'GET',
@@ -47,8 +50,12 @@ class RestAPI {
                 'division' => [
                     'type' => 'string',
                 ],
+                'page' => $page,
+                'q' => ['type' => 'string', 'maxLength' => 255],
+                'club' => $club,
                 'limit' => [
                     'type' => 'integer',
+                    'minimum' => 1,
                     'default' => 100,
                 ],
             ],
@@ -60,13 +67,16 @@ class RestAPI {
             'callback' => [$this, 'search_athletes'],
             'permission_callback' => '__return_true',
             'args' => [
+                'page' => $page,
+                'club' => $club,
                 'q' => [
-                    'required' => true,
                     'type' => 'string',
                     'minLength' => 2,
+                    'maxLength' => 255,
                 ],
                 'limit' => [
                     'type' => 'integer',
+                    'minimum' => 1,
                     'default' => 20,
                 ],
             ],
@@ -99,6 +109,7 @@ class RestAPI {
                 ],
                 'limit' => [
                     'type' => 'integer',
+                    'minimum' => 1,
                     'default' => 50,
                 ],
             ],
@@ -147,59 +158,55 @@ class RestAPI {
      * Get results for an event
      */
     public function get_event_results(\WP_REST_Request $request): \WP_REST_Response {
-        global $wpdb;
+        $event_id = (int) $request->get_param('id');
+        $event = PublicResults::post($event_id);
+        $limit = min((int) ($request->get_param('limit') ?? 100), 500);
+        $page = (int) ($request->get_param('page') ?? 1);
 
-        $event_id = $request->get_param('id');
-        $division = $request->get_param('division');
-        $limit = min($request->get_param('limit'), 500);
-
-        $where = ['event_id = %d'];
-        $params = [$event_id];
-
-        if ($division) {
-            $where[] = 'division = %s';
-            $params[] = $division;
-        }
-
-        $where_clause = implode(' AND ', $where);
-        $params[] = $limit;
-
-        $results = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}pausatf_results
-             WHERE {$where_clause}
-             ORDER BY place
-             LIMIT %d",
-            ...$params
-        ), ARRAY_A);
-
-        // Get event info
-        $event = get_post($event_id);
-        $event_date = EventDate::get((int) $event_id);
+        // Fetch one extra row to detect another page without a second count query.
+        $results = $event ? PublicResults::rows(
+            $event_id,
+            (string) $request->get_param('division'),
+            trim((string) $request->get_param('q')),
+            trim((string) $request->get_param('club')),
+            $limit + 1,
+            ($page - 1) * $limit
+        ) : [];
 
         return new \WP_REST_Response([
             'event' => [
                 'id' => $event_id,
                 'name' => $event ? $event->post_title : '',
-                'date' => $event_date,
+                'date' => $event ? EventDate::get($event_id) : '',
             ],
-            'results' => $results,
-            'count' => count($results),
+            'results' => array_slice($results, 0, $limit),
+            'count' => min(count($results), $limit),
+            'page' => $page,
+            'has_more' => count($results) > $limit,
         ]);
     }
 
-    /**
-     * Search for athletes
-     */
+    /** Search by athlete name, club or both. */
     public function search_athletes(\WP_REST_Request $request): \WP_REST_Response {
-        $query = $request->get_param('q');
-        $limit = min($request->get_param('limit'), 50);
-
-        $athlete_db = new AthleteDatabase();
-        $results = $athlete_db->search($query, $limit);
+        $query = trim((string) $request->get_param('q'));
+        $club = trim((string) $request->get_param('club'));
+        if (preg_match('/^.{2}/us', $query !== '' ? $query : $club) !== 1) {
+            return new \WP_REST_Response([
+                'code' => 'rest_invalid_param',
+                'message' => __('Enter at least two characters for the athlete or club.', 'pausatf-results'),
+                'data' => ['status' => 400],
+            ], 400);
+        }
+        $limit = min((int) ($request->get_param('limit') ?? 20), 50);
+        $page = (int) ($request->get_param('page') ?? 1);
+        $athlete_db = new AthleteDatabase(public_only: true);
+        $results = $athlete_db->search($query, $limit + 1, $club, ($page - 1) * $limit);
 
         return new \WP_REST_Response([
-            'athletes' => $results,
-            'count' => count($results),
+            'athletes' => array_slice($results, 0, $limit),
+            'count' => min(count($results), $limit),
+            'page' => $page,
+            'has_more' => count($results) > $limit,
         ]);
     }
 
@@ -209,7 +216,7 @@ class RestAPI {
     public function get_athlete_results(\WP_REST_Request $request): \WP_REST_Response {
         $name = urldecode($request->get_param('name'));
 
-        $athlete_db = new AthleteDatabase();
+        $athlete_db = new AthleteDatabase(public_only: true);
         $results = $athlete_db->get_athlete_results($name);
         $stats = $athlete_db->get_athlete_stats($name);
 
@@ -229,7 +236,7 @@ class RestAPI {
         $year = $request->get_param('year');
         $limit = min($request->get_param('limit'), 100);
 
-        $athlete_db = new AthleteDatabase();
+        $athlete_db = new AthleteDatabase(public_only: true);
         $leaders = $athlete_db->get_leaderboard($division, $year, $limit);
 
         return new \WP_REST_Response([

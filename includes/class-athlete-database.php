@@ -15,71 +15,61 @@ if (!defined('ABSPATH')) {
  * Athlete database management class
  */
 class AthleteDatabase {
-    /**
-     * Search for athletes by name
-     *
-     * @param string $query Search query
-     * @param int    $limit Max results
-     * @return array Matching athletes
-     */
-    public function search(string $query, int $limit = 20): array {
+    public function __construct(private readonly bool $public_only = false) {}
+
+    /** @return list<array<string, mixed>> */
+    public function search(string $query, int $limit = 20, string $club = '', int $offset = 0): array {
         global $wpdb;
 
-        $results_table = $wpdb->prefix . 'pausatf_results';
+        $where = [];
+        $params = [];
+        if ($query !== '') {
+            $where[] = 'r.athlete_name LIKE %s';
+            $params[] = '%' . $wpdb->esc_like($query) . '%';
+        }
+        if ($club !== '') {
+            $where[] = 'r.club LIKE %s';
+            $params[] = '%' . $wpdb->esc_like($club) . '%';
+        }
+        $params[] = $limit;
+        $params[] = $offset;
 
-        // Search in results table for unique athlete names
-        $athletes = $wpdb->get_results($wpdb->prepare(
-            "SELECT DISTINCT athlete_name, athlete_id,
-                    COUNT(*) as event_count,
-                    MIN(athlete_age) as min_age,
-                    MAX(athlete_age) as max_age
-             FROM {$results_table}
-             WHERE athlete_name LIKE %s
-             GROUP BY athlete_name, athlete_id
-             ORDER BY event_count DESC
-             LIMIT %d",
-            '%' . $wpdb->esc_like($query) . '%',
-            $limit
+        $join = $this->public_only ? PublicResults::event_join() : '';
+        // A substring filter cannot seek by name. On MySQL, scan results once
+        // and check the post only for matches, avoiding a range scan per event.
+        $order = $this->public_only ? '/*+ JOIN_ORDER(r, p) */ ' : '';
+        $filters = $where ? 'WHERE ' . implode(' AND ', $where) : '';
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT {$order}r.athlete_name, r.athlete_id,
+                    COUNT(DISTINCT r.event_id) as event_count,
+                    MIN(r.athlete_age) as min_age,
+                    MAX(r.athlete_age) as max_age
+             FROM {$wpdb->prefix}pausatf_results r {$join}
+             {$filters}
+             GROUP BY r.athlete_name, r.athlete_id
+             ORDER BY event_count DESC, r.athlete_name, r.athlete_id
+             LIMIT %d OFFSET %d",
+            ...$params
         ), ARRAY_A);
-
-        return $athletes;
     }
 
-    /**
-     * Get all results for an athlete
-     *
-     * @param string   $name Athlete name
-     * @param int|null $athlete_id Optional athlete post ID
-     * @return array Results history
-     */
+    /** @return list<array<string, mixed>> */
     public function get_athlete_results(string $name, ?int $athlete_id = null): array {
         global $wpdb;
 
-        $results_table = $wpdb->prefix . 'pausatf_results';
+        $join = $this->public_only ? PublicResults::event_join() : "LEFT JOIN {$wpdb->posts} p ON r.event_id = p.ID";
+        $filter = $athlete_id ? 'r.athlete_id = %d' : 'r.athlete_name = %s';
+        $date = EventDate::sql_expr('m');
 
-        if ($athlete_id) {
-            $results = $wpdb->get_results($wpdb->prepare(
-                "SELECT r.*, p.post_title as event_name, " . EventDate::sql_expr('m') . " as event_date
-                 FROM {$results_table} r
-                 LEFT JOIN {$wpdb->posts} p ON r.event_id = p.ID
-                 " . EventDate::sql_join('r.event_id', 'm') . "
-                 WHERE r.athlete_id = %d
-                 ORDER BY " . EventDate::sql_expr('m') . " DESC",
-                $athlete_id
-            ), ARRAY_A);
-        } else {
-            $results = $wpdb->get_results($wpdb->prepare(
-                "SELECT r.*, p.post_title as event_name, " . EventDate::sql_expr('m') . " as event_date
-                 FROM {$results_table} r
-                 LEFT JOIN {$wpdb->posts} p ON r.event_id = p.ID
-                 " . EventDate::sql_join('r.event_id', 'm') . "
-                 WHERE r.athlete_name = %s
-                 ORDER BY " . EventDate::sql_expr('m') . " DESC",
-                $name
-            ), ARRAY_A);
-        }
-
-        return $results;
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT r.*, p.post_title as event_name, {$date} as event_date
+             FROM {$wpdb->prefix}pausatf_results r {$join}
+             " . EventDate::sql_join('r.event_id', 'm') . "
+             WHERE {$filter}
+             ORDER BY {$date} DESC, r.id",
+            $athlete_id ?: $name
+        ), ARRAY_A);
+        return $this->public_only ? PublicResults::project($rows, history: true) : $rows;
     }
 
     /**
@@ -88,14 +78,17 @@ class AthleteDatabase {
      * @param string $name Athlete name
      * @return array Statistics
      */
-    public function get_athlete_stats(string $name): array {
+    public function get_athlete_stats(string $name, ?int $athlete_id = null): array {
         global $wpdb;
 
         $results_table = $wpdb->prefix . 'pausatf_results';
 
+        $join = $this->public_only ? PublicResults::event_join() : '';
+        $filter = $athlete_id ? 'r.athlete_id = %d' : 'r.athlete_name = %s';
+        $events = $this->public_only ? 'COUNT(DISTINCT r.event_id)' : 'COUNT(*)';
         $stats = $wpdb->get_row($wpdb->prepare(
             "SELECT
-                COUNT(*) as total_events,
+                {$events} as total_events,
                 COUNT(DISTINCT division) as divisions_competed,
                 MIN(place) as best_place,
                 AVG(place) as avg_place,
@@ -104,9 +97,9 @@ class AthleteDatabase {
                 MIN(time_seconds) as best_time,
                 SUM(COALESCE(points, 0)) as total_points,
                 SUM(COALESCE(payout, 0)) as total_earnings
-             FROM {$results_table}
-             WHERE athlete_name = %s",
-            $name
+             FROM {$results_table} r {$join}
+             WHERE {$filter}",
+            $athlete_id ?: $name
         ), ARRAY_A);
 
         return $stats ?: [];
@@ -224,7 +217,7 @@ class AthleteDatabase {
         $where = ['1=1'];
         $params = [];
 
-        if ($division) {
+        if ($division !== null && $division !== '') {
             $where[] = 'r.division = %s';
             $params[] = $division;
         }
@@ -236,19 +229,22 @@ class AthleteDatabase {
 
         $where_clause = implode(' AND ', $where);
 
+        $join = $this->public_only ? PublicResults::event_join() : '';
+        $events = $this->public_only ? 'COUNT(DISTINCT r.event_id)' : 'COUNT(*)';
+        $date_join = $season ? EventDate::sql_join('r.event_id', 'm') : '';
         $query = "SELECT
                     r.athlete_name,
                     r.athlete_id,
                     SUM(r.points) as total_points,
-                    COUNT(*) as events,
+                    {$events} as events,
                     SUM(CASE WHEN r.place = 1 THEN 1 ELSE 0 END) as wins,
                     MIN(r.place) as best_finish
-                  FROM {$results_table} r
-                  " . EventDate::sql_join('r.event_id', 'm') . "
+                  FROM {$results_table} r {$join}
+                  {$date_join}
                   WHERE {$where_clause}
                   AND r.points IS NOT NULL
                   GROUP BY r.athlete_name, r.athlete_id
-                  ORDER BY total_points DESC
+                  ORDER BY total_points DESC, r.athlete_name, r.athlete_id
                   LIMIT %d";
 
         $params[] = $limit;

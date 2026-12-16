@@ -127,16 +127,17 @@ class ClubManager {
         $club_name = get_the_title($club_id);
 
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT DISTINCT
+            "SELECT
                 r.athlete_name,
                 r.athlete_id,
-                COUNT(*) as event_count,
+                COUNT(DISTINCT r.event_id) as event_count,
                 MAX(" . EventDate::sql_expr('m') . ") as last_event_date
              FROM {$table} r
+             " . PublicResults::event_join() . "
              " . EventDate::sql_join('r.event_id', 'm') . "
              WHERE r.club = %s
              GROUP BY r.athlete_name, r.athlete_id
-             ORDER BY event_count DESC",
+             ORDER BY event_count DESC, r.athlete_name, r.athlete_id",
             $club_name
         ), ARRAY_A);
     }
@@ -160,6 +161,7 @@ class ClubManager {
                 SUM(CASE WHEN r.place <= 3 THEN 1 ELSE 0 END) as total_podiums,
                 SUM(COALESCE(r.points, 0)) as total_points
              FROM {$table} r
+             " . PublicResults::event_join() . "
              WHERE r.club = %s",
             $club_name
         ), ARRAY_A) ?: [];

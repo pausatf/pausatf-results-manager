@@ -65,6 +65,64 @@ class RestApiCest
         $I->seeResponseIsJson();
     }
 
+    public function canPageByClubWithoutAnAthleteName(ApiTester $I): void
+    {
+        $I->sendGet('/wp-json/pausatf/v1/athletes/search', ['club' => 'Test Runners', 'page' => 2]);
+        $I->seeResponseCodeIs(200);
+        $I->seeResponseContainsJson(['athletes' => [], 'count' => 0, 'page' => 2, 'has_more' => false]);
+    }
+
+    public function filtersAndPagesPublishedResults(ApiTester $I): void
+    {
+        $date = gmdate('Y-m-d H:i:s', time() - 60);
+        $post = [
+            'post_type' => 'pausatf_event',
+            'post_title' => 'Club fixture',
+            'post_date' => $date,
+            'post_date_gmt' => $date,
+            'post_modified' => $date,
+            'post_modified_gmt' => $date,
+            'post_content' => '',
+            'post_excerpt' => '',
+            'post_content_filtered' => '',
+            'to_ping' => '',
+            'pinged' => '',
+        ];
+        $event = $I->haveInDatabase('wp_posts', ['post_status' => 'publish'] + $post);
+        $draft = $I->haveInDatabase('wp_posts', ['post_status' => 'draft'] + $post);
+        foreach ([[$draft, 'Ari'], [$event, 'Bea'], [$event, 'Zoë']] as [$id, $name]) {
+            $I->haveInDatabase('wp_pausatf_results', [
+                'event_id' => $id,
+                'place' => 1,
+                'athlete_name' => $name,
+                'club' => 'Track_100%',
+                'division' => '0',
+                'raw_data' => '{"line":4}',
+            ]);
+        }
+
+        $query = ['club' => 'Track_100%', 'limit' => 1];
+        $I->sendGet('/wp-json/pausatf/v1/athletes/search', $query);
+        $I->seeResponseCodeIs(200);
+        $I->seeResponseContainsJson(['athletes' => [['athlete_name' => 'Bea']], 'has_more' => true]);
+        $I->sendGet('/wp-json/pausatf/v1/athletes/search', ['page' => 2] + $query);
+        $I->seeResponseContainsJson(['athletes' => [['athlete_name' => 'Zoë']], 'has_more' => false]);
+        $I->sendGet("/wp-json/pausatf/v1/events/$event/results", ['page' => 2, 'division' => '0'] + $query);
+        $I->seeResponseContainsJson(['results' => [['athlete_name' => 'Zoë', 'raw_data' => null]], 'count' => 1]);
+        $I->sendGet("/wp-json/pausatf/v1/events/$draft/results");
+        $I->seeResponseContainsJson(['results' => [], 'count' => 0]);
+    }
+
+    public function rejectsInvalidPageAndSearchParameters(ApiTester $I): void
+    {
+        $I->sendGet('/wp-json/pausatf/v1/events/0/results', ['page' => 0]);
+        $I->seeResponseCodeIs(400);
+        $I->sendGet('/wp-json/pausatf/v1/athletes/search', ['q' => 'Runner', 'limit' => -1]);
+        $I->seeResponseCodeIs(400);
+        $I->sendGet('/wp-json/pausatf/v1/athletes/search', ['q' => '  ']);
+        $I->seeResponseCodeIs(400);
+    }
+
     public function unauthenticatedCannotImportResults(ApiTester $I): void
     {
         $I->haveHttpHeader('Content-Type', 'application/json');
