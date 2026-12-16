@@ -75,7 +75,7 @@ Namespace `pausatf/v1`. The routes marked public use `permission_callback => __r
 | --- | --- | --- | --- |
 | `GET /events/{id}/results` | Public | REST API | Filter by `division`, `club` or `q` (name or club). Use `page` and `limit` (default 100, maximum 500). |
 | `GET /athletes/search` | Public | REST API | Filter by printed name (`q`, 2–255 characters), `club` (up to 100 characters, minimum two when used alone), or both. Omit `q` for club searches. `page` starts at 1. `limit` defaults to 20 and caps at 50. The response contains `athletes`, `count` for this page, `page` and `has_more`. |
-| `GET /athletes/{name}/results` | Public | REST API | One athlete's results and stats by printed name. |
+| `GET /athletes/{name}/results` | Public | REST API | Matches a printed name and can include namesakes. Omit both paging parameters for the original full response. Supply `page` or `limit` for a page (defaults of 1 and 100, maximum 500 rows). `count` covers that page, `stats` covers all matches, and `has_more` flags another page. Retry a `409 pausatf_history_changed` response after concurrent changes. |
 | `GET /leaderboard` | Public | REST API | Parameters: `division`, `year`, `limit` (default 50, maximum 100). |
 | `GET /divisions`, `GET /seasons` | Public | REST API | Terms with results. |
 | `POST /import` | `manage_options` | REST API | Parameter `url`: import one results page by URL. |
@@ -221,6 +221,8 @@ The account can link to one profile. An automatic request uses a matching contac
 
 Linking and unlinking only change ownership metadata and claim records. Results remain attached to their original athlete IDs. Resolve missing or incorrect historical associations separately. `[pausatf_athlete_dashboard]` shows recent published results, personal records, enabled rankings, verified records and read-only account details for the linked user. Personal records use recognized distances in event titles and skip ambiguous titles. An event with several distances needs separate classification before its results can reliably establish personal records.
 
+Use `[pausatf_athlete id="123"]` for a specific published profile. It includes results linked to that ID even when the printed name changed. Use `[pausatf_athlete name="Lee Runner" per_page="25"]` to list all results under a printed name. Those rows can belong to more than one person. Both views show public events newest first, breaking ties by result ID. Printed dates such as `September 12, 1998` keep their labels. Unrecognized or missing dates appear last. Profiles show 50 results per page by default, with a maximum of 500. Totals cover every page. The signed-in `[pausatf_my_results]` view uses the linked ID.
+
 ## Interactive event results
 
 Use `[pausatf_results_table event_id="123" division="Open" per_page="50"]` to restrict a table to one division. Omit `division` to offer all divisions in the event. CSV and print links cover the entire published event, including when a filter is active.
@@ -232,7 +234,7 @@ Up to 500 finishers in the selected scope, JavaScript filters and sorts the load
 | Shortcode | Attributes (defaults) | Source |
 | --- | --- | --- |
 | `[pausatf_results]` | `event_id`, `year`, `type`, `division`, `limit` (100) | Core |
-| `[pausatf_athlete]` | `id`, `name` | Core |
+| `[pausatf_athlete]` | `id`, `name`, `per_page` | Core. History shows 50 results per page by default, up to 500. |
 | `[pausatf_leaderboard]` | `division`, `year`, `limit` (25) | Core |
 | `[pausatf_search]` | none | Core. The GET form accepts `athlete_search` (including single-character names), `club_search` and `athlete_page`. It shows 20 results per page and keeps the WordPress post page separate from the search page. Enter up to 255 characters for the athlete and 100 for the club. A club-only search requires at least two characters. With REST and JavaScript enabled, typing at least two characters offers name suggestions filtered by the current club. |
 | `[pausatf_results_table]` | `event_id` (required), `division`, `filterable`, `sortable`, `exportable` (all `true`), `per_page` (50, maximum 500). Legacy `year` and `type` are accepted but do not select the event. | Core |

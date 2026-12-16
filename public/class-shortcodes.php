@@ -113,50 +113,67 @@ class Shortcodes {
         $atts = shortcode_atts([
             'id' => 0,
             'name' => '',
+            'per_page' => 50,
         ], is_array($atts) ? $atts : []);
 
-        $athlete_db = new AthleteDatabase(public_only: true);
-
-        if ($atts['id']) {
-            $athlete = PublicResults::post((int) $atts['id'], 'pausatf_athlete');
-            $name = $athlete ? $athlete->post_title : '';
+        $athlete_id = null;
+        if (!empty($atts['id'])) {
+            $id = is_string($atts['id']) ? ltrim(trim($atts['id']), '0') : $atts['id'];
+            $athlete_id = PublicResults::unique_id([$id]);
+            $athlete = PublicResults::post($athlete_id ?? 0, 'pausatf_athlete');
+            $name = $athlete->post_title ?? '';
         } else {
-            $name = $atts['name'];
+            $name = is_string($atts['name']) ? $atts['name'] : '';
         }
-
-        if (empty($name)) {
+        if (trim($name) === '') {
             return '<p>' . esc_html__('Athlete not found.', 'pausatf-results') . '</p>';
         }
 
-        $results = $athlete_db->get_athlete_results($name, $atts['id'] ? (int) $atts['id'] : null);
-        $stats = $athlete_db->get_athlete_stats($name, $atts['id'] ? (int) $atts['id'] : null);
+        // Multiple profiles can share a page. Keep their page numbers separate from search.
+        $key = 'pausatf_history_' . ($athlete_id ?? substr(hash('sha256', $name), 0, 16));
+        $page = filter_var($_GET[$key] ?? '1', FILTER_VALIDATE_INT);
+        $limit = filter_var($atts['per_page'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 50;
+        $athlete_db = new AthleteDatabase(public_only: true);
+        $history = $athlete_db->history_page($name, $athlete_id, (int) $page, $limit, display_only: true);
+        if ($history instanceof \WP_Error) {
+            return '<p role="alert">' . esc_html($history->get_error_message()) . '</p>';
+        }
+        $stats = $athlete_db->get_athlete_stats($name, $athlete_id);
+        $labels = [
+            'total_events' => __('Events', 'pausatf-results'),
+            'wins' => __('Wins', 'pausatf-results'),
+            'podiums' => __('Podiums', 'pausatf-results'),
+            'total_points' => __('Points', 'pausatf-results'),
+        ];
+        // translators: %s is the athlete name.
+        $title = sprintf(__('Results history for %s', 'pausatf-results'), $name);
+        wp_enqueue_style('pausatf-frontend');
+        wp_enqueue_script('pausatf-frontend');
 
         ob_start();
         ?>
         <div class="pausatf-athlete-profile">
-            <h3><?php echo esc_html($name); ?></h3>
+            <h2><?php echo esc_html($name); ?></h2>
+            <?php if (!$athlete_id) : ?>
+                <p><?php esc_html_e('Results match the printed name and may include different athletes.', 'pausatf-results'); ?></p>
+            <?php endif; ?>
+            <dl class="pausatf-athlete-stats">
+                <?php foreach ($labels as $field => $label) : ?>
+                    <div class="stat">
+                        <dt><?php echo esc_html($label); ?></dt>
+                        <dd><strong><?php echo esc_html(number_format_i18n((float) ($stats[$field] ?? 0), $field === 'total_points' ? 2 : 0)); ?></strong></dd>
+                    </div>
+                <?php endforeach; ?>
+            </dl>
 
-            <div class="pausatf-athlete-stats">
-                <div class="stat">
-                    <strong><?php echo number_format($stats['total_events'] ?? 0); ?></strong>
-                    <span><?php esc_html_e('Events', 'pausatf-results'); ?></span>
-                </div>
-                <div class="stat">
-                    <strong><?php echo number_format($stats['wins'] ?? 0); ?></strong>
-                    <span><?php esc_html_e('Wins', 'pausatf-results'); ?></span>
-                </div>
-                <div class="stat">
-                    <strong><?php echo number_format($stats['podiums'] ?? 0); ?></strong>
-                    <span><?php esc_html_e('Podiums', 'pausatf-results'); ?></span>
-                </div>
-                <div class="stat">
-                    <strong><?php echo number_format($stats['total_points'] ?? 0, 1); ?></strong>
-                    <span><?php esc_html_e('Points', 'pausatf-results'); ?></span>
-                </div>
-            </div>
-
-            <h4><?php esc_html_e('Results History', 'pausatf-results'); ?></h4>
-            <?php echo $this->render_results_table($results); ?>
+            <h3><?php esc_html_e('Results History', 'pausatf-results'); ?></h3>
+            <?php echo $this->render_results_table($history['results'], history: $title); ?>
+            <?php if ($history['page'] > 1 || $history['has_more']) : ?>
+                <form method="get" class="pausatf-history-pages" aria-label="<?php echo esc_attr($title); ?>">
+                    <?php self::profile_fields($key); ?>
+                    <?php self::page_buttons($key, $history['page'], $history['has_more']); ?>
+                </form>
+            <?php endif; ?>
         </div>
         <?php
         return ob_get_clean() ?: '';
@@ -251,7 +268,7 @@ class Shortcodes {
         ?>
         <div class="pausatf-search">
             <form method="get">
-                <?php PublicResults::route_fields(); ?>
+                <?php self::profile_fields(); ?>
                 <?php foreach ($fields as $key => [$param, $label, $value, $hint]):
                     $id = $key === 'name' ? $search_id : $search_id . '-club';
                     ?>
@@ -289,19 +306,10 @@ class Shortcodes {
                     <?php endif; ?>
                     <?php if ($result['page'] > 1 || $result['has_more']): ?>
                         <form method="get">
-                            <?php PublicResults::route_fields(); ?>
+                            <?php self::profile_fields(); ?>
                             <input type="hidden" name="athlete_search" value="<?php echo esc_attr($name ?? ''); ?>">
                             <input type="hidden" name="club_search" value="<?php echo esc_attr($club ?? ''); ?>">
-                            <?php if ($result['page'] > 1): ?>
-                                <button name="athlete_page" value="<?php echo (int) $result['page'] - 1; ?>"><?php esc_html_e('Previous page', 'pausatf-results'); ?></button>
-                            <?php endif; ?>
-                            <?php
-                            // translators: %s is the current page number.
-                            echo esc_html(sprintf(__('Page %s', 'pausatf-results'), number_format_i18n($result['page'])));
-                            ?>
-                            <?php if ($result['has_more']): ?>
-                                <button name="athlete_page" value="<?php echo (int) $result['page'] + 1; ?>"><?php esc_html_e('Next page', 'pausatf-results'); ?></button>
-                            <?php endif; ?>
+                            <?php self::page_buttons('athlete_page', $result['page'], $result['has_more']); ?>
                         </form>
                     <?php endif; ?>
                 </div>
@@ -309,6 +317,49 @@ class Shortcodes {
         </div>
         <?php
         return ob_get_clean() ?: '';
+    }
+
+    /** Keep other profiles and the search form on their current pages. */
+    private static function profile_fields(string $history_key = ''): void {
+        PublicResults::route_fields();
+        foreach ($_GET as $key => $value) {
+            $key = (string) $key;
+            if ($key === $history_key) {
+                continue;
+            }
+            if (preg_match('/^pausatf_history_(?:[1-9][0-9]{0,18}|[a-f0-9]{16})$/D', $key)
+                || ($history_key !== '' && $key === 'athlete_page')) {
+                $page = filter_var($value, FILTER_VALIDATE_INT, [
+                    'options' => ['min_range' => 1, 'max_range' => intdiv(PHP_INT_MAX, 500)],
+                ]);
+                if ($page !== false) {
+                    printf('<input type="hidden" name="%s" value="%d">', esc_attr($key), $page);
+                }
+            }
+        }
+        if ($history_key !== '') {
+            foreach (['athlete_search' => 255, 'club_search' => 100] as $key => $length) {
+                $term = self::search_field($key);
+                if ($term !== null && $term !== '' && preg_match('/^.{1,' . $length . '}$/usD', $term)) {
+                    printf('<input type="hidden" name="%s" value="%s">', esc_attr($key), esc_attr($term));
+                }
+            }
+        }
+    }
+
+    private static function page_buttons(string $key, int $page, bool $has_more): void {
+        if ($page > 1) :
+            ?>
+            <button type="submit" name="<?php echo esc_attr($key); ?>" value="<?php echo $page - 1; ?>"><?php esc_html_e('Previous page', 'pausatf-results'); ?></button>
+            <?php
+        endif;
+        // translators: %s is the current page number.
+        echo esc_html(sprintf(__('Page %s', 'pausatf-results'), number_format_i18n($page)));
+        if ($has_more) :
+            ?>
+            <button type="submit" name="<?php echo esc_attr($key); ?>" value="<?php echo $page + 1; ?>"><?php esc_html_e('Next page', 'pausatf-results'); ?></button>
+            <?php
+        endif;
     }
 
     private static function search_field(string $key): ?string {
@@ -321,40 +372,55 @@ class Shortcodes {
      *
      * @param array<int, array<string, mixed>> $results Result rows.
      * @param string $title Optional table title.
+     * @param string $history Accessible history label. Include race details when set.
      * @return string Rendered HTML.
      */
-    private function render_results_table(array $results, string $title = ''): string {
+    private function render_results_table(array $results, string $title = '', string $history = ''): string {
         if (empty($results)) {
             return '<p>' . esc_html__('No results found.', 'pausatf-results') . '</p>';
         }
 
         ob_start();
         ?>
-        <div class="pausatf-results-table">
+        <div class="pausatf-results-table<?php echo $history !== '' ? ' pausatf-table-scroll' : ''; ?>"<?php if ($history !== '') : ?>
+            role="region" aria-label="<?php echo esc_attr($history); ?>"<?php endif; ?>>
             <?php if ($title) : ?>
                 <h3><?php echo esc_html($title); ?></h3>
             <?php endif; ?>
 
             <table class="pausatf-table">
+                <?php if ($history !== '') : ?>
+                    <caption class="screen-reader-text"><?php echo esc_html($history); ?></caption>
+                <?php endif; ?>
                 <thead>
                     <tr>
-                        <th><?php esc_html_e('Place', 'pausatf-results'); ?></th>
-                        <th><?php esc_html_e('Name', 'pausatf-results'); ?></th>
-                        <th><?php esc_html_e('Age', 'pausatf-results'); ?></th>
-                        <th><?php esc_html_e('Division', 'pausatf-results'); ?></th>
-                        <th><?php esc_html_e('Time', 'pausatf-results'); ?></th>
-                        <th><?php esc_html_e('Points', 'pausatf-results'); ?></th>
+                        <?php if ($history !== '') : ?>
+                            <th scope="col"><?php esc_html_e('Event', 'pausatf-results'); ?></th>
+                            <th scope="col"><?php esc_html_e('Date', 'pausatf-results'); ?></th>
+                            <th scope="col"><?php esc_html_e('Club', 'pausatf-results'); ?></th>
+                        <?php endif; ?>
+                        <th scope="col"><?php esc_html_e('Place', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('Name', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('Age', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('Division', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('Time', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('Points', 'pausatf-results'); ?></th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php foreach ($results as $result) : ?>
                         <tr>
+                            <?php if ($history !== '') : ?>
+                                <th scope="row"><?php echo esc_html($result['event_name'] ?: '-'); ?></th>
+                                <td><?php echo esc_html($result['event_date'] ?: '-'); ?></td>
+                                <td><?php echo esc_html($result['club'] ?? '-'); ?></td>
+                            <?php endif; ?>
                             <td><?php echo esc_html($result['place'] ?? '-'); ?></td>
                             <td><?php echo esc_html($result['athlete_name']); ?></td>
                             <td><?php echo esc_html($result['athlete_age'] ?? '-'); ?></td>
                             <td><?php echo esc_html($result['division'] ?? '-'); ?></td>
                             <td><?php echo esc_html($result['time_display'] ?? '-'); ?></td>
-                            <td><?php echo is_numeric($result['points'] ?? null) ? esc_html(number_format_i18n((float) $result['points'], 1)) : '-'; ?></td>
+                            <td><?php echo is_numeric($result['points'] ?? null) ? esc_html(number_format_i18n((float) $result['points'], $history !== '' ? 2 : 1)) : '-'; ?></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>

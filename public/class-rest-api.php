@@ -34,7 +34,7 @@ class RestAPI {
      * Register REST routes
      */
     public function register_routes(): void {
-        $page = ['type' => 'integer', 'default' => 1, 'minimum' => 1, 'maximum' => intdiv(PHP_INT_MAX, 500)];
+        $page = ['type' => 'integer', 'minimum' => 1, 'maximum' => intdiv(PHP_INT_MAX, 500)];
         $club = ['type' => 'string', 'maxLength' => 100];
 
         // Get event results
@@ -50,7 +50,7 @@ class RestAPI {
                 'division' => [
                     'type' => 'string',
                 ],
-                'page' => $page,
+                'page' => $page + ['default' => 1],
                 'q' => ['type' => 'string', 'maxLength' => 255],
                 'club' => $club,
                 'limit' => [
@@ -67,7 +67,7 @@ class RestAPI {
             'callback' => [$this, 'search_athletes'],
             'permission_callback' => '__return_true',
             'args' => [
-                'page' => $page,
+                'page' => $page + ['default' => 1],
                 'club' => $club,
                 'q' => [
                     'type' => 'string',
@@ -88,6 +88,9 @@ class RestAPI {
             'callback' => [$this, 'get_athlete_results'],
             'permission_callback' => '__return_true',
             'args' => [
+                // No defaults here. Existing clients expect every result when both are omitted.
+                'page' => $page,
+                'limit' => ['type' => 'integer', 'minimum' => 1],
                 'name' => [
                     'required' => true,
                     'type' => 'string',
@@ -215,15 +218,30 @@ class RestAPI {
         $name = urldecode($request->get_param('name'));
 
         $athlete_db = new AthleteDatabase(public_only: true);
-        $results = $athlete_db->get_athlete_results($name);
-        $stats = $athlete_db->get_athlete_stats($name);
-
-        return new \WP_REST_Response([
+        $page = $request->get_param('page');
+        $limit = $request->get_param('limit');
+        if ($page === null && $limit === null) {
+            $rows = $athlete_db->get_athlete_results($name);
+            $history = ['results' => $rows, 'count' => count($rows)];
+        } else {
+            $history = $athlete_db->history_page($name, null, (int) ($page ?? 1), (int) ($limit ?? 100));
+            if ($history instanceof \WP_Error) {
+                $data = $history->get_error_data();
+                $response = new \WP_REST_Response([
+                    'code' => $history->get_error_code(),
+                    'message' => $history->get_error_message(),
+                    'data' => $data,
+                ], $data['status']);
+                $response->header('Cache-Control', 'private, no-store');
+                return $response;
+            }
+        }
+        $response = new \WP_REST_Response([
             'athlete' => $name,
-            'stats' => $stats,
-            'results' => $results,
-            'count' => count($results),
-        ]);
+            'stats' => $athlete_db->get_athlete_stats($name),
+        ] + $history);
+        $response->header('Cache-Control', 'private, no-store');
+        return $response;
     }
 
     /**

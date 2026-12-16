@@ -55,20 +55,113 @@ class AthleteDatabase {
 
     /** @return list<array<string, mixed>> */
     public function get_athlete_results(string $name, ?int $athlete_id = null): array {
+        return $this->history_rows($name, $athlete_id) ?? [];
+    }
+
+    /**
+     * Read one extra performance to detect the last page without another count.
+     *
+     * @return array{results:list<array<string,mixed>>,count:int,page:int,has_more:bool}|\WP_Error
+     */
+    public function history_page(
+        string $name,
+        ?int $athlete_id,
+        int $page,
+        int $limit,
+        bool $display_only = false
+    ): array|\WP_Error {
+        if ($page < 1 || $page > intdiv(PHP_INT_MAX, 500) || $limit < 1) {
+            return new \WP_Error('rest_invalid_param', __('Check the history page number and result limit.', 'pausatf-results'), ['status' => 400]);
+        }
+        $limit = min(500, $limit);
+        // A withdrawal or date correction can move the lookahead row. Retry once.
+        $offset = ($page - 1) * $limit;
+        $rows = $this->history_rows($name, $athlete_id, $limit + 1, $offset, $display_only);
+        if ($rows === null) {
+            $rows = $this->history_rows($name, $athlete_id, $limit + 1, $offset, $display_only);
+        }
+        if ($rows === null) {
+            return new \WP_Error('pausatf_history_changed', __('Results changed. Reload this page to try again.', 'pausatf-results'), ['status' => 409]);
+        }
+        return [
+            'results' => array_slice($rows, 0, $limit),
+            'count' => min($limit, count($rows)),
+            'page' => $page,
+            'has_more' => count($rows) > $limit,
+        ];
+    }
+
+    /** @return list<array<string,mixed>>|null Null means the selected IDs or dates changed before the detail read. */
+    private function history_rows(
+        string $name,
+        ?int $athlete_id,
+        ?int $limit = null,
+        int $offset = 0,
+        bool $display_only = false
+    ): ?array {
         global $wpdb;
 
         $join = $this->public_only ? PublicResults::event_join() : "LEFT JOIN {$wpdb->posts} p ON r.event_id = p.ID";
         $filter = $athlete_id ? 'r.athlete_id = %d' : 'r.athlete_name = %s';
-        $date = EventDate::sql_expr('m');
-
-        $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT r.*, p.post_title as event_name, {$date} as event_date
-             FROM {$wpdb->prefix}pausatf_results r {$join}
-             " . EventDate::sql_join('r.event_id', 'm') . "
-             WHERE {$filter}
-             ORDER BY {$date} DESC, r.id",
-            $athlete_id ?: $name
-        ), ARRAY_A);
+        $from = "FROM {$wpdb->prefix}pausatf_results r {$join} WHERE {$filter}";
+        $key = $athlete_id ?: $name;
+        // A start carrying an offset may cross midnight in the event timezone.
+        // Resolve dates before paging, independently of the MySQL timezone tables.
+        // Only IDs and date inputs are needed to order a paged request.
+        $fields = $limit === null ? 'r.*, p.post_title AS event_name' : 'r.id, r.event_id';
+        $index = $wpdb->get_results($wpdb->prepare(
+            "SELECT {$fields}, " . EventDate::history_fields_sql() . " {$from} ORDER BY r.id",
+            $key
+        ), 'ARRAY_A') ?: [];
+        $days = $order = [];
+        foreach ($index as $i => $row) {
+            $days[$i] = EventDate::from_meta(
+                (string) $row['history_start'], (string) $row['history_legacy'], (string) $row['history_timezone']
+            );
+            $order[$i] = EventDate::calendar_day($days[$i]);
+        }
+        // Keep printed labels in the response and break calendar ties by result ID.
+        arsort($order, SORT_STRING);
+        $positions = array_keys($order);
+        if ($limit !== null) {
+            $positions = array_slice($positions, $offset, $limit);
+            if (!$positions) {
+                return [];
+            }
+            $ids = array_map(static fn($i) => $index[$i]['id'], $positions);
+            $placeholders = implode(',', array_fill(0, count($ids), '%d'));
+            $fields = $display_only
+                ? 'r.id, r.event_id, r.place, r.athlete_name, r.athlete_age, r.division, r.club, r.time_display, r.time_seconds, r.points'
+                : 'r.*';
+            // Reapply visibility and identity checks if an event changes between reads.
+            $details = $wpdb->get_results($wpdb->prepare(
+                "SELECT {$fields}, p.post_title AS event_name, " . EventDate::history_fields_sql() . "
+                 {$from} AND r.id IN ({$placeholders})",
+                $key, ...$ids
+            ), 'ARRAY_A') ?: [];
+            $by_id = array_column($details, null, 'id');
+        }
+        $rows = [];
+        foreach ($positions as $i) {
+            $row = $index[$i];
+            if ($limit !== null) {
+                // Recheck the lookahead too. A corrected date can move it onto this page.
+                $detail = $by_id[$row['id']] ?? null;
+                if (!$detail || $detail['event_id'] !== $row['event_id']
+                    || $detail['history_start'] !== $row['history_start']
+                    || $detail['history_legacy'] !== $row['history_legacy']
+                    || $detail['history_timezone'] !== $row['history_timezone']) {
+                    return null;
+                }
+                $row = $detail;
+            }
+            unset($row['history_start'], $row['history_legacy'], $row['history_timezone']);
+            $row['event_date'] = $days[$i] !== '' ? $days[$i] : null;
+            $rows[] = $row;
+        }
+        if ($display_only) {
+            return PublicResults::display_times($rows);
+        }
         return $this->public_only ? PublicResults::project($rows, history: true) : $rows;
     }
 
@@ -76,7 +169,7 @@ class AthleteDatabase {
      * Get athlete statistics
      *
      * @param string $name Athlete name
-     * @return array Statistics
+     * @return array<string,mixed> Statistics
      */
     public function get_athlete_stats(string $name, ?int $athlete_id = null): array {
         global $wpdb;
@@ -90,11 +183,11 @@ class AthleteDatabase {
             "SELECT
                 {$events} as total_events,
                 COUNT(DISTINCT division) as divisions_competed,
-                MIN(place) as best_place,
-                AVG(place) as avg_place,
+                MIN(CASE WHEN place > 0 THEN place END) as best_place,
+                AVG(CASE WHEN place > 0 THEN place END) as avg_place,
                 SUM(CASE WHEN place = 1 THEN 1 ELSE 0 END) as wins,
-                SUM(CASE WHEN place <= 3 THEN 1 ELSE 0 END) as podiums,
-                MIN(time_seconds) as best_time,
+                SUM(CASE WHEN place BETWEEN 1 AND 3 THEN 1 ELSE 0 END) as podiums,
+                MIN(CASE WHEN time_seconds > 0 THEN time_seconds END) as best_time,
                 SUM(COALESCE(points, 0)) as total_points,
                 SUM(COALESCE(payout, 0)) as total_earnings
              FROM {$results_table} r {$join}

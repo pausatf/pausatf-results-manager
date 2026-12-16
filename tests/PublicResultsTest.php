@@ -367,6 +367,214 @@ final class PublicResultsTest extends TestCase {
         }
     }
 
+    public function test_history_pages_partition_legacy_results_without_repeating_duplicate_metadata(): void {
+        global $wpdb;
+        $wpdb->db->exec("INSERT INTO wp_postmeta(post_id, meta_key, meta_value) VALUES
+            (1,'_pausatf_event_start','1998-02-14 09:00:00'), (1,'_pausatf_event_start','2005-01-01 09:00:00'),
+            (1,'_pausatf_event_date','1996-01-01'), (1,'_pausatf_event_date','1997-02-02'),
+            (2,'_pausatf_event_start',''), (2,'_pausatf_event_date','1999-02-14')");
+        $api = RestAPI::instance();
+        $params = ['name' => 'Mar%C3%ADa%20Runner'];
+        $full = $api->get_athlete_results($this->request($params))->get_data();
+        self::assertSame(['athlete', 'stats', 'results', 'count'], array_keys($full));
+        self::assertSame([3, 1, 2, 4], array_column($full['results'], 'id'));
+        self::assertSame(['1999-02-14', '1998-02-14', '1998-02-14', '1998-02-14'],
+            array_column($full['results'], 'event_date'));
+
+        $first = $api->get_athlete_results($this->request($params + ['limit' => 2]));
+        self::assertSame('private, no-store', $first->get_headers()['Cache-Control']);
+        self::assertTrue($first->get_data()['has_more']);
+        self::assertSame(1, $first->get_data()['page']);
+        $last = $api->get_athlete_results($this->request($params + ['page' => 2, 'limit' => 2]))->get_data();
+        self::assertFalse($last['has_more']);
+        self::assertSame(2, $last['count']);
+        self::assertSame($full['stats'], $last['stats']);
+        self::assertSame($full['results'], array_merge($first->get_data()['results'], $last['results']));
+        $empty = $api->get_athlete_results($this->request($params + ['page' => 2]))->get_data();
+        self::assertSame([], $empty['results']);
+        self::assertSame(0, $empty['count']);
+        self::assertFalse($empty['has_more']);
+        self::assertSame($full['stats'], $empty['stats']);
+        $wpdb->db->exec("UPDATE wp_posts SET post_status='draft' WHERE ID=2");
+        $fresh = $api->get_athlete_results($this->request($params + ['limit' => 2]))->get_data();
+        self::assertSame([1, 2], array_column($fresh['results'], 'id'));
+        self::assertSame(1, $fresh['stats']['total_events']);
+    }
+
+    public function test_history_resolves_local_competition_days_before_slicing(): void {
+        global $wpdb;
+        $wpdb->db->exec("INSERT INTO wp_postmeta(post_id, meta_key, meta_value) VALUES
+            (1,'_pausatf_event_start','2026-11-02T06:30:00Z'),
+            (1,'_pausatf_event_timezone','America/Los_Angeles'),
+            (2,'_pausatf_event_start','soon'), (2,'_pausatf_event_date','2026-11-02');
+            UPDATE wp_pausatf_results SET time_seconds=61, points=1.25 WHERE id=3;
+            UPDATE wp_pausatf_results SET time_seconds=0, place=0 WHERE id=1");
+        $db = new AthleteDatabase(public_only: true);
+        $legacy = $db->get_athlete_results('María Runner');
+        self::assertSame([3,1,2,4], array_column($legacy, 'id'));
+        self::assertSame('2026-11-02', $legacy[0]['event_date']);
+        self::assertSame('2026-11-01', $legacy[1]['event_date']);
+        foreach ($legacy as $i => $row) {
+            $part = $db->history_page('María Runner', null, $i + 1, 1);
+            self::assertSame([$row], $part['results']);
+        }
+        $stats = $db->get_athlete_stats('María Runner');
+        self::assertSame(1, $stats['best_place']);
+        self::assertSame(1.0, $stats['avg_place']);
+        self::assertSame(61, $stats['best_time']);
+
+        require_once __DIR__ . '/fixtures/search-doubles.php';
+        require_once __DIR__ . '/../public/class-shortcodes.php';
+        $display = \PAUSATF\Results\Shortcodes::instance();
+        $first = $display->render_athlete(['name' => 'María Runner', 'per_page' => 1]);
+        self::assertStringContainsString('2026-11-02', $first);
+        self::assertStringNotContainsString('2026-11-01', $first);
+        self::assertStringContainsString('0:01:01', $first);
+        self::assertStringContainsString('>1.25</td>', $first);
+        self::assertStringNotContainsString('soon', $first);
+    }
+
+    public function test_history_sorts_legacy_days_without_rewriting_the_printed_date(): void {
+        global $wpdb;
+        $wpdb->db->exec("INSERT INTO wp_postmeta(post_id,meta_key,meta_value) VALUES
+            (1,'_pausatf_event_date','September 12, 1998'), (2,'_pausatf_event_date','2026-02-21')");
+        $db = new AthleteDatabase(public_only: true);
+        $rows = $db->get_athlete_results('María Runner');
+        self::assertSame([3, 1, 2, 4], array_column($rows, 'id'));
+        self::assertSame('September 12, 1998', $rows[1]['event_date']);
+        $wpdb->db->exec("UPDATE wp_postmeta SET meta_value = 'Unknown' WHERE post_id = 1");
+        self::assertSame([$rows[0]], $db->history_page('María Runner', null, 1, 1)['results']);
+        self::assertSame('Unknown', $db->history_page('María Runner', null, 2, 1)['results'][0]['event_date']);
+    }
+
+    public function test_date_correction_during_history_read_rebuilds_the_page(): void {
+        global $wpdb;
+        $wpdb->db->exec("INSERT INTO wp_postmeta(post_id,meta_key,meta_value) VALUES
+            (1,'_pausatf_event_date','2027-02-21'), (2,'_pausatf_event_date','2026-02-21')");
+        $wpdb->before_results = static function (string $sql) use ($wpdb): void {
+            if (str_contains($sql, 'r.id IN')) {
+                $wpdb->before_results = null;
+                $wpdb->db->exec("UPDATE wp_posts SET post_title='Revised' WHERE ID=1;
+                    UPDATE wp_postmeta SET meta_value='1997-01-01' WHERE post_id=1");
+            }
+        };
+        $db = new AthleteDatabase(public_only: true);
+        $first = $db->history_page('María Runner', null, 1, 1)['results'][0];
+        self::assertSame('Second', $first['event_name']);
+        self::assertSame('2026-02-21', $first['event_date']);
+        $second = $db->history_page('María Runner', null, 2, 1)['results'][0];
+        self::assertSame('Revised', $second['event_name']);
+        self::assertSame('1997-01-01', $second['event_date']);
+    }
+
+    public function test_withdrawal_during_history_read_rebuilds_the_page_once(): void {
+        global $wpdb;
+        // Make event 2 public when selecting IDs and withdrawn on the detail read.
+        $unstable = false;
+        $wpdb->db->createFunction('race_status', static function ($id, $status) use ($wpdb, &$unstable) {
+            if ($id === 2 && ($unstable ? $wpdb->queries % 2 === 0 : $wpdb->queries > 1)) {
+                return 'draft';
+            }
+            return $status;
+        }, 2);
+        $wpdb->db->exec("ALTER TABLE wp_posts RENAME TO source_posts;
+            CREATE VIEW wp_posts AS SELECT ID, post_title, post_type, post_password,
+                race_status(ID, post_status) AS post_status FROM source_posts");
+        $api = RestAPI::instance();
+        $request = $this->request(['name' => 'María Runner', 'limit' => 2]);
+        $page = $api->get_athlete_results($request)->get_data();
+        self::assertSame([1,2], array_column($page['results'], 'id'));
+        self::assertTrue($page['has_more']);
+        self::assertSame(1, $page['stats']['total_events']);
+        self::assertSame(5, $wpdb->queries);
+
+        $unstable = true;
+        $wpdb->queries = 0;
+        $response = $api->get_athlete_results($request);
+        self::assertSame(409, $response->get_status());
+        self::assertSame('pausatf_history_changed', $response->get_data()['code']);
+        self::assertSame(4, $wpdb->queries);
+    }
+
+    public function test_history_rejects_unusable_offsets_and_caps_page_size(): void {
+        global $wpdb;
+        $api = RestAPI::instance();
+        foreach ([['page' => 0], ['limit' => -1], ['page' => PHP_INT_MAX]] as $args) {
+            $reply = $api->get_athlete_results($this->request($args + ['name' => 'María Runner']));
+            self::assertSame(400, $reply->get_status());
+        }
+        self::assertSame(0, $wpdb->queries);
+        $wpdb->db->exec("WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n < 501)
+            INSERT INTO wp_pausatf_results(event_id, athlete_name, place) SELECT 1, 'Long History', 0 FROM numbers");
+        $first = $api->get_athlete_results($this->request(['name' => 'Long History', 'limit' => 800]))->get_data();
+        self::assertSame(500, $first['count']);
+        self::assertTrue($first['has_more']);
+        self::assertSame(0, $first['stats']['podiums']);
+        $last = $api->get_athlete_results($this->request(['name' => 'Long History', 'limit' => 800, 'page' => 2]))->get_data();
+        self::assertSame(1, $last['count']);
+        self::assertSame(511, $last['results'][0]['id']);
+        self::assertNull($last['results'][0]['raw_data']);
+        self::assertFalse($last['has_more']);
+    }
+
+    public function test_profile_history_preserves_route_and_identity_on_each_page(): void {
+        global $wpdb;
+        require_once __DIR__ . '/fixtures/search-doubles.php';
+        require_once __DIR__ . '/../public/class-shortcodes.php';
+        $wpdb->db->exec("INSERT INTO wp_posts VALUES (10,'pausatf_athlete','María Runner','publish',''),
+            (11,'pausatf_athlete','María Runner','publish',''), (12,'pausatf_athlete','María Runner','publish','locked');
+            UPDATE wp_posts SET post_title='Race <East>' WHERE ID=1;
+            INSERT INTO wp_postmeta(post_id,meta_key,meta_value) VALUES (1,'_pausatf_event_date','1999-02-14');
+            UPDATE wp_pausatf_results SET time_display='15:01' WHERE id=1;
+            UPDATE wp_pausatf_results SET time_display='15:02' WHERE id=2;
+            UPDATE wp_pausatf_results SET time_display='15:03' WHERE id=3");
+        $display = \PAUSATF\Results\Shortcodes::instance();
+        $params = ['id' => '0010', 'per_page' => '2'];
+        $original = $_GET;
+        try {
+            $_GET = ['page_id' => '123', 'athlete_page' => '5', 'pausatf_history_11' => '6',
+                'athlete_search' => 'María', 'club_search' => 'A&BC', 'pausatf_history_12' => ['3']];
+            $first = $display->render_athlete($params);
+            self::assertSame(2, substr_count($first, '<th scope="row">Race &lt;East&gt;'));
+            self::assertStringContainsString('role="region" aria-label="Results history for María Runner"', $first);
+            self::assertStringNotContainsString('tabindex=', $first);
+            self::assertStringContainsString('1999-02-14', $first);
+            self::assertStringContainsString('15:02', $first);
+            self::assertStringNotContainsString('15:03', $first);
+            self::assertStringContainsString('name="page_id" value="123"', $first);
+            self::assertStringContainsString('name="pausatf_history_11" value="6"', $first);
+            self::assertStringNotContainsString('pausatf_history_12', $first);
+            self::assertStringContainsString('name="athlete_page" value="5"', $first);
+            self::assertStringContainsString('name="club_search" value="A&amp;BC"', $first);
+            self::assertStringContainsString('name="athlete_search" value="María"', $first);
+            self::assertStringContainsString('name="pausatf_history_11" value="6"', $this->render_search($_GET));
+            self::assertStringContainsString('name="pausatf_history_10" value="2"', $first);
+            self::assertStringNotContainsString('different athletes', $first);
+            $_GET['pausatf_history_10'] = '2';
+            $last = $display->render_athlete($params);
+            self::assertStringContainsString('Second', $last);
+            self::assertStringContainsString('15:03', $last);
+            self::assertStringNotContainsString('15:02', $last);
+            self::assertStringNotContainsString('Next page', $last);
+            self::assertStringContainsString('Previous page', $last);
+            self::assertStringContainsString('>10.00</strong>', $last);
+            $names = $display->render_athlete(['name' => 'María Runner']);
+            self::assertStringContainsString('different athletes', $names);
+            self::assertSame(4, substr_count($names, '<th scope="row">'));
+            foreach ([12, '10junk', [10], -10] as $bad) {
+                self::assertStringContainsString('not found', $display->render_athlete(['id' => $bad, 'name' => 'María Runner']));
+            }
+            $_GET['pausatf_history_10'] = ['1'];
+            self::assertStringContainsString('role="alert"', $display->render_athlete($params));
+            $_GET['pausatf_history_10'] = '12';
+            $empty = $display->render_athlete($params);
+            self::assertStringContainsString('No results found', $empty);
+            self::assertStringContainsString('Previous page', $empty);
+        } finally {
+            $_GET = $original;
+        }
+    }
+
     public function test_history_stats_and_leaders_use_the_same_public_events(): void {
         $api = RestAPI::instance();
         $history = $api->get_athlete_results($this->request(['name' => 'María Runner']))->get_data();

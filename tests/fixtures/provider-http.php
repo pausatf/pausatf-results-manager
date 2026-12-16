@@ -1,9 +1,4 @@
 <?php
-namespace {
-    if (!class_exists('WP_Error')) {
-        class WP_Error {}
-    }
-}
 namespace PAUSATF\Results\Integrations {
 
 function get_post($id) {

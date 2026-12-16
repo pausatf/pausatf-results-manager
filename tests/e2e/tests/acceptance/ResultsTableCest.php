@@ -39,6 +39,48 @@ class ResultsTableCest
         return [$page, $event];
     }
 
+    public function athleteHistoryKeepsTheRaceAndDateOnNarrowScreens(AcceptanceTester $I): void
+    {
+        $name = 'History ' . bin2hex(random_bytes(5));
+        [$page, $event] = $this->createPage($I, '[pausatf_athlete name="' . $name . '" per_page="1"]');
+        $I->haveInDatabase('wp_postmeta', [
+            'post_id' => $event, 'meta_key' => '_pausatf_event_date', 'meta_value' => '1999-01-31',
+        ]);
+        foreach (['18:10', '19:25'] as $time) {
+            $I->haveInDatabase('wp_pausatf_results', [
+                'event_id' => $event, 'athlete_name' => $name, 'time_display' => $time, 'club' => 'West',
+            ]);
+        }
+
+        $I->resizeWindow(360, 720);
+        try {
+            $I->amOnPage('/?page_id=' . $page);
+            $table = '.pausatf-athlete-profile [role="region"][tabindex="0"]';
+            $I->waitForElementVisible($table, 10);
+            $I->waitForJS(<<<'JS'
+                const region = document.querySelector('.pausatf-athlete-profile [role="region"]');
+                return region.scrollWidth > region.clientWidth && document.documentElement.scrollWidth <= window.innerWidth;
+                JS, 5);
+            $I->see('Results fixture', $table . ' th[scope="row"]');
+            $I->see('1999-01-31', $table);
+            $I->see('18:10', $table);
+            $I->dontSee('19:25', $table);
+            $I->pressKey('.pausatf-history-pages button[value="2"]', WebDriverKeys::ENTER);
+            $I->waitForText('19:25', 10, $table);
+            $I->see('West', $table);
+            $I->dontSee('18:10', $table);
+            $I->click('.pausatf-history-pages button[value="1"]');
+            $I->waitForText('18:10', 10, $table);
+            $I->resizeWindow(1920, 1080);
+            $I->waitForJS(<<<'JS'
+                const region = document.querySelector('.pausatf-athlete-profile [role="region"]');
+                return region.hasAttribute('tabindex') === (region.scrollWidth > region.clientWidth);
+                JS, 5);
+        } finally {
+            $I->resizeWindow(1920, 1080);
+        }
+    }
+
     public function searchByClubAndSelectAnAthleteWithTheKeyboard(AcceptanceTester $I): void
     {
         [$page, $event] = $this->createPage($I, '[pausatf_search]');

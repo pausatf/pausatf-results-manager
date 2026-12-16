@@ -173,17 +173,8 @@ final class PublicResults {
             $legacy = get_post_meta($id, '_event_date', true);
             $day = is_string($legacy) ? trim($legacy) : '';
         }
-        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $day, $parts)
-            && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
-            return [$day, 'xsd:date'];
-        }
-        if (preg_match('/^[a-z]+ \d{1,2}, \d{4}$/iD', $day)) {
-            $date = \DateTimeImmutable::createFromFormat('!F j, Y', $day);
-            if ($date && !\DateTimeImmutable::getLastErrors() && $date->format('Y') !== '0000') {
-                return [$date->format('Y-m-d'), 'xsd:date'];
-            }
-        }
-        return [$day, null];
+        $date = EventDate::calendar_day($day);
+        return $date === '' ? [$day, null] : [$date, 'xsd:date'];
     }
 
     /** Preserve plain permalink routing when GET forms replace the query string. */

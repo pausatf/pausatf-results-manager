@@ -7,6 +7,21 @@
 defined('PAUSATF_TESTING') || define('PAUSATF_TESTING', true);
 defined('ABSPATH') || define('ABSPATH', '/tmp/wordpress/');
 
+if (!class_exists('WP_Error')) {
+    class WP_Error {
+        public function __construct(private string $code = '', private string $message = '', private mixed $data = null) {}
+        public function get_error_data($code = ''): mixed {
+            return $this->data;
+        }
+        public function get_error_code(): string {
+            return $this->code;
+        }
+        public function get_error_message($code = ''): string {
+            return $this->message;
+        }
+    }
+}
+
 // Mock WordPress functions for unit testing
 if (!function_exists('__')) {
     function __($text, $domain = 'default') {

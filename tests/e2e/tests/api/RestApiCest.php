@@ -73,10 +73,10 @@ class RestApiCest
         $I->seeHttpHeader('Cache-Control', 'private, no-store');
     }
 
-    public function filtersAndPagesPublishedResults(ApiTester $I): void
+    private function eventFixture(): array
     {
         $date = gmdate('Y-m-d H:i:s', time() - 60);
-        $post = [
+        return [
             'post_type' => 'pausatf_event',
             'post_title' => 'Club fixture',
             'post_date' => $date,
@@ -89,6 +89,11 @@ class RestApiCest
             'to_ping' => '',
             'pinged' => '',
         ];
+    }
+
+    public function filtersAndPagesPublishedResults(ApiTester $I): void
+    {
+        $post = $this->eventFixture();
         $event = $I->haveInDatabase('wp_posts', ['post_status' => 'publish'] + $post);
         $draft = $I->haveInDatabase('wp_posts', ['post_status' => 'draft'] + $post);
         foreach ([[$draft, 'Ari'], [$event, 'Bea'], [$event, 'Zoë']] as [$id, $name]) {
@@ -112,6 +117,34 @@ class RestApiCest
         $I->seeResponseContainsJson(['results' => [['athlete_name' => 'Zoë', 'raw_data' => null]], 'count' => 1]);
         $I->sendGet("/wp-json/pausatf/v1/events/$draft/results");
         $I->seeResponseContainsJson(['results' => [], 'count' => 0]);
+    }
+
+    public function athleteHistoryPagesAreOptional(ApiTester $I): void
+    {
+        $name = 'Zoë O’Neil ' . bin2hex(random_bytes(5));
+        $event = $I->haveInDatabase('wp_posts', ['post_status' => 'publish'] + $this->eventFixture());
+        foreach ([1, 2] as $place) {
+            $I->haveInDatabase('wp_pausatf_results', [
+                'event_id' => $event,
+                'athlete_name' => $name,
+                'place' => $place,
+                'raw_data' => '{"line":4}',
+            ]);
+        }
+        $path = '/wp-json/pausatf/v1/athletes/' . rawurlencode($name) . '/results';
+        $I->sendGet($path);
+        $I->seeResponseCodeIs(200);
+        $I->seeResponseContainsJson(['athlete' => $name, 'count' => 2]);
+        $all = json_decode($I->grabResponse(), true, flags: JSON_THROW_ON_ERROR);
+        $I->assertArrayNotHasKey('page', $all);
+        $I->sendGet($path, ['limit' => 1, 'page' => 2]);
+        $I->seeResponseCodeIs(200);
+        $I->seeHttpHeader('Cache-Control', 'private, no-store');
+        $I->seeResponseContainsJson(['count' => 1, 'page' => 2, 'has_more' => false]);
+        $last = json_decode($I->grabResponse(), true, flags: JSON_THROW_ON_ERROR);
+        $I->assertSame([$all['results'][1]], $last['results']);
+        $I->assertNull($last['results'][0]['raw_data']);
+        $I->assertSame($all['stats'], $last['stats']);
     }
 
     public function rejectsInvalidPageAndSearchParameters(ApiTester $I): void

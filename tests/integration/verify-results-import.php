@@ -639,6 +639,47 @@ check_import(count($summary['recent_results']) === 1
 check_import($claims->unclaim($subscriber)['success'] && !PublicResults::linked_athlete($subscriber),
     'Unlink failed.');
 check_import($originals === $claim_rows(), 'Claim changed original results.');
+
+// Exercise REST defaults and MySQL with repeated date keys in an old import.
+add_post_meta($fixed_id, '_pausatf_event_date', '2000-02-01');
+add_post_meta($fixed_id, '_pausatf_event_date', '2001-02-01');
+$read_history = static function (array $args): WP_REST_Response {
+    $request = new WP_REST_Request('GET', '/pausatf/v1/athletes/Claim%20Fixture/results');
+    $request->set_query_params($args);
+    return rest_do_request($request);
+};
+$all = $read_history([])->get_data();
+check_import(($all['count'] ?? 0) === 2 && !isset($all['page']), 'Legacy history duplicated or paged by default.');
+$first_page = $read_history(['limit' => '1'])->get_data();
+$last_page = $read_history(['limit' => '1', 'page' => '2'])->get_data();
+check_import($first_page['has_more'] && !$last_page['has_more'] && $last_page['page'] === 2
+    && $all['results'] === array_merge($first_page['results'], $last_page['results'])
+    && $all['stats'] === $last_page['stats'], 'History page mismatch.');
+check_import($read_history(['page' => '0'])->get_status() === 400, 'Invalid history page accepted.');
+check_import($read_history(['limit' => 'invalid'])->get_status() === 400, 'Invalid history limit accepted.');
+
+// Commit a calendar correction between selection and detail reads.
+$writer = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+$changed = false;
+$correct_date = static function (string $sql) use ($writer, $wpdb, $fixed_id, &$changed): string {
+    if (!$changed && str_contains($sql, 'r.id IN') && str_contains($sql, 'Claim Fixture')) {
+        $changed = true;
+        check_import($writer->insert($wpdb->postmeta, [
+            'post_id' => $fixed_id, 'meta_key' => '_pausatf_event_start', 'meta_value' => '2026-03-21 08:00:00',
+        ]) === 1, 'Could not commit date correction.');
+    }
+    return $sql;
+};
+add_filter('query', $correct_date);
+try {
+    $corrected_page = $read_history(['limit' => '1'])->get_data();
+} finally {
+    remove_filter('query', $correct_date);
+    $writer->close();
+}
+check_import($changed && $corrected_page['results'][0]['event_date'] === '2026-03-21'
+    && $corrected_page['results'][0] === $read_history([])->get_data()['results'][0],
+    'Paged history missed a concurrent calendar correction.');
 wp_set_current_user(get_user_by('login', 'archive-producer')->ID);
 
 // The upload form supplies only a filename. A renamed retry has the same bytes.

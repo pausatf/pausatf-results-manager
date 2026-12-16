@@ -101,6 +101,24 @@ const utils = {
     },
 };
 
+function observeTableOverflow(region, table) {
+    const update = () => {
+        if (table.scrollWidth > region.clientWidth) {
+            region.tabIndex = 0;
+        } else {
+            region.removeAttribute('tabindex');
+        }
+    };
+    update();
+    if ('ResizeObserver' in window) {
+        const observer = new ResizeObserver(update);
+        observer.observe(region);
+        observer.observe(table);
+    } else {
+        window.addEventListener('resize', update);
+    }
+}
+
 /**
  * Results Table Component
  * Handles sorting, filtering, and pagination of results tables
@@ -122,7 +140,7 @@ class ResultsTable {
         this.#countDisplay = container.querySelector('.pausatf-visible-count');
 
         const region = container.querySelector('.pausatf-table-scroll');
-        if (region && this.#table) this.#observeOverflow(region);
+        if (region && this.#table) observeTableOverflow(region, this.#table);
 
         // Never sort or filter a single server page as though it were the whole event.
         if (container.dataset.paged === '1') {
@@ -134,25 +152,6 @@ class ResultsTable {
             }
         } else if (this.#table) {
             this.#init();
-        }
-    }
-
-    #observeOverflow(region) {
-        // Leave scrolling to the document without scripting.
-        const update = () => {
-            if (this.#table.scrollWidth > region.clientWidth) {
-                region.tabIndex = 0;
-            } else {
-                region.removeAttribute('tabindex');
-            }
-        };
-        update();
-        if ('ResizeObserver' in window) {
-            const observer = new ResizeObserver(update);
-            observer.observe(region);
-            observer.observe(this.#table);
-        } else {
-            window.addEventListener('resize', update);
         }
     }
 
@@ -586,6 +585,11 @@ async function ajaxFilter(eventId, division = '', search = '') {
 function init() {
     // Results Tables
     document.querySelectorAll('.pausatf-interactive-results').forEach((container) => new ResultsTable(container));
+
+    document.querySelectorAll('.pausatf-athlete-profile .pausatf-results-table').forEach((region) => {
+        const table = region.querySelector('.pausatf-table');
+        if (table) observeTableOverflow(region, table);
+    });
 
     // Athlete Search
     document.querySelectorAll('.pausatf-athlete-search').forEach((input) => new AthleteSearch(input));

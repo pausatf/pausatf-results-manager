@@ -249,8 +249,10 @@
     font-size: 14px;
 }
 
-/* Club cards support long printed names and wide point totals. */
-.pausatf-club-profile {
+/* Allow long printed names and wide point totals to wrap. */
+.pausatf-club-profile,
+.pausatf-athlete-profile h2,
+.pausatf-athlete-stats {
     overflow-wrap: anywhere;
 }
 
@@ -264,7 +266,8 @@
     flex-wrap: wrap;
 }
 
-.pausatf-club-stats dd {
+.pausatf-club-stats dd,
+.pausatf-athlete-stats dd {
     margin: 0;
 }
 
@@ -344,7 +347,7 @@
 
 /* Keep every result column available to keyboard and touch users. */
 .pausatf-table-scroll[tabindex],
-.pausatf-results-table {
+.pausatf-results-table:not(.pausatf-table-scroll) {
     max-width: 100%;
     overflow-x: auto;
 }
@@ -374,6 +377,11 @@
     opacity: 0.65;
 }
 
+.pausatf-athlete-profile .pausatf-table tbody th {
+    position: static;
+}
+
+.pausatf-history-pages,
 .pausatf-search form {
     display: flex;
     flex-wrap: wrap;
@@ -401,11 +409,13 @@
     width: 100%;
 }
 
+.pausatf-history-pages button,
 .pausatf-search :is(input, button) {
     min-height: 44px;
     max-width: 100%;
 }
 
+.pausatf-athlete-profile :is(.pausatf-results-table, button):focus-visible,
 .pausatf-search :is(input, button):focus-visible {
     outline: 3px solid currentColor;
     outline-offset: 3px;
