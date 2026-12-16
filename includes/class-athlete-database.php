@@ -255,7 +255,7 @@ class AthleteDatabase {
         global $wpdb;
         static $busy = false;
         $report = ['created' => 0, 'errors' => [], 'total_eligible' => 0, 'skipped' => 0];
-        $lock = 'pausatf-bulk-' . md5((defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->posts);
+        $lock = 'pausatf-bulk-' . substr(hash('sha256', (defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->posts), 0, 48);
         if ($busy || (int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock)) !== 1) {
             $report['errors'][] = __('Profile creation is busy. Please try again.', 'pausatf-results');
             return $report;

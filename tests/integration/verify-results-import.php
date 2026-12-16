@@ -733,6 +733,19 @@ foreach (['publish', 'publish', 'draft', 'publish'] as $index => $status) {
     }
 }
 $prior = $wpdb->get_results("SELECT * FROM {$bulk_table} WHERE athlete_name = 'Claim Fixture' ORDER BY id", ARRAY_A);
+// Another request holds the site lock. Do not create any drafts until it leaves.
+$writer = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+$bulk_lock = 'pausatf-bulk-' . substr(hash('sha256', DB_NAME . ':' . $wpdb->posts), 0, 48);
+try {
+    check_import((int) $writer->get_var($writer->prepare('SELECT GET_LOCK(%s, 0)', $bulk_lock)) === 1,
+        'Second connection could not acquire the bulk lock.');
+    $busy = $bulk->bulk_create_athletes(2);
+    check_import($busy['created'] === 0 && count($busy['errors']) === 1 && $bulk_links() === [null, null, null, null],
+        'A competing bulk run changed results while the lock was held.');
+} finally {
+    $writer->get_var($writer->prepare('SELECT RELEASE_LOCK(%s)', $bulk_lock));
+    $writer->close();
+}
 $bulk_report = $bulk->bulk_create_athletes(2);
 $linked = $bulk_links();
 check_import(!$bulk_report['errors'] && count($linked) === 4 && (int) $linked[0] > 0 && $linked[0] === $linked[1]
