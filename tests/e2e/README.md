@@ -1,76 +1,54 @@
 # PAUSATF Results Manager E2E Tests
 
-## Current CI harness
-
-`.github/workflows/e2e-tests.yml` runs native API and acceptance suites on pushes and pull requests to main.
-It selects PHP 8.4, Node 22, MySQL 8.4 and WordPress 7.1.1, starts ChromeDriver and uses an explicit PHP router
-for REST, SPARQL and RDF paths. Readiness waits are bounded; suite output and server/browser logs are uploaded.
-The Docker E2E job runs only on manual workflow dispatch. Its logs are a separate artifact.
-The examples below describe the local harness; verify available services and configuration before running them.
-Select host language runtimes through mise. CI fixture results are not production deployment/restore evidence.
-
-End-to-end tests for the PAUSATF Results Manager WordPress plugin using Docker and Codeception.
-
-## Prerequisites
-
-- Docker and Docker Compose
-- PHP 8.4+ (for local development)
-- Composer
-
 ## Quick Start
 
-### Using Docker (Recommended)
+From the repository root, run the API and browser suites and check database recovery.
 
-Run Compose commands from the repository root. The runner uses www-data (UID 33).
-It reads live test sources from a read-only mount. Keep both tracked .gitignore
-files in place so Docker can mount the writable directories on a fresh checkout.
-Codeception generates actors in a temporary volume and saves reports in the
-project test_results volume. Rebuild the runner when its dependencies change.
-Older volumes can contain root-owned reports. If an overwrite fails, save any
-reports you need and recreate only the project test_results volume. Rebuilding
-the image leaves existing volume permissions unchanged.
+```sh
+tests/e2e/scripts/run-docker.sh
+```
 
-1. Start the test environment:
-   ```bash
-   docker compose up -d
-   ```
+The launcher needs Bash, OpenSSL, Docker and Compose with `up --wait`. Each invocation generates credentials, a unique project name, private volumes and loopback ports selected by Docker. WordPress, MySQL 8.4 and Selenium communicate on an internal network. The script waits for health checks and sets up WordPress through WP-CLI. It removes the project's containers, volumes, network and local runner image on exit. Shared images and other projects stay in place.
 
-2. Wait for services to be ready (~30 seconds)
+The runner uses PHP 8.4 and `www-data` (UID 33). It reads live tests through a read-only mount. Use a disposable checkout with files readable and directories traversable by the container users. For restrictive local permissions, make a fresh checkout with a standard umask of `022` instead of changing the original tree. Keep the two tracked `.gitignore` files so Docker can mount writable directories on a fresh checkout. Codeception builds actors in an anonymous volume and saves reports in the project's `test_results` volume. The launcher rebuilds the image and removes these volumes. Export any needed reports before recreating an older project's root-owned volume.
 
-3. Run tests:
-   ```bash
-   docker compose run --rm test-runner
-   ```
+## Recovery check
 
-4. Stop the environment:
-   ```bash
-   docker compose down -v
-   ```
+The REST tests expect an empty result table. After Codeception finishes, WP-CLI imports three fictional 5Ks through `CanonicalEventService`. The 360 rows include ties, non-finishers, accented names, club names with punctuation, leading zeroes in bibs and source line numbers.
 
-### Local Development
+The MySQL container holds a logical backup of `wordpress_test` in memory and loads it into a new database on the same server. The check counts events, bibs, non-finishers and source rows in both databases. It compares SHA-256 digests of ordered schema and data dumps, including WordPress posts, metadata, options and result IDs. The schema comparison treats an explicit `CHARACTER SET utf8mb4` before a matching UTF-8 collation as equivalent to the implicit form MySQL can print. The comparison retains the collation and all inserted data. A failed dump, incomplete restore or mismatch fails the run. The script removes only the database it created. It never exports the backup as a test artifact.
 
-1. Copy environment file:
+This covers a database round trip on a disposable server. Recovery of uploaded source files, externally stored review evidence and production backups still requires separate testing.
+
+## Local Development
+
+Run these commands from `tests/e2e` against a disposable local WordPress installation.
+
+1. Copy the template. Replace the Compose service names with the addresses of the disposable test services. Set the local test credentials and save the file using shell-compatible assignments.
    ```bash
    cp .env.example .env
    ```
 
-2. Install dependencies:
+2. Install the locked dependencies.
    ```bash
    composer install
    ```
 
-3. Build Codeception support files:
+3. Export the settings before Codeception loads its suite configuration.
    ```bash
+   set -a
+   . ./.env
+   set +a
+   export WEBDRIVER_HOST=127.0.0.1
    vendor/bin/codecept build
    ```
 
-4. Run tests:
+4. Run the suites.
    ```bash
-   export WEBDRIVER_HOST=127.0.0.1
    vendor/bin/codecept run
    ```
 
-   Set `WEBDRIVER_HOST` to the Selenium/ChromeDriver host. Docker Compose sets it to `chrome`; native CI uses `127.0.0.1`.
+   Set `WEBDRIVER_HOST` to the Selenium/ChromeDriver host. Docker Compose sets it to `chrome`. Native CI uses `127.0.0.1`.
 
 ## Test Suites
 
@@ -78,10 +56,10 @@ the image leaves existing volume permissions unchanged.
 Browser-based tests using Selenium WebDriver.
 
 ```bash
-# Docker
-docker compose run --rm test-runner vendor/bin/codecept run acceptance
+# Docker, from the repository root
+tests/e2e/scripts/run-docker.sh acceptance
 
-# Local
+# Local, from tests/e2e
 vendor/bin/codecept run acceptance
 ```
 
@@ -89,10 +67,10 @@ vendor/bin/codecept run acceptance
 REST API and SPARQL endpoint tests.
 
 ```bash
-# Docker
-docker compose run --rm test-runner vendor/bin/codecept run api
+# Docker, from the repository root
+tests/e2e/scripts/run-docker.sh api
 
-# Local
+# Local, from tests/e2e
 vendor/bin/codecept run api
 ```
 
@@ -100,13 +78,15 @@ vendor/bin/codecept run api
 
 ```
 tests/e2e/
-├── docker-compose.yml       # Docker services configuration
 ├── Dockerfile               # Test runner image
 ├── codeception.yml          # Codeception configuration
 ├── composer.json            # PHP dependencies
 ├── .env.example             # Environment variables template
 ├── scripts/
-│   └── setup-wordpress.sh   # WordPress setup script
+│   ├── run-docker.sh        # Isolated Docker run
+│   ├── setup-wordpress.sh   # WordPress setup
+│   ├── seed-recovery.php    # Synthetic events and results
+│   └── verify-restore.sh    # Backup and restore checks
 └── tests/
     ├── _bootstrap.php       # Test bootstrap
     ├── _data/
@@ -129,12 +109,7 @@ tests/e2e/
 
 ## Services
 
-| Service | Description | Port |
-|---------|-------------|------|
-| wordpress | WordPress instance | 8080 |
-| db | MySQL 26.10 database | 3306 |
-| chrome | Selenium Chrome browser | 4444 |
-| mailhog | Email testing | 8025 |
+The [Compose file](../../docker-compose.yml) defines WordPress, MySQL, WP-CLI, Selenium and the Codeception runner. Mailhog is optional and stays off during the automated run. The app uses `http://wordpress` inside the project. Local and native CI runs use their own WordPress URL.
 
 ## Writing Tests
 
@@ -167,61 +142,15 @@ class MyApiCest
     public function testEndpoint(ApiTester $I): void
     {
         $I->wantTo('test an API endpoint');
-        $I->sendGet('/wp-json/pausatf/v1/events');
+        $I->sendGet('/wp-json/pausatf/v1/divisions');
         $I->seeResponseCodeIs(200);
         $I->seeResponseIsJson();
     }
 }
 ```
 
-## Debugging
+## CI and debugging
 
-### View logs
-```bash
-docker compose logs wordpress
-docker compose logs db
-```
+The [E2E workflow](../../.github/workflows/e2e-tests.yml) runs the native API, acceptance and database recovery checks for pushes and pull requests to `main`. It uses PHP 8.4, WordPress 7.1.1, ChromeDriver and a MySQL 8.4 service. Manual dispatch also runs the Compose launcher. The native job retains Codeception output and server logs. The Compose job retains WordPress and Selenium service logs.
 
-### Access WordPress container
-```bash
-docker compose exec wordpress bash
-```
-
-### View test output
-```bash
-docker compose run --rm --no-deps test-runner ls -l tests/_output/
-```
-
-### Screenshots on failure
-Screenshots are automatically saved to `tests/_output/` when acceptance tests fail.
-
-## CI/CD
-
-Tests run automatically on GitHub Actions for:
-- Push to `main` or `develop` branches
-- Pull requests to `main` or `develop` branches
-
-See `.github/workflows/e2e-tests.yml` for configuration.
-
-## Troubleshooting
-
-### Tests timeout waiting for WordPress
-Increase the wait time in `scripts/setup-wordpress.sh` or ensure Docker has enough resources.
-
-### Chrome connection refused
-Ensure the Chrome container is running:
-```bash
-docker compose ps chrome
-```
-
-### Database connection errors
-Check MySQL is healthy:
-```bash
-docker compose ps db
-```
-
-### Permission errors
-Ensure proper file permissions on mounted volumes:
-```bash
-chmod -R 755 .
-```
+For a local failure, read the first failing command and the service status printed before cleanup. Run the affected suite by name to reproduce it on a fresh project. Local Codeception writes screenshots and reports to `tests/e2e/tests/_output/`. The isolated launcher removes its test volume after the run.

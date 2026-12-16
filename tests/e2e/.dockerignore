@@ -1,0 +1,14 @@
+*
+!composer.json
+!composer.lock
+!codeception.yml
+!tests/
+!tests/**
+**/.env*
+**/.git
+**/node_modules
+**/vendor
+**/target
+**/dist
+tests/_output
+tests/_support/_generated
