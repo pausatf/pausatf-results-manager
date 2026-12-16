@@ -51,6 +51,31 @@ final class PublicResults {
         return array_values(array_filter($posts, static fn($post) => self::is_public($post, $type)));
     }
 
+    /** @param mixed $values All stored values of an ID field. */
+    public static function unique_id(mixed $values): ?int {
+        if (!is_array($values) || count($values) !== 1) {
+            return null;
+        }
+        $value = reset($values);
+        if (!is_int($value) && !is_string($value)) {
+            return null;
+        }
+        return filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+    }
+
+    /** Only a reciprocal link to an available profile grants dashboard access. */
+    public static function linked_athlete(int $user_id): ?int {
+        if ($user_id < 1) {
+            return null;
+        }
+        $id = self::unique_id(get_user_meta($user_id, '_pausatf_athlete_id'));
+        if (!$id || !self::post($id, 'pausatf_athlete')) {
+            return null;
+        }
+        $owner = self::unique_id(get_post_meta($id, '_pausatf_claimed_by'));
+        return $owner === $user_id ? $id : null;
+    }
+
     /**
      * Fetch one extra group so paging needs no second count query.
      * The legacy GET form accepts single-character names. REST keeps its
@@ -237,12 +262,23 @@ final class PublicResults {
              $from ORDER BY $order LIMIT %d OFFSET %d",
             $params
         );
+        return self::display_times($rows);
+    }
+
+    /**
+     * Retain printed clocks, including fractional marks and non-finishes.
+     * @param list<array<string,mixed>> $rows
+     * @return list<array<string,mixed>>
+     */
+    public static function display_times(array $rows, bool $keep_seconds = false): array {
         foreach ($rows as &$row) {
             $seconds = (int) ($row['time_seconds'] ?? 0);
             if (trim((string) ($row['time_display'] ?? '')) === '' && $seconds > 0) {
                 $row['time_display'] = sprintf('%d:%02d:%02d', intdiv($seconds, 3600), intdiv($seconds, 60) % 60, $seconds % 60);
             }
-            unset($row['time_seconds'], $row['elapsed']);
+            if (!$keep_seconds) {
+                unset($row['time_seconds'], $row['elapsed']);
+            }
         }
         return $rows;
     }

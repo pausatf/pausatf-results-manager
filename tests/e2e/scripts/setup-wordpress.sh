@@ -61,6 +61,10 @@ else
     echo "WordPress already installed."
 fi
 
+# Verify the test-only mail guard before exercising notification workflows.
+wp eval 'if (true !== apply_filters("pre_wp_mail", null, [])) { WP_CLI::error("Mail suppression not loaded."); }' \
+    --path=/var/www/html --allow-root
+
 # Configure WordPress for testing
 echo "Configuring WordPress..."
 wp option update permalink_structure '/%postname%/' --path=/var/www/html --allow-root

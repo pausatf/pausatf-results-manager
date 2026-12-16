@@ -22,6 +22,7 @@ services:
         define('WP_ENVIRONMENT_TYPE', 'development');
     volumes:
       - wordpress_data:/var/www/html
+      - ./tests/e2e/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
       - ./:/var/www/html/wp-content/plugins/pausatf-results-manager:ro
     networks:
       - pausatf_network
@@ -72,6 +73,7 @@ services:
       DB_PASSWORD: ${RM_DB_PASSWORD:?Run tests/e2e/scripts/run-docker.sh}
     volumes:
       - wordpress_data:/var/www/html
+      - ./tests/e2e/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
       - ./:/var/www/html/wp-content/plugins/pausatf-results-manager:ro
       - ./tests/e2e/scripts:/scripts:ro
     networks:
