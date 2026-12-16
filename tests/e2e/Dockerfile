@@ -1,4 +1,4 @@
-FROM php:8.6-cli
+FROM php:8.4-cli
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -25,23 +25,27 @@ COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 # Set working directory
 WORKDIR /app
+RUN chown www-data:www-data /app
+USER www-data
+ENV COMPOSER_HOME=/tmp/composer
 
 # Copy composer files first for caching
-COPY composer.json composer.lock ./
+COPY --chown=www-data:www-data composer.json composer.lock ./
 
-RUN composer install --no-interaction --prefer-dist --no-scripts
+RUN composer install --no-interaction --prefer-dist --no-progress --no-scripts --no-autoloader
 
-COPY codeception.yml ./
-COPY tests/*.php tests/*.yml tests/
-COPY tests/_data/*.sql tests/_data/
-COPY tests/_support/*.php tests/_support/
-COPY tests/_support/Helper/*.php tests/_support/Helper/
-COPY tests/acceptance/*.php tests/acceptance/
-COPY tests/api/*.php tests/api/
+COPY --chown=www-data:www-data codeception.yml ./
+COPY --chown=www-data:www-data tests/*.php tests/*.yml tests/
+COPY --chown=www-data:www-data tests/_data/*.sql tests/_data/
+COPY --chown=www-data:www-data tests/_support/*.php tests/_support/
+COPY --chown=www-data:www-data tests/_support/Helper/*.php tests/_support/Helper/
+COPY --chown=www-data:www-data tests/acceptance/*.php tests/acceptance/
+COPY --chown=www-data:www-data tests/api/*.php tests/api/
 
 # Only reports and generated Codeception actors need write access.
-RUN install -d -m 0750 -o www-data -g www-data \
+RUN composer dump-autoload --no-scripts && install -d -m 0750 \
     tests/_output tests/_support/_generated
 
-USER www-data
-CMD ["vendor/bin/codecept", "run", "--steps"]
+# Compose supplies the suite parameters when the runner starts.
+ENTRYPOINT ["sh", "-ec", "vendor/bin/codecept build && exec \"$@\"", "runner"]
+CMD ["vendor/bin/codecept", "run", "--no-colors"]
