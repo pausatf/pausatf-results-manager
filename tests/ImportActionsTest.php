@@ -341,6 +341,82 @@ namespace PAUSATF\Results\Tests {
                 . '<tr><td>2</td><td>Bea Runner</td><td>17:30</td></tr></table></body></html>';
         }
 
+        public function test_directory_import_reads_only_the_literal_selected_folder(): void {
+            $root = sys_get_temp_dir() . '/pausatf-' . bin2hex(random_bytes(8));
+            $selected = $root . '/Series [12]';
+            $neighbor = $root . '/Series 1';
+            $files = [
+                $selected . '/RR2026.html' => $this->table_html(),
+                $selected . '/index.html' => $this->table_html(),
+                $selected . '/bad.html' => 'No results',
+                $selected . '/.hidden.html' => $this->table_html(),
+                $neighbor . '/Other.html' => str_replace('Spring', 'Winter', $this->table_html()),
+            ];
+            mkdir($root, 0700);
+            try {
+                mkdir($selected);
+                mkdir($neighbor);
+                foreach ($files as $path => $html) {
+                    file_put_contents($path, $html);
+                }
+                $batch = (new ResultsImporter())->import_from_directory($selected);
+                self::assertSame(3, $batch['total_files']);
+                self::assertSame(1, $batch['successful']);
+                self::assertSame(1, $batch['failed']);
+                self::assertSame(1, $batch['skipped']);
+                self::assertArrayNotHasKey('error', $batch);
+                self::assertSame('Spring 5K', $batch['details']['RR2026.html']['event_name']);
+                self::assertCount(1, $GLOBALS['pausatf_test_inserted_posts']);
+                $source = $GLOBALS['pausatf_test_inserted_posts'][0]['meta_input']['_pausatf_source_file'];
+                self::assertSame($selected . '/RR2026.html', $source);
+            } finally {
+                foreach (array_keys($files) as $path) {
+                    if (is_file($path)) {
+                        unlink($path);
+                    }
+                }
+                rmdir($selected);
+                rmdir($neighbor);
+                rmdir($root);
+            }
+        }
+
+        public function test_directory_import_keeps_the_cli_execution_limit(): void {
+            $root = sys_get_temp_dir() . '/pausatf-' . bin2hex(random_bytes(8));
+            $original = ini_get('max_execution_time');
+            mkdir($root, 0700);
+            try {
+                file_put_contents($root . '/race.html', $this->table_html());
+                $batch = (new ResultsImporter())->import_from_directory($root);
+                self::assertSame(1, $batch['successful']);
+                self::assertSame($original, ini_get('max_execution_time'));
+            } finally {
+                if (is_file($root . '/race.html')) {
+                    unlink($root . '/race.html');
+                }
+                rmdir($root);
+            }
+        }
+
+        public function test_directory_import_distinguishes_unavailable_and_empty_folders(): void {
+            $importer = new ResultsImporter();
+            $folder = sys_get_temp_dir() . '/pausatf-' . bin2hex(random_bytes(8));
+            $missing = $importer->import_from_directory($folder);
+            self::assertNotEmpty($missing['error']);
+            self::assertSame(0, $missing['total_files']);
+            mkdir($folder, 0700);
+            try {
+                self::assertFalse($importer->import_from_file($folder)['success']);
+                self::assertSame(
+                    ['total_files' => 0, 'successful' => 0, 'failed' => 0, 'skipped' => 0, 'details' => []],
+                    $importer->import_from_directory($folder)
+                );
+                self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+            } finally {
+                rmdir($folder);
+            }
+        }
+
         public function test_html_import_recomputes_grand_prix_standings(): void {
             $grand_prix = new GrandPrix();
             $this->db->series_ids = [7];
