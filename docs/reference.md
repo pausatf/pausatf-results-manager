@@ -380,12 +380,14 @@ Settings tools, which require `manage_options` and the `pausatf_ajax` nonce: `pa
 | `pausatf_results_imported` | event ID, count | Once per event, after any RM importer stores that event's results (count is the rows stored). An Athlinks sync fires once for each event it added rows to. Grand Prix recomputes on it and webhooks send `result.created`. |
 | `pausatf_athlete_claimed` | athlete ID, user ID | `AthleteClaim::approve_claim()` links an athlete profile to a user, by admin approval or automatic verification. Webhooks send `athlete.claimed`. |
 | `pausatf_rankings_updated` | event, count | **Regenerate All Rankings**, once for each ranked event (5K to Marathon). The count is ranking rows written for that event across sexes and divisions, so an athlete in both an open and a masters list counts twice. Webhooks send `ranking.updated`. |
-| `pausatf_event_created`, `pausatf_event_updated` | event ID, parsed results, metadata | `ResultsRepository::store_event()` creates or updates an event (canonical import). |
+| `pausatf_event_created`, `pausatf_event_updated` | event ID, parsed results, metadata | `ResultsRepository::store_event()` successfully creates or updates an event. An invalid competition date or failed post write returns a `WP_Error` without sending either action. |
 | `pausatf_results_stored` | event ID, storage result | `ResultsRepository` stores results. |
 | `pausatf_results_deleted` | event ID, count | `ResultsRepository` deletes an event's results. |
 | `pausatf_set_event_taxonomies` | event ID, parsed results, metadata | `ResultsRepository` assigns taxonomies. |
 
-`ResultsRepository` runs for the canonical event import (`POST /events/import` and the calendar command). The admin import, the sync and `POST /import` use `ResultsImporter`, which fires only `pausatf_results_imported` of the actions above.
+The direct `store_event()` method uses the printed competition year for the season. A time zone offset cannot shift it to a different year. Omit the date if it is unknown. Supply complete calendar dates for repository and canonical imports. A month alone or a relative date such as `+1 day` stops the import before a post is written.
+
+The canonical event import (`POST /events/import` and the calendar command) uses `replace_event_results()`. The admin import, the sync and `POST /import` use `ResultsImporter`, which fires only `pausatf_results_imported` of the actions above.
 
 ### Actions RM listens for and never fires
 

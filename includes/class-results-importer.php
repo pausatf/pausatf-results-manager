@@ -318,7 +318,7 @@ class ResultsImporter {
     }
 
     /**
-     * Create or update event post
+     * @param array<string,mixed> $options
      */
     private function create_or_update_event(ParsedResults $parsed, array $options, string $html_hash): int|\WP_Error {
         if (($options['results_only'] ?? false) === true) {
@@ -415,7 +415,7 @@ class ResultsImporter {
     }
 
     /**
-     * Set event taxonomies
+     * @param array<string,mixed> $options
      */
     private function set_event_taxonomies(int $event_id, ParsedResults $parsed, array $options): void {
         // Detect event type from name or filename
@@ -425,10 +425,8 @@ class ResultsImporter {
         }
 
         // Set season/year
-        $year = null;
-        if ($parsed->event_date) {
-            $year = date('Y', strtotime($parsed->event_date));
-        } elseif (!empty($options['year_hint'])) {
+        $year = EventDate::import_year($parsed->event_date);
+        if (!$parsed->event_date && !empty($options['year_hint'])) {
             $year = $options['year_hint'];
         }
 
@@ -443,7 +441,7 @@ class ResultsImporter {
     }
 
     /**
-     * Detect event type from name/options
+     * @param array<string,mixed> $options
      */
     private function detect_event_type(string $name, array $options): ?string {
         $type_hint = $options['event_type_hint'] ?? '';

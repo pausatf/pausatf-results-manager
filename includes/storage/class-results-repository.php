@@ -56,6 +56,9 @@ class ResultsRepository {
         if (self::reset_pending()) {
             return new \WP_Error('reset_pending', __('Cannot import during a results reset. Please try again later.', 'pausatf-results'));
         }
+        if ($parsed->event_date !== null && $parsed->event_date !== '' && EventDate::import_year($parsed->event_date) === null) {
+            return new \WP_Error('invalid_event_date', __('Check the competition date before saving the event.', 'pausatf-results'));
+        }
         if (isset($metadata['event_uid']) && trim((string) $metadata['event_uid']) === '') {
             return self::event_conflict();
         }
@@ -105,7 +108,10 @@ class ResultsRepository {
             $post_data['meta_input'] = array_filter($post_data['meta_input'],
                 static fn($value) => $value !== null && $value !== '');
             $event_id = wp_update_post($post_data, true);
-            if (!is_wp_error($event_id) && !$locks->owned()) {
+            if (is_wp_error($event_id)) {
+                return $event_id;
+            }
+            if (!$locks->owned()) {
                 return ImportLocks::interrupted($event_id);
             }
 
@@ -119,7 +125,10 @@ class ResultsRepository {
             do_action('pausatf_event_updated', $event_id, $parsed, $metadata);
         } else {
             $event_id = wp_insert_post($post_data, true);
-            if (!is_wp_error($event_id) && !$locks->reserve_event($event_id)) {
+            if (is_wp_error($event_id)) {
+                return $event_id;
+            }
+            if (!$locks->reserve_event($event_id)) {
                 return ImportLocks::interrupted($event_id);
             }
 
@@ -133,12 +142,10 @@ class ResultsRepository {
             do_action('pausatf_event_created', $event_id, $parsed, $metadata);
         }
 
-        if (!is_wp_error($event_id)) {
-            if (!$locks->owned()) {
-                return ImportLocks::interrupted($event_id);
-            }
-            $this->set_event_taxonomies($event_id, $parsed, $metadata);
+        if (!$locks->owned()) {
+            return ImportLocks::interrupted($event_id);
         }
+        $this->set_event_taxonomies($event_id, $parsed, $metadata);
 
         return $event_id;
     }
@@ -1455,8 +1462,8 @@ class ResultsRepository {
         }
 
         // Set year/season
-        if (!empty($parsed->event_date)) {
-            $year = date('Y', strtotime($parsed->event_date));
+        $year = EventDate::import_year($parsed->event_date);
+        if ($year !== null) {
             wp_set_object_terms($event_id, $year, 'pausatf_season');
         }
 

@@ -347,6 +347,7 @@ namespace PAUSATF\Results\Tests {
 
         protected function tearDown(): void {
             $GLOBALS['wpdb'] = $this->previous_wpdb;
+            unset($GLOBALS['pausatf_test_insert_failed'], $GLOBALS['pausatf_test_terms']);
             unset($GLOBALS['count_listener'], $GLOBALS['pausatf_test_update_failed'], $GLOBALS['pausatf_test_forced_status'], $GLOBALS['pausatf_test_post_status']);
             unset($GLOBALS['pausatf_test_updated_posts'], $GLOBALS['pausatf_test_actions'], $GLOBALS['pausatf_test_hooks'], $GLOBALS['pausatf_test_inserted_posts'],
                 $GLOBALS['pausatf_test_post_meta'], $GLOBALS['pausatf_test_options']);
@@ -524,6 +525,58 @@ namespace PAUSATF\Results\Tests {
             $wrong = ['event_id' => $id, 'event_uid' => 'different'];
             self::assertFalse($importer->import_from_html($this->table_html(), $wrong)['success']);
             self::assertCount(1, $GLOBALS['pausatf_test_inserted_posts']);
+        }
+
+        public function test_repository_only_announces_successful_event_writes(): void {
+            $parsed = new \PAUSATF\Results\Parsers\ParsedResults();
+            $parsed->event_name = 'Spring 5K';
+            $repository = new ResultsRepository();
+            $source = ['event_uid' => 'spring'];
+
+            $GLOBALS['pausatf_test_insert_failed'] = true;
+            $error = $repository->store_event($parsed, $source);
+            self::assertInstanceOf(\WP_Error::class, $error);
+            self::assertSame('insert_failed', $error->get_error_code());
+            self::assertSame([], $this->fired('pausatf_event_created'));
+            self::assertSame([], $this->fired('pausatf_set_event_taxonomies'));
+            self::assertSame([], $this->db->locks);
+
+            unset($GLOBALS['pausatf_test_insert_failed']);
+            $id = $repository->store_event($parsed, $source);
+            self::assertIsInt($id);
+            self::assertSame([[$id, $parsed, $source]], $this->fired('pausatf_event_created'));
+            $this->db->event_ids['spring'] = $id;
+            $GLOBALS['pausatf_test_update_failed'] = true;
+            $error = $repository->store_event($parsed, $source);
+            self::assertInstanceOf(\WP_Error::class, $error);
+            self::assertSame('update_failed', $error->get_error_code());
+            self::assertSame([], $this->fired('pausatf_event_updated'));
+            self::assertCount(1, $this->fired('pausatf_set_event_taxonomies'));
+            self::assertSame([], $this->db->locks);
+
+            unset($GLOBALS['pausatf_test_update_failed']);
+            self::assertSame($id, $repository->store_event($parsed, $source));
+            self::assertSame([[$id, $parsed, $source]], $this->fired('pausatf_event_updated'));
+            self::assertCount(2, $this->fired('pausatf_set_event_taxonomies'));
+        }
+
+        public function test_repository_assigns_only_the_printed_competition_year(): void {
+            $parsed = new \PAUSATF\Results\Parsers\ParsedResults();
+            $parsed->event_name = 'Winter 10K';
+            $repository = new ResultsRepository();
+            $invalid = ['unconfirmed', '2026-02-29', '2026-02', 'February 2026', '2026-12-31 +1 day'];
+            foreach ([...$invalid, '2026-12-31T23:30:00-08:00', '1970-01-01'] as $date) {
+                $parsed->event_date = $date;
+                $id = $repository->store_event($parsed);
+                if (in_array($date, $invalid, true)) {
+                    self::assertInstanceOf(\WP_Error::class, $id);
+                    self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+                    self::assertSame([], $this->fired('pausatf_event_created'));
+                    continue;
+                }
+                self::assertIsInt($id);
+                self::assertSame([crc32(substr($date, 0, 4))], wp_get_object_terms($id, 'pausatf_season'));
+            }
         }
 
         public function test_repository_recognizes_an_old_uid_without_replacing_it(): void {

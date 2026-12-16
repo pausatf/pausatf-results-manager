@@ -2,7 +2,10 @@
 /** Shared post state for the importer contract tests. */
 if (!function_exists('wp_insert_post')) {
     // Each new post gets the next ID from 100, so tests can tell events apart.
-    function wp_insert_post($args, $wp_error = false) {
+    function wp_insert_post($args, $wp_error = false, $fire_after_hooks = true) {
+        if (!empty($GLOBALS['pausatf_test_insert_failed'])) {
+            return $wp_error ? new WP_Error('insert_failed', 'Failed to insert') : 0;
+        }
         $GLOBALS['pausatf_test_inserted_posts'][] = $args;
         $id = 99 + count($GLOBALS['pausatf_test_inserted_posts']);
         unset($GLOBALS['pausatf_test_terms'][$id]);
@@ -14,10 +17,10 @@ if (!function_exists('wp_insert_post')) {
     }
 }
 if (!function_exists('wp_update_post')) {
-    function wp_update_post($args, $wp_error = false) {
+    function wp_update_post($args = [], $wp_error = false, $fire_after_hooks = true) {
         $GLOBALS['pausatf_test_updated_posts'][] = $args;
         if (!empty($GLOBALS['pausatf_test_update_failed'])) {
-            return new WP_Error('update_failed', 'Failed to update');
+            return $wp_error ? new WP_Error('update_failed', 'Failed to update') : 0;
         }
         $GLOBALS['pausatf_test_post_status'][$args['ID']] = $GLOBALS['pausatf_test_forced_status'] ?? $args['post_status'] ?? get_post_status($args['ID']);
         return (int) ($args['ID'] ?? 0);

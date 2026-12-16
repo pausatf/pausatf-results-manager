@@ -13,6 +13,7 @@ if (!defined('ABSPATH')) {
 }
 
 require_once __DIR__ . '/class-result-fields.php';
+require_once __DIR__ . '/class-event-date.php';
 
 class CanonicalEventService {
     /**
@@ -41,9 +42,7 @@ class CanonicalEventService {
                 continue;
             }
             $value = $record[$key];
-            $date = is_string($value) ? date_parse($value) : null;
-            if (!$date || $date['error_count'] || $date['warning_count']
-                || !$date['year'] || !$date['month'] || !$date['day'] || strtotime($value) === false) {
+            if (!is_string($value) || EventDate::import_year($value) === null || strtotime($value) === false) {
                 return new \WP_Error('invalid_date', __('Check the event dates before importing.', 'pausatf-results'));
             }
         }
@@ -437,9 +436,9 @@ class CanonicalEventService {
         if (!empty($record['season'])) {
             wp_set_object_terms($event_id, (string) $record['season'], 'pausatf_season');
         } elseif (!empty($record['date'])) {
-            $timestamp = strtotime($record['date']);
-            if ($timestamp !== false) {
-                wp_set_object_terms($event_id, gmdate('Y', $timestamp), 'pausatf_season');
+            $year = EventDate::import_year($record['date']);
+            if ($year !== null) {
+                wp_set_object_terms($event_id, $year, 'pausatf_season');
             }
         }
         if (!empty($record['divisions']) && is_array($record['divisions'])) {
