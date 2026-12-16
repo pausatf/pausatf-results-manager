@@ -24,15 +24,53 @@ class RaceDirectorPortal {
      */
     private const CAPABILITY = 'pausatf_race_director';
 
+    private const TYPES = [
+        'road' => 'Road Race',
+        'track' => 'Track & Field',
+        'xc' => 'Cross Country',
+        'trail' => 'Mountain/Ultra/Trail',
+        'racewalk' => 'Race Walk',
+    ];
+
+    private bool $form = false;
+    private bool $assets_loaded = false;
+
     public function register_hooks(): void {
-        add_action('init', [$this, 'register_capabilities']);
+        // The plugin loads this component during init at priority 10.
+        add_action('init', [$this, 'register_capabilities'], 20);
         add_shortcode('pausatf_rd_portal', [$this, 'render_portal']);
-
-        add_action('wp_ajax_pausatf_rd_upload', [$this, 'ajax_upload_results']);
-        add_action('wp_ajax_pausatf_rd_create_event', [$this, 'ajax_create_event']);
-        add_action('wp_ajax_pausatf_rd_update_event', [$this, 'ajax_update_event']);
-
         add_action('admin_menu', [$this, 'add_admin_menu']);
+        add_action('wp_enqueue_scripts', function (): void {
+            $post = get_post(null);
+            if (is_object($post) && has_shortcode($post->post_content, 'pausatf_rd_portal') && $this->is_race_director()) {
+                $this->enqueue_assets();
+            }
+        });
+
+        foreach ([
+            'pausatf_rd_upload' => [$this, 'ajax_upload_results'],
+            'pausatf_rd_create_event' => [$this, 'ajax_create_event'],
+            'pausatf_rd_update_event' => [$this, 'ajax_update_event'],
+        ] as $action => $handler) {
+            add_action("wp_ajax_$action", $handler);
+            add_action("admin_post_$action", function () use ($handler): void {
+                $this->form = true;
+                $handler();
+            });
+        }
+    }
+
+    public function enqueue_assets(): void {
+        if ($this->assets_loaded) {
+            return;
+        }
+        $this->assets_loaded = true;
+        wp_enqueue_style('pausatf-rd-portal', PAUSATF_RESULTS_URL . 'assets/css/rd-portal.css', [], PAUSATF_RESULTS_VERSION);
+        wp_enqueue_script('pausatf-rd-portal', PAUSATF_RESULTS_URL . 'assets/js/rd-portal.js', [], PAUSATF_RESULTS_VERSION, true);
+        wp_localize_script('pausatf-rd-portal', 'pausatfRD', [
+            'ajaxUrl' => admin_url('admin-ajax.php'),
+            'nonce' => wp_create_nonce('pausatf_rd_nonce'),
+        ]);
     }
 
     /**
@@ -47,7 +85,7 @@ class RaceDirectorPortal {
 
         // Create race director role if not exists
         if (!get_role('race_director')) {
-            add_role('race_director', 'Race Director', [
+            add_role('race_director', __('Race Director', 'pausatf-results'), [
                 'read' => true,
                 'upload_files' => true,
                 self::CAPABILITY => true,
@@ -66,361 +104,72 @@ class RaceDirectorPortal {
         return user_can($user_id, self::CAPABILITY);
     }
 
-    /**
-     * Add admin menu
-     */
     public function add_admin_menu(): void {
         if (!current_user_can(self::CAPABILITY)) {
             return;
         }
-
-        add_submenu_page(
-            'pausatf-results',
-            'Race Director Portal',
-            'RD Portal',
-            self::CAPABILITY,
-            'pausatf-rd-portal',
-            [$this, 'render_admin_portal']
-        );
+        $title = __('Race Director Portal', 'pausatf-results');
+        $menu = __('RD Portal', 'pausatf-results');
+        $args = [$title, $menu, self::CAPABILITY, 'pausatf-rd-portal', [$this, 'render_admin_portal']];
+        $page = current_user_can('manage_options') ? add_submenu_page('pausatf-results', ...$args) : add_menu_page(...$args);
+        if ($page) {
+            add_action("load-$page", function (): void {
+                add_action('admin_enqueue_scripts', [$this, 'enqueue_assets']);
+            });
+        }
     }
 
-    /**
-     * Render the portal shortcode
-     */
-    public function render_portal(array $atts = []): string {
+    public function render_admin_portal(): void {
+        echo '<div class="wrap"><h1>' . esc_html__('Race Director Portal', 'pausatf-results') . '</h1>';
+        echo $this->render_portal();
+        echo '</div>';
+    }
+
+    /** @param array<string,mixed>|string $atts */
+    public function render_portal(array|string $atts = []): string {
         if (!is_user_logged_in()) {
-            return $this->render_login_prompt();
+            return '<p class="pausatf-login-required"><a href="' . esc_url(wp_login_url(get_permalink() ?: '')) . '">'
+                . esc_html__('Log in to the Race Director Portal', 'pausatf-results') . '</a></p>';
         }
-
         if (!$this->is_race_director()) {
-            return $this->render_access_denied();
+            return '<p class="pausatf-access-denied"><a href="' . esc_url(home_url('/contact')) . '">'
+                . esc_html__('Contact us to request race director access', 'pausatf-results') . '</a></p>';
         }
-
-        wp_enqueue_style('pausatf-rd-portal', PAUSATF_RESULTS_URL . 'assets/css/rd-portal.css', [], PAUSATF_RESULTS_VERSION);
-        wp_enqueue_script('pausatf-rd-portal', PAUSATF_RESULTS_URL . 'assets/js/rd-portal.js', ['jquery'], PAUSATF_RESULTS_VERSION, true);
-
-        wp_localize_script('pausatf-rd-portal', 'pausatfRD', [
-            'ajaxUrl' => admin_url('admin-ajax.php'),
-            'nonce' => wp_create_nonce('pausatf_rd_nonce'),
-        ]);
-
-        $user_id = get_current_user_id();
-        $my_events = $this->get_director_events($user_id);
-        $pending_uploads = $this->get_pending_uploads($user_id);
-
+        $this->enqueue_assets();
+        $user = get_current_user_id();
+        $events = $this->get_director_events($user);
+        $pending = $this->get_pending_uploads($user);
+        $total = array_sum(array_column($events, 'result_count'));
+        $can_upload = current_user_can('upload_files');
+        $uid = wp_unique_id('pausatf-rd-');
+        $statuses = [
+            'publish' => __('Published', 'pausatf-results'),
+            'draft' => __('Draft', 'pausatf-results'),
+            'pending' => __('Pending review', 'pausatf-results'),
+        ];
+        $years = [];
+        foreach ($events as $event) {
+            if (preg_match('/^\d{4}-/', $event['event_date'])) {
+                $years[] = substr($event['event_date'], 0, 4);
+            }
+        }
+        $years = array_unique($years);
+        rsort($years);
+        $selected = self::positive_id($_GET['rd_upload'] ?? null);
+        $editing = self::positive_id($_GET['rd_edit'] ?? null);
+        $edit = $editing ? $this->owned_event($editing) : null;
+        $base = remove_query_arg(['rd_upload', 'rd_edit', 'rd_saved', 'rd_receipt']);
+        $notice = $this->notice();
         ob_start();
-        ?>
-        <div class="pausatf-rd-portal">
-            <header class="portal-header">
-                <h1>Race Director Portal</h1>
-                <p>Manage your events and upload results</p>
-            </header>
-
-            <nav class="portal-nav">
-                <button class="nav-btn active" data-tab="dashboard">Dashboard</button>
-                <button class="nav-btn" data-tab="upload">Upload Results</button>
-                <button class="nav-btn" data-tab="events">My Events</button>
-                <button class="nav-btn" data-tab="new-event">Create Event</button>
-            </nav>
-
-            <div class="portal-content">
-                <!-- Dashboard Tab -->
-                <div class="tab-panel active" id="tab-dashboard">
-                    <div class="dashboard-grid">
-                        <div class="stat-card">
-                            <h3><?php echo count($my_events); ?></h3>
-                            <p>Total Events</p>
-                        </div>
-                        <div class="stat-card">
-                            <h3><?php echo $this->get_total_results($user_id); ?></h3>
-                            <p>Total Results</p>
-                        </div>
-                        <div class="stat-card">
-                            <h3><?php echo count($pending_uploads); ?></h3>
-                            <p>Pending Review</p>
-                        </div>
-                    </div>
-
-                    <?php if (!empty($pending_uploads)): ?>
-                        <div class="pending-section">
-                            <h2>Pending Uploads</h2>
-                            <ul class="pending-list">
-                                <?php foreach ($pending_uploads as $upload): ?>
-                                    <li>
-                                        <span class="event-name"><?php echo esc_html($upload['event_name']); ?></span>
-                                        <span class="status <?php echo esc_attr($upload['status']); ?>">
-                                            <?php echo esc_html(ucfirst($upload['status'])); ?>
-                                        </span>
-                                        <span class="date"><?php echo esc_html($upload['created_at']); ?></span>
-                                    </li>
-                                <?php endforeach; ?>
-                            </ul>
-                        </div>
-                    <?php endif; ?>
-
-                    <div class="recent-events">
-                        <h2>Recent Events</h2>
-                        <?php if (empty($my_events)): ?>
-                            <p>You haven't created any events yet.</p>
-                        <?php else: ?>
-                            <table class="events-table">
-                                <thead>
-                                    <tr>
-                                        <th>Event Name</th>
-                                        <th>Date</th>
-                                        <th>Results</th>
-                                        <th>Status</th>
-                                        <th>Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php foreach (array_slice($my_events, 0, 5) as $event): ?>
-                                        <tr>
-                                            <td><?php echo esc_html($event['title']); ?></td>
-                                            <td><?php echo esc_html($event['event_date']); ?></td>
-                                            <td><?php echo esc_html($event['result_count']); ?></td>
-                                            <td><?php echo esc_html($event['status']); ?></td>
-                                            <td>
-                                                <a href="#" class="edit-event" data-id="<?php echo esc_attr($event['id']); ?>">Edit</a>
-                                                <a href="#" class="upload-results" data-id="<?php echo esc_attr($event['id']); ?>">Upload</a>
-                                            </td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
-                        <?php endif; ?>
-                    </div>
-                </div>
-
-                <!-- Upload Tab -->
-                <div class="tab-panel" id="tab-upload">
-                    <h2>Upload Results</h2>
-
-                    <form id="results-upload-form" class="upload-form" enctype="multipart/form-data">
-                        <?php wp_nonce_field('pausatf_rd_upload', 'rd_nonce'); ?>
-
-                        <div class="form-group">
-                            <label for="upload-event">Select Event *</label>
-                            <select id="upload-event" name="event_id" required>
-                                <option value="">-- Select Event --</option>
-                                <?php foreach ($my_events as $event): ?>
-                                    <option value="<?php echo esc_attr($event['id']); ?>">
-                                        <?php echo esc_html($event['title']); ?>
-                                        (<?php echo esc_html($event['event_date']); ?>)
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="upload-file">Results File *</label>
-                            <input type="file" id="upload-file" name="results_file"
-                                   accept=".csv,.html,.htm,.hy3,.cl2,.hyv,.zip" required>
-                            <p class="help-text">Supported formats: CSV, HTML, Hy-Tek (HY3, CL2, HYV), ZIP</p>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="upload-format">File Format</label>
-                            <select id="upload-format" name="format">
-                                <option value="auto">Auto-detect</option>
-                                <option value="csv">CSV</option>
-                                <option value="html">HTML</option>
-                                <option value="hytek">Hy-Tek</option>
-                            </select>
-                        </div>
-
-                        <div class="form-group">
-                            <label>
-                                <input type="checkbox" name="replace_existing" value="1">
-                                Replace existing results for this event
-                            </label>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="upload-notes">Notes (optional)</label>
-                            <textarea id="upload-notes" name="notes" rows="3"
-                                      placeholder="Any notes for the review team..."></textarea>
-                        </div>
-
-                        <button type="submit" class="btn-primary">Upload Results</button>
-                    </form>
-
-                    <div id="upload-progress" class="upload-progress" style="display: none;">
-                        <div class="progress-bar">
-                            <div class="progress-fill"></div>
-                        </div>
-                        <p class="progress-text">Uploading...</p>
-                    </div>
-
-                    <div id="upload-result" class="upload-result" style="display: none;"></div>
-                </div>
-
-                <!-- Events Tab -->
-                <div class="tab-panel" id="tab-events">
-                    <h2>My Events</h2>
-
-                    <div class="events-filters">
-                        <label class="screen-reader-text" for="events-year"><?php esc_html_e('Event year', 'pausatf-results'); ?></label>
-                        <select id="events-year">
-                            <option value="">All Years</option>
-                            <?php for ($y = date('Y'); $y >= 2020; $y--): ?>
-                                <option value="<?php echo $y; ?>"><?php echo $y; ?></option>
-                            <?php endfor; ?>
-                        </select>
-                        <label class="screen-reader-text" for="events-status"><?php esc_html_e('Event status', 'pausatf-results'); ?></label>
-                        <select id="events-status">
-                            <option value="">All Statuses</option>
-                            <option value="publish">Published</option>
-                            <option value="draft">Draft</option>
-                            <option value="pending">Pending Review</option>
-                        </select>
-                    </div>
-
-                    <table class="events-table full">
-                        <thead>
-                            <tr>
-                                <th>Event Name</th>
-                                <th>Date</th>
-                                <th>Location</th>
-                                <th>Type</th>
-                                <th>Results</th>
-                                <th>Status</th>
-                                <th>Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($my_events as $event): ?>
-                                <tr data-id="<?php echo esc_attr($event['id']); ?>">
-                                    <td><?php echo esc_html($event['title']); ?></td>
-                                    <td><?php echo esc_html($event['event_date']); ?></td>
-                                    <td><?php echo esc_html($event['location']); ?></td>
-                                    <td><?php echo esc_html($event['event_type']); ?></td>
-                                    <td><?php echo esc_html($event['result_count']); ?></td>
-                                    <td>
-                                        <span class="status-badge <?php echo esc_attr($event['status']); ?>">
-                                            <?php echo esc_html(ucfirst($event['status'])); ?>
-                                        </span>
-                                    </td>
-                                    <td class="actions">
-                                        <button class="btn-small edit-event" data-id="<?php echo esc_attr($event['id']); ?>">
-                                            Edit
-                                        </button>
-                                        <button class="btn-small upload-results" data-id="<?php echo esc_attr($event['id']); ?>">
-                                            Upload
-                                        </button>
-                                        <a href="<?php echo get_permalink($event['id']); ?>" class="btn-small" target="_blank">
-                                            View
-                                        </a>
-                                    </td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-
-                <!-- Create Event Tab -->
-                <div class="tab-panel" id="tab-new-event">
-                    <h2>Create New Event</h2>
-
-                    <form id="create-event-form" class="event-form">
-                        <?php wp_nonce_field('pausatf_rd_create', 'create_nonce'); ?>
-
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label for="event-name">Event Name *</label>
-                                <input type="text" id="event-name" name="event_name" required
-                                       placeholder="e.g., Golden Gate 10K">
-                            </div>
-
-                            <div class="form-group">
-                                <label for="event-date">Event Date *</label>
-                                <input type="date" id="event-date" name="event_date" required>
-                            </div>
-                        </div>
-
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label for="event-location">Location</label>
-                                <input type="text" id="event-location" name="event_location"
-                                       placeholder="City, State">
-                            </div>
-
-                            <div class="form-group">
-                                <label for="event-type">Event Type</label>
-                                <select id="event-type" name="event_type">
-                                    <option value="road">Road Race</option>
-                                    <option value="track">Track & Field</option>
-                                    <option value="xc">Cross Country</option>
-                                    <option value="trail">Trail/Ultra</option>
-                                    <option value="racewalk">Race Walk</option>
-                                </select>
-                            </div>
-                        </div>
-
-                        <div class="form-row">
-                            <div class="form-group">
-                                <label for="event-distance">Distance</label>
-                                <input type="text" id="event-distance" name="event_distance"
-                                       placeholder="e.g., 10K, Half Marathon">
-                            </div>
-
-                            <div class="form-group">
-                                <label for="event-sanctioned">USATF Sanctioned?</label>
-                                <select id="event-sanctioned" name="usatf_sanctioned">
-                                    <option value="0">No</option>
-                                    <option value="1">Yes</option>
-                                </select>
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="event-description">Description</label>
-                            <textarea id="event-description" name="event_description" rows="4"></textarea>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="event-website">Event Website</label>
-                            <input type="url" id="event-website" name="event_website"
-                                   placeholder="https://...">
-                        </div>
-
-                        <div class="form-actions">
-                            <button type="submit" class="btn-primary">Create Event</button>
-                            <button type="button" class="btn-secondary" id="save-draft">Save as Draft</button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
-        <?php
-        return ob_get_clean();
+        require __DIR__ . '/../public/director-portal.php';
+        return (string) ob_get_clean();
     }
 
-    /**
-     * Render login prompt
-     */
-    private function render_login_prompt(): string {
-        return '<div class="pausatf-login-required">
-            <h2>Race Director Portal</h2>
-            <p>Please <a href="' . wp_login_url(get_permalink() ?: '') . '">log in</a> to access the Race Director Portal.</p>
-        </div>';
-    }
-
-    /**
-     * Render access denied
-     */
-    private function render_access_denied(): string {
-        return '<div class="pausatf-access-denied">
-            <h2>Access Denied</h2>
-            <p>You must be a registered Race Director to access this portal.</p>
-            <p>If you are a race director and need access, please <a href="' . home_url('/contact') . '">contact us</a>.</p>
-        </div>';
-    }
-
-    /**
-     * Get events for a race director
-     */
+    /** @return list<array{id:int,title:string,status:string,event_date:string,location:string,event_type:string,result_count:int}> */
     public function get_director_events(int $user_id): array {
+        if ($user_id < 1) {
+            return [];
+        }
         /** @var \WP_Post[] $events */
         $events = get_posts(EventDate::order_query([
             'post_type' => 'pausatf_event',
@@ -428,104 +177,140 @@ class RaceDirectorPortal {
             'author' => $user_id,
             'post_status' => ['publish', 'draft', 'pending'],
         ]));
-
-        return array_map(function ($event) {
-            $types = wp_get_object_terms($event->ID, 'pausatf_event_type', ['fields' => 'names']);
-
-            return [
+        $counts = $this->get_result_counts($user_id);
+        $rows = [];
+        foreach ($events as $event) {
+            if ((int) $event->post_author !== $user_id || $event->post_type !== 'pausatf_event'
+                || !in_array($event->post_status, ['publish', 'draft', 'pending'], true)) {
+                continue;
+            }
+            $types = get_the_terms($event->ID, 'pausatf_event_type');
+            $rows[] = [
                 'id' => $event->ID,
                 'title' => $event->post_title,
                 'status' => $event->post_status,
-                'event_date' => EventDate::get((int) $event->ID),
-                'location' => get_post_meta($event->ID, '_pausatf_event_location', true),
-                'event_type' => !empty($types) ? $types[0] : '',
-                'result_count' => (int) get_post_meta($event->ID, '_pausatf_result_count', true),
+                'event_date' => EventDate::get($event->ID),
+                'location' => (string) get_post_meta($event->ID, '_pausatf_event_location', true),
+                'event_type' => is_array($types) ? ($types[0]->name ?? '') : '',
+                'result_count' => (int) ($counts[$event->ID] ?? 0),
             ];
-        }, $events);
-    }
-
-    /**
-     * Get total results for director's events
-     */
-    private function get_total_results(int $user_id): int {
-        global $wpdb;
-
-        $event_ids = get_posts([
-            'post_type' => 'pausatf_event',
-            'posts_per_page' => -1,
-            'author' => $user_id,
-            'fields' => 'ids',
-        ]);
-
-        if (empty($event_ids)) {
-            return 0;
         }
-
-        $placeholders = implode(',', array_fill(0, count($event_ids), '%d'));
-        $table = $wpdb->prefix . 'pausatf_results';
-
-        return (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT COUNT(*) FROM {$table} WHERE event_id IN ({$placeholders})",
-            ...$event_ids
-        ));
+        return $rows;
     }
 
-    /**
-     * Get pending uploads for director
-     */
+    /** @return array<int,int|string> */
+    private function get_result_counts(int $user_id): array {
+        global $wpdb;
+        return array_column($wpdb->get_results($wpdb->prepare(
+            "SELECT r.event_id, COUNT(*) AS total FROM {$wpdb->prefix}pausatf_results r
+             INNER JOIN {$wpdb->posts} p ON p.ID = r.event_id
+             WHERE p.post_type = 'pausatf_event' AND p.post_author = %d
+               AND p.post_status IN ('publish','draft','pending') GROUP BY r.event_id",
+            $user_id
+        )) ?: [], 'total', 'event_id');
+    }
+
+    /** @return array<int,object> */
     private function get_pending_uploads(int $user_id): array {
         global $wpdb;
         $table = $wpdb->prefix . 'pausatf_imports';
-
-        $event_ids = get_posts([
-            'post_type' => 'pausatf_event',
-            'posts_per_page' => -1,
-            'author' => $user_id,
-            'fields' => 'ids',
-        ]);
-
-        if (empty($event_ids)) {
-            return [];
-        }
-
-        // Get imports for director's events that are pending
-        $results = $wpdb->get_results($wpdb->prepare(
-            "SELECT i.*, p.post_title as event_name
-             FROM {$table} i
-             INNER JOIN {$wpdb->posts} p ON p.ID = (
-                 SELECT post_id FROM {$wpdb->postmeta}
-                 WHERE meta_key = '_pausatf_import_id' AND meta_value = i.id LIMIT 1
-             )
-             WHERE i.status = 'pending'
-             ORDER BY i.created_at DESC"
-        ), ARRAY_A);
-
-        return $results ?: [];
+        // The older repair tool could create an imports table without event_id.
+        $legacy = "(SELECT MIN(m.post_id) FROM {$wpdb->postmeta} m
+                    WHERE m.meta_key = '_pausatf_import_id' AND m.meta_value = CAST(i.id AS CHAR)
+                    HAVING COUNT(DISTINCT m.post_id) = 1)";
+        $event = $wpdb->get_var("SHOW COLUMNS FROM {$table} LIKE 'event_id'")
+            ? "COALESCE(NULLIF(i.event_id, 0), {$legacy})" : $legacy;
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT p.post_title AS event_name, i.created_at
+             FROM {$table} i INNER JOIN {$wpdb->posts} p ON p.ID = {$event}
+             WHERE i.status = 'pending' AND p.post_type = 'pausatf_event' AND p.post_author = %d
+               AND p.post_status IN ('publish','draft','pending')
+             ORDER BY i.created_at DESC, i.id DESC",
+            $user_id
+        )) ?: [];
     }
 
-    /**
-     * AJAX: Upload results
-     */
-    public function ajax_upload_results(): void {
-        check_ajax_referer('pausatf_rd_upload', 'rd_nonce');
+    private static function positive_id(mixed $input): int {
+        return is_string($input) && preg_match('/^[1-9][0-9]*$/D', $input)
+            ? (int) filter_var($input, FILTER_VALIDATE_INT) : 0;
+    }
 
-        if (!$this->is_race_director() || !current_user_can('upload_files')) {
-            wp_send_json_error(__('Access denied.', 'pausatf-results'), 403);
-        }
-
-        $input = $_POST['event_id'] ?? null;
-        $event_id = is_string($input) ? (int) filter_var($input, FILTER_VALIDATE_INT) : 0;
-        $event = $event_id > 0 ? get_post($event_id) : null;
+    /** @return \WP_Post|null */
+    private function owned_event(int $id, bool $published = false): ?object {
+        $event = $id ? get_post($id) : null;
         if (!is_object($event) || $event->post_type !== 'pausatf_event' || (int) $event->post_author !== get_current_user_id()
-            || !in_array($event->post_status, ['draft', 'pending', 'publish'], true)) {
-            wp_send_json_error(__('Select one of your events.', 'pausatf-results'), 403);
+            || !in_array($event->post_status, $published ? ['draft', 'pending', 'publish'] : ['draft', 'pending'], true)) {
+            return null;
+        }
+        return $event;
+    }
+
+    private function authorize(string $action, string $field): void {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !$this->is_race_director() || !is_string($_POST[$field] ?? null)) {
+            $this->fail(__('Access denied.', 'pausatf-results'), 403);
+        }
+        if ($this->form) {
+            check_admin_referer($action, $field);
+        } else {
+            check_ajax_referer($action, $field);
+        }
+    }
+
+    private function fail(string $message, ?int $status = null): never {
+        if ($this->form) {
+            $return = wp_get_referer() ?: admin_url('admin.php?page=pausatf-rd-portal');
+            $link = '<a href="' . esc_url($return) . '">' . esc_html__('Return to the portal', 'pausatf-results') . '</a>';
+            wp_die(esc_html($message) . ' ' . $link, esc_html__('Race Director Portal', 'pausatf-results'),
+                ['response' => $status ?? 400]);
+        }
+        wp_send_json_error($message, $status);
+    }
+
+    /** @param array{message:string,event_id:int,imported?:int,status?:string} $data */
+    private function success(array $data): never {
+        if (!$this->form) {
+            wp_send_json_success($data);
+        }
+        $id = $data['event_id'];
+        $target = wp_get_referer() ?: admin_url('admin.php?page=pausatf-rd-portal');
+        $saved = isset($data['imported']) ? (string) $data['imported'] : 'event';
+        $target = add_query_arg([
+            'rd_saved' => $saved, 'rd_upload' => $id,
+            'rd_receipt' => wp_create_nonce("pausatf_rd_saved_{$id}_{$saved}"),
+        ], remove_query_arg('rd_edit', $target));
+        wp_safe_redirect($target, 303);
+        exit;
+    }
+
+    private function notice(): string {
+        $saved = $_GET['rd_saved'] ?? null;
+        $token = $_GET['rd_receipt'] ?? null;
+        $id = self::positive_id($_GET['rd_upload'] ?? null);
+        if (!$id || !is_string($saved) || !is_string($token) || !wp_verify_nonce($token, "pausatf_rd_saved_{$id}_{$saved}")) {
+            return '';
+        }
+        return $saved === 'event' ? __('Event saved.', 'pausatf-results') : self::imported_message((int) $saved);
+    }
+
+    private static function imported_message(int $count): string {
+        return sprintf(
+            /* translators: %d is the number of imported results. */
+            _n('Imported %d result.', 'Imported %d results.', $count, 'pausatf-results'), $count
+        );
+    }
+
+    public function ajax_upload_results(): void {
+        $this->authorize('pausatf_rd_upload', 'rd_nonce');
+        $event_id = self::positive_id($_POST['event_id'] ?? null);
+        if (!current_user_can('upload_files') || !$this->owned_event($event_id, true)) {
+            $this->fail(__('Select one of your events.', 'pausatf-results'), 403);
         }
 
         $file = $_FILES['results_file'] ?? null;
         if (!is_array($file) || ($file['error'] ?? null) !== UPLOAD_ERR_OK
             || !is_string($file['name'] ?? null) || !is_string($file['tmp_name'] ?? null)
             || !is_uploaded_file($file['tmp_name'])) {
-            wp_send_json_error(__('Upload a complete results file.', 'pausatf-results'));
+            $this->fail(__('Upload a complete results file.', 'pausatf-results'));
         }
 
         $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
@@ -536,143 +321,166 @@ class RaceDirectorPortal {
             default => '',
         };
         if ($format === '' || !in_array($_POST['format'] ?? 'auto', ['auto', $format], true)) {
-            wp_send_json_error(__('Select the format that matches your results file.', 'pausatf-results'));
+            $this->fail(__('Select the format that matches your results file.', 'pausatf-results'));
         }
         $size = filesize($file['tmp_name']);
         if (!$size || $size > 10 * 1024 * 1024) {
-            wp_send_json_error(__('The file is empty or larger than 10 MB.', 'pausatf-results'));
+            $this->fail(__('The file is empty or larger than 10 MB.', 'pausatf-results'));
         }
 
         if ($format !== 'html') {
             if (!class_exists(\finfo::class)) {
-                wp_send_json_error(__('File content inspection is unavailable.', 'pausatf-results'));
+                $this->fail(__('File content inspection is unavailable.', 'pausatf-results'));
             }
             $type = (new \finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
             if (!$type || in_array($type, ['text/html', 'text/x-php', 'application/x-php', 'application/xhtml+xml',
                 'image/svg+xml', 'text/javascript', 'application/javascript'], true)) {
-                wp_send_json_error(__('Check the type of the uploaded file.', 'pausatf-results'));
+                $this->fail(__('Check the type of the uploaded file.', 'pausatf-results'));
             }
         }
 
         if (isset($_POST['replace_existing']) && $_POST['replace_existing'] !== '1') {
-            wp_send_json_error(__('Check the replacement option.', 'pausatf-results'));
+            $this->fail(__('Check the replacement option.', 'pausatf-results'));
         }
 
         $options = [
             'event_id' => $event_id,
             'format' => $format,
             'extension' => $ext,
-            'director_id' => get_current_user_id(),
             'results_only' => true,
+            'director_id' => get_current_user_id(),
             'replace' => ($_POST['replace_existing'] ?? null) === '1',
         ];
 
         if ($ext === 'csv') {
-            if (!class_exists(CSVImporter::class)) {
-                wp_send_json_error(__('CSV import is disabled.', 'pausatf-results'));
+            if (!class_exists(CSVImporter::class, false)) {
+                $this->fail(__('CSV import is disabled.', 'pausatf-results'));
             }
             // The importer consumes PHP's temporary file. Do not publish the spreadsheet.
             $result = (new CSVImporter())->import_from_upload($file, $options);
         } elseif ($format === 'hytek') {
-            if (!class_exists(HyTekImporter::class)) {
-                wp_send_json_error(__('Hy-Tek import is disabled.', 'pausatf-results'));
+            if (!class_exists(HyTekImporter::class, false)) {
+                $this->fail(__('Hy-Tek import is disabled.', 'pausatf-results'));
             }
             $result = (new HyTekImporter())->import($file['tmp_name'], $options);
         } else {
             $html = file_get_contents($file['tmp_name']);
             if ($html === false || strlen($html) !== $size) {
-                wp_send_json_error(__('Could not read the uploaded results.', 'pausatf-results'));
+                $this->fail(__('Could not read the uploaded results.', 'pausatf-results'));
             }
             $result = (new ResultsImporter())->import_from_html($html, $options);
         }
 
         if (!empty($result['success'])) {
             $imported = (int) ($result['imported'] ?? $result['records_imported'] ?? 0);
-            wp_send_json_success([
-                'message' => sprintf(
-                    /* translators: %d is the number of imported results. */
-                    _n('Imported %d result.', 'Imported %d results.', $imported, 'pausatf-results'), $imported
-                ),
+            $this->success([
+                'message' => self::imported_message($imported),
                 'imported' => $imported,
                 'event_id' => $event_id,
             ]);
         } else {
-            wp_send_json_error($result['error'] ?? __('Import failed.', 'pausatf-results'));
+            $this->fail($result['error'] ?? __('Import failed.', 'pausatf-results'));
         }
     }
 
-    /**
-     * AJAX: Create event
-     */
-    public function ajax_create_event(): void {
-        check_ajax_referer('pausatf_rd_create', 'create_nonce');
+    /** @param \WP_Post $event */
+    private static function update_action(object $event): string {
+        // A title or workflow change invalidates an already open form.
+        $version = hash('sha256', serialize([$event->post_title, $event->post_status, $event->post_modified_gmt]));
+        return "pausatf_rd_update_{$event->ID}_{$version}";
+    }
 
-        if (!$this->is_race_director()) {
-            wp_send_json_error('Access denied');
+    private function field(string $name, string $default = ''): string {
+        $value = $_POST[$name] ?? $default;
+        if (!is_string($value)) {
+            $this->fail(__('Check the event fields.', 'pausatf-results'));
         }
+        return trim(wp_unslash($value));
+    }
 
-        $event_name = sanitize_text_field($_POST['event_name'] ?? '');
-        $event_date = sanitize_text_field($_POST['event_date'] ?? '');
+    private function title(): string {
+        $title = sanitize_text_field($this->field('event_name'));
+        if ($title === '') {
+            $this->fail(__('Enter an event name.', 'pausatf-results'));
+        }
+        return $title;
+    }
 
-        if (empty($event_name) || empty($event_date)) {
-            wp_send_json_error('Event name and date are required');
+    private function saved_as(int $id, string $title, string $status): bool {
+        // WordPress may encode ampersands in titles saved by a contributor.
+        $post = $this->owned_event($id);
+        return $post && $post->post_status === $status
+            && wp_specialchars_decode($post->post_title, ENT_QUOTES) === wp_specialchars_decode($title, ENT_QUOTES);
+    }
+
+    public function ajax_update_event(): void {
+        $id = self::positive_id($_POST['event_id'] ?? null);
+        $event = $this->owned_event($id);
+        if (!$event || !$this->is_race_director()) {
+            $this->fail(__('Choose one of your drafts or pending events.', 'pausatf-results'), 403);
+        }
+        $this->authorize(self::update_action($event), 'update_nonce');
+        $title = $this->title();
+        $status = $event->post_status;
+        if ($status === 'draft' && $this->field('submit_review') === '1') {
+            $status = 'pending';
+        }
+        // Keep the event owner's dates, URL, description, terms and metadata intact.
+        $saved = wp_update_post(wp_slash(['ID' => $id, 'post_title' => $title, 'post_status' => $status]), true);
+        if (is_wp_error($saved) || $saved !== $id || !$this->saved_as($id, $title, $status)) {
+            $this->fail(__('The event could not be updated. Reload the portal and try again.', 'pausatf-results'));
+        }
+        $this->success(['message' => __('Event saved.', 'pausatf-results'), 'event_id' => $id, 'status' => $status]);
+    }
+
+    public function ajax_create_event(): void {
+        $this->authorize('pausatf_rd_create', 'create_nonce');
+        $name = $this->title();
+        $date = $this->field('event_date');
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $date, $parts)
+            || !checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+            $this->fail(__('Enter a valid event date.', 'pausatf-results'));
+        }
+        $type = $this->field('event_type', 'road');
+        $sanctioned = $this->field('usatf_sanctioned', '0');
+        if (!isset(self::TYPES[$type]) || !in_array($sanctioned, ['0', '1'], true)) {
+            $this->fail(__('Check the event type and sanction status.', 'pausatf-results'));
+        }
+        $url = $this->field('event_website');
+        if ($url !== '' && (!preg_match('~^https?://~i', $url) || !filter_var($url, FILTER_VALIDATE_URL))) {
+            $this->fail(__('Enter a full website address beginning with https:// or http://.', 'pausatf-results'));
         }
 
         $status = isset($_POST['save_draft']) ? 'draft' : 'pending';
-
-        $event_id = wp_insert_post([
+        $id = wp_insert_post(wp_slash([
             'post_type' => 'pausatf_event',
-            'post_title' => $event_name,
-            'post_content' => sanitize_textarea_field($_POST['event_description'] ?? ''),
+            'post_author' => get_current_user_id(),
+            'post_title' => $name,
+            'post_content' => sanitize_textarea_field($this->field('event_description')),
             'post_status' => $status,
             'meta_input' => [
-                '_pausatf_event_date' => $event_date,
-                '_pausatf_event_location' => sanitize_text_field($_POST['event_location'] ?? ''),
-                '_pausatf_event_distance' => sanitize_text_field($_POST['event_distance'] ?? ''),
-                '_pausatf_event_website' => esc_url_raw($_POST['event_website'] ?? ''),
-                '_pausatf_usatf_sanctioned' => (int) ($_POST['usatf_sanctioned'] ?? 0),
+                EventDate::LEGACY_META => $date,
+                '_pausatf_event_location' => sanitize_text_field($this->field('event_location')),
+                '_pausatf_event_distance' => sanitize_text_field($this->field('event_distance')),
+                '_pausatf_event_website' => esc_url_raw($url, ['http', 'https']),
+                '_pausatf_usatf_sanctioned' => (int) $sanctioned,
             ],
-        ]);
-
-        if (is_wp_error($event_id)) {
-            wp_send_json_error($event_id->get_error_message());
+        ]), true);
+        if (is_wp_error($id) || !$id) {
+            $this->fail(__('The event could not be created.', 'pausatf-results'));
         }
 
-        // Set event type taxonomy
-        $event_type = sanitize_text_field($_POST['event_type'] ?? 'road');
-        $type_map = [
-            'road' => 'Road Race',
-            'track' => 'Track & Field',
-            'xc' => 'Cross Country',
-            'trail' => 'Mountain/Ultra/Trail',
-            'racewalk' => 'Race Walk',
-        ];
-
-        if (isset($type_map[$event_type])) {
-            wp_set_object_terms($event_id, $type_map[$event_type], 'pausatf_event_type');
+        if (!$this->saved_as($id, $name, $status)
+            || is_wp_error(wp_set_object_terms($id, self::TYPES[$type], 'pausatf_event_type'))
+            || is_wp_error(wp_set_object_terms($id, $parts[1], 'pausatf_season'))
+            || EventDate::get($id) !== $date) {
+            $this->fail(sprintf(
+                /* translators: %d is the saved WordPress post ID. */
+                __('Event %d was saved with incomplete details. Ask an administrator to check it before creating another event.', 'pausatf-results'), $id
+            ));
         }
-
-        // Set season
-        $year = date('Y', strtotime($event_date));
-        wp_set_object_terms($event_id, $year, 'pausatf_season');
-
-        wp_send_json_success([
-            'message' => 'Event created successfully',
-            'event_id' => $event_id,
-            'status' => $status,
-        ]);
-    }
-
-    /**
-     * Render admin portal
-     */
-    public function render_admin_portal(): void {
-        echo '<div class="wrap">';
-        echo '<h1>Race Director Portal</h1>';
-        echo do_shortcode('[pausatf_rd_portal]');
-        echo '</div>';
+        $this->success(['message' => __('Event created successfully', 'pausatf-results'), 'event_id' => $id, 'status' => $status]);
     }
 }
 
-// Initialize
 (new RaceDirectorPortal())->register_hooks();

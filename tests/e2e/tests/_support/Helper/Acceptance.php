@@ -13,6 +13,54 @@ use Codeception\Module;
  */
 class Acceptance extends Module
 {
+    private ?int $director = null;
+
+    /** Log in through WordPress with only the plugin's race director role. */
+    public function loginAsRaceDirector(): int
+    {
+        $db = $this->getModule('Db');
+        $name = 'director-' . bin2hex(random_bytes(8));
+        $password = bin2hex(random_bytes(24));
+        $this->director = $db->haveInDatabase('wp_users', [
+            'user_login' => $name,
+            'user_nicename' => $name,
+            'display_name' => 'Race Director',
+            'user_email' => $name . '@example.test',
+            'user_registered' => gmdate('Y-m-d H:i:s'),
+            'user_pass' => password_hash($password, PASSWORD_BCRYPT),
+        ]);
+        $db->haveInDatabase('wp_usermeta', [
+            'user_id' => $this->director,
+            'meta_key' => 'wp_capabilities',
+            'meta_value' => serialize(['race_director' => true]),
+        ]);
+        $browser = $this->getModule('WebDriver');
+        $browser->amOnPage('/wp-login.php');
+        $browser->fillField('#user_login', $name);
+        $browser->fillField('#user_pass', $password);
+        $browser->click('#wp-submit');
+        $browser->waitForElement('#wpadminbar', 10);
+        return $this->director;
+    }
+
+    public function _after(\Codeception\TestInterface $test): void
+    {
+        if ($this->director !== null) {
+            // WordPress adds login metadata after Codeception creates the account.
+            $db = $this->getModule('Db')->_getDbh();
+            $db->prepare('DELETE FROM wp_usermeta WHERE user_id = ?')->execute([$this->director]);
+            $this->director = null;
+        }
+    }
+
+    /** Remove only application-created data for the temporary director draft. */
+    public function removeDirectorUploadFixture(int $event): void
+    {
+        $db = $this->getModule('Db')->_getDbh();
+        $db->prepare('DELETE FROM wp_pausatf_results WHERE event_id = ?')->execute([$event]);
+        $db->prepare('DELETE FROM wp_postmeta WHERE post_id = ?')->execute([$event]);
+    }
+
     /** Codeception removes fixture rows, but the application inserts its own history. */
     public function removeCorrectionHistoryFixture(int $event): void
     {

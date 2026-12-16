@@ -37,6 +37,9 @@ final class PublicResultsWpdb {
 
     public function get_var(string $sql): mixed {
         ++$this->queries;
+        if ($sql === "SHOW COLUMNS FROM wp_pausatf_imports LIKE 'event_id'") {
+            return $this->db->query("SELECT name FROM pragma_table_info('wp_pausatf_imports') WHERE name='event_id'")->fetchColumn();
+        }
         return $this->db->query($sql)->fetchColumn();
     }
 
