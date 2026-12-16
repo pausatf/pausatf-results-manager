@@ -8,9 +8,9 @@ Every interface Results Manager (RM) exposes, as of version 2.5.1 (see [CHANGELO
 | --- | --- | --- |
 | Post type `pausatf_event` | RM, or PAUSATF Site when its Events module is active | RM registers it (slug `results`) only if no other plugin has. When PAUSATF Site owns it, RM adds `custom-fields` support so the meta below reaches REST, and the site decides the permalink base. RM stores the owner in the option `pausatf_results_event_type_owner` and flushes rewrite rules once when it changes. |
 | Post type `pausatf_athlete` | RM | Slug `athletes`; supports title, thumbnail and custom fields. |
-| Post type `pausatf_club` | Club Manager feature | |
+| Post type `pausatf_club` | PAUSATF Membership | Club profiles read published directory entries. The standalone `ClubManager::register_post_type()` method skips registration when another plugin owns the type. |
 | Post type `pausatf_claim` | Athlete Self-Claim feature | Private, shown under the **PAUSATF Results** menu. |
-| Taxonomies | RM | `pausatf_event_type`, `pausatf_season`, `pausatf_discipline` and `pausatf_series` on events; `pausatf_division` on events and athletes; `pausatf_region` on clubs. |
+| Taxonomies | RM | `pausatf_event_type`, `pausatf_season`, `pausatf_discipline` and `pausatf_series` on events; `pausatf_division` on events and athletes; `pausatf_region` only with explicit standalone club registration. |
 
 ### Event meta
 
@@ -237,7 +237,7 @@ Up to 500 finishers in the selected scope, JavaScript filters and sorts the load
 | `[pausatf_search]` | none | Core. The GET form accepts `athlete_search` (including single-character names), `club_search` and `athlete_page`. It shows 20 results per page and keeps the WordPress post page separate from the search page. Enter up to 255 characters for the athlete and 100 for the club. A club-only search requires at least two characters. With REST and JavaScript enabled, typing at least two characters offers name suggestions filtered by the current club. |
 | `[pausatf_results_table]` | `event_id` (required), `division`, `filterable`, `sortable`, `exportable` (all `true`), `per_page` (50, maximum 500). Legacy `year` and `type` are accepted but do not select the event. | Core |
 | `[pausatf_upcoming]`, `[pausatf_recent_results]` | `limit` (5), `type` | Core |
-| `[pausatf_club_profile]` | `id`, `name` | Core (needs Club Manager) |
+| `[pausatf_club_profile]` | `id`, `name` | Requires Club Manager. Use a published club ID or its exact title. Shows the ten most active athletes by number of public events. Groups by printed name and athlete ID. Where two directory titles differ only by case or accents under the database collation, only an exact spelling links results to either club. Other clubs retain the existing collation match. |
 | `[pausatf_embed]` | `event_id`, `type` (`results`), `width` (100%), `height` (400), `theme` (`light`) | Core |
 | `[pausatf_grand_prix]` | `series`, `year`, `division`, `gender`, `type`, `limit` | Grand Prix |
 | `[pausatf_athlete_dashboard]` | none | Athlete Dashboard |

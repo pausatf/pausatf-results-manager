@@ -32,6 +32,10 @@ class ClubManager {
      * Register Club post type
      */
     public function register_post_type(): void {
+        // Membership owns the directory and its rewrite rules when installed.
+        if (post_type_exists('pausatf_club')) {
+            return;
+        }
         register_post_type('pausatf_club', [
             'labels' => [
                 'name' => __('Clubs', 'pausatf-results'),
@@ -50,7 +54,9 @@ class ClubManager {
             'show_in_rest' => true,
         ]);
 
-        // Club region taxonomy
+        if (taxonomy_exists('pausatf_region')) {
+            return;
+        }
         register_taxonomy('pausatf_region', 'pausatf_club', [
             'labels' => [
                 'name' => __('Regions', 'pausatf-results'),
@@ -115,56 +121,140 @@ class ClubManager {
         return $name;
     }
 
-    /**
-     * Get club members (athletes associated with this club)
-     *
-     * @param int $club_id Club post ID
-     * @return array Athletes
-     */
-    public function get_club_members(int $club_id): array {
+    /** Use the stored title, before WordPress applies display formatting. */
+    public function public_club_id(string $name): int {
         global $wpdb;
-        $table = $wpdb->prefix . 'pausatf_results';
-        $club_name = get_the_title($club_id);
+        return (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT ID FROM {$wpdb->posts}
+             WHERE post_type = 'pausatf_club' AND post_status = 'publish'
+             AND LENGTH(post_password) = 0 AND post_title = %s
+             ORDER BY (HEX(post_title) = HEX(%s)) DESC, ID LIMIT 1",
+            $name, $name
+        ));
+    }
 
-        return $wpdb->get_results($wpdb->prepare(
-            "SELECT
-                r.athlete_name,
-                r.athlete_id,
-                COUNT(DISTINCT r.event_id) as event_count,
-                MAX(" . EventDate::sql_expr('m') . ") as last_event_date
-             FROM {$table} r
-             " . PublicResults::event_join() . "
-             " . EventDate::sql_join('r.event_id', 'm') . "
-             WHERE r.club = %s
-             GROUP BY r.athlete_name, r.athlete_id
-             ORDER BY event_count DESC, r.athlete_name, r.athlete_id",
-            $club_name
-        ), ARRAY_A);
+    private function club_title(int $club_id): string {
+        $post = PublicResults::post($club_id, 'pausatf_club');
+        return $post && trim($post->post_title) !== '' ? $post->post_title : '';
     }
 
     /**
-     * Get club statistics
-     *
-     * @param int $club_id Club post ID
-     * @return array Statistics
+     * Keep legacy collation matching unless another published club has a
+     * different spelling that MySQL considers equal. Bind the title at the caller.
      */
+    private function club_match(string $name): string {
+        global $wpdb;
+        $distinct = $wpdb->get_var($wpdb->prepare(
+            "SELECT NOT EXISTS (SELECT 1 FROM {$wpdb->posts}
+             WHERE post_type = 'pausatf_club' AND post_status = 'publish' AND LENGTH(post_password) = 0
+             AND post_title = %s AND HEX(post_title) <> HEX(%s))",
+            $name, $name
+        ));
+        return (int) $distinct === 1 ? 'r.club = %s' : 'HEX(r.club) = HEX(%s)';
+    }
+
+    /** @return array{stats:array<string,mixed>,members:list<array<string,mixed>>} */
+    public function profile(string $club_name): array {
+        global $wpdb;
+        $match = $this->club_match($club_name);
+        $stats = $this->stats($club_name, $match);
+        // The card displays only ten names. Skip calendar metadata and the full roster.
+        $members = $wpdb->get_results($wpdb->prepare(
+            "SELECT r.athlete_name, r.athlete_id, COUNT(DISTINCT r.event_id) AS event_count
+             FROM {$wpdb->prefix}pausatf_results r " . PublicResults::event_join() . "
+             WHERE $match
+             GROUP BY r.athlete_name, r.athlete_id
+             ORDER BY event_count DESC, r.athlete_name, r.athlete_id LIMIT 10",
+            $club_name
+        ), 'ARRAY_A');
+        return ['stats' => $stats, 'members' => $members ?: []];
+    }
+
+    /** @return list<array<string,mixed>> */
+    public function get_club_members(int $club_id): array {
+        global $wpdb;
+        $name = $this->club_title($club_id);
+        if ($name === '') {
+            return [];
+        }
+        $match = $this->club_match($name);
+        // Use the database collation for the same groups and tie order as the preview.
+        $entries = $wpdb->get_results($wpdb->prepare(
+            "SELECT r.athlete_name, r.athlete_id, r.event_id,
+                    COUNT(*) OVER (PARTITION BY r.athlete_name, r.athlete_id) AS event_count,
+                    DENSE_RANK() OVER (ORDER BY r.athlete_name, r.athlete_id) AS member_number
+             FROM {$wpdb->prefix}pausatf_results r " . PublicResults::event_join() . "
+             WHERE $match
+             GROUP BY r.athlete_name, r.athlete_id, r.event_id
+             ORDER BY event_count DESC, member_number, r.event_id",
+            $name
+        ), 'ARRAY_A') ?: [];
+        $days = $this->competition_days($entries);
+        $members = [];
+        foreach ($entries as $row) {
+            $key = $row['member_number'];
+            $members[$key] ??= [
+                'athlete_name' => $row['athlete_name'], 'athlete_id' => $row['athlete_id'],
+                'event_count' => $row['event_count'], 'last_event_date' => null,
+            ];
+            $members[$key]['last_event_date'] = max($members[$key]['last_event_date'], $days[$row['event_id']] ?? null);
+        }
+        return array_values($members);
+    }
+
+    /**
+     * Resolve the first value per calendar key once per event. A UTC start can
+     * fall on the previous local day, and duplicate keys must not repeat results.
+     * @param list<array<string,mixed>> $entries
+     * @return array<int,string>
+     */
+    private function competition_days(array $entries): array {
+        global $wpdb;
+        $days = [];
+        foreach (array_chunk(array_unique(array_column($entries, 'event_id')), 500) as $ids) {
+            $slots = implode(',', array_fill(0, count($ids), '%d'));
+            $records = $wpdb->get_results($wpdb->prepare(
+                "SELECT post_id, meta_key, meta_value FROM {$wpdb->postmeta}
+                 WHERE meta_key IN (%s, %s, %s) AND post_id IN ($slots) ORDER BY meta_id",
+                EventDate::START_META, EventDate::LEGACY_META, EventDate::TIMEZONE_META, ...$ids
+            ), 'ARRAY_A');
+            $values = [];
+            foreach ($records as $record) {
+                $values[$record['post_id']][$record['meta_key']] ??= (string) $record['meta_value'];
+            }
+            foreach ($values as $id => $meta) {
+                $days[$id] = EventDate::from_meta(
+                    $meta[EventDate::START_META] ?? '', $meta[EventDate::LEGACY_META] ?? '', $meta[EventDate::TIMEZONE_META] ?? ''
+                );
+            }
+        }
+        return $days;
+    }
+
+    /** @return array<string,mixed> */
     public function get_club_stats(int $club_id): array {
+        $name = $this->club_title($club_id);
+        return $name === '' ? [] : $this->stats($name, $this->club_match($name));
+    }
+
+    /** @return array<string,mixed> */
+    private function stats(string $club_name, string $match): array {
         global $wpdb;
         $table = $wpdb->prefix . 'pausatf_results';
-        $club_name = get_the_title($club_id);
 
+        // Match the roster grouping, including unlinked names and distinct namesakes.
         return $wpdb->get_row($wpdb->prepare(
             "SELECT
-                COUNT(DISTINCT r.athlete_name) as total_athletes,
+                COUNT(DISTINCT CONCAT(COALESCE(r.athlete_id, ''), ':', r.athlete_name)) as total_athletes,
                 COUNT(DISTINCT r.event_id) as events_participated,
                 SUM(CASE WHEN r.place = 1 THEN 1 ELSE 0 END) as total_wins,
-                SUM(CASE WHEN r.place <= 3 THEN 1 ELSE 0 END) as total_podiums,
+                SUM(CASE WHEN r.place BETWEEN 1 AND 3 THEN 1 ELSE 0 END) as total_podiums,
                 SUM(COALESCE(r.points, 0)) as total_points
              FROM {$table} r
              " . PublicResults::event_join() . "
-             WHERE r.club = %s",
+             WHERE $match",
             $club_name
-        ), ARRAY_A) ?: [];
+        ), 'ARRAY_A') ?: [];
     }
 
     /**
@@ -283,32 +373,38 @@ class ClubManager {
         ), ARRAY_A);
     }
 
-    /**
-     * Get club results history
-     *
-     * @param int $club_id Club post ID
-     * @param int $limit Max results
-     * @return array Results
-     */
+    /** @return list<array<string,mixed>> */
     public function get_club_results(int $club_id, int $limit = 100): array {
         global $wpdb;
-        $table = $wpdb->prefix . 'pausatf_results';
-        $club_name = get_the_title($club_id);
-
-        return $wpdb->get_results($wpdb->prepare(
-            "SELECT
-                r.*,
-                p.post_title as event_name,
-                " . EventDate::sql_expr('m') . " as event_date
-             FROM {$table} r
-             LEFT JOIN {$wpdb->posts} p ON r.event_id = p.ID
-             " . EventDate::sql_join('r.event_id', 'm') . "
-             WHERE r.club = %s
-             ORDER BY " . EventDate::sql_expr('m') . " DESC, r.place ASC
-             LIMIT %d",
-            $club_name,
-            $limit
-        ), ARRAY_A);
+        $name = $this->club_title($club_id);
+        if ($name === '' || $limit < 1) {
+            return [];
+        }
+        $match = $this->club_match($name);
+        $from = "FROM {$wpdb->prefix}pausatf_results r " . PublicResults::event_join() . " WHERE $match";
+        $entries = $wpdb->get_results($wpdb->prepare(
+            "SELECT r.id, r.event_id $from ORDER BY r.place, r.id", $name
+        ), 'ARRAY_A') ?: [];
+        $days = $this->competition_days($entries);
+        // A stable sort retains place and result ID order for ties on the same day.
+        usort($entries, static fn($a, $b) => ($days[$b['event_id']] ?? '') <=> ($days[$a['event_id']] ?? ''));
+        $results = [];
+        foreach (array_chunk(array_slice($entries, 0, $limit), 500) as $page) {
+            $slots = implode(',', array_fill(0, count($page), '%d'));
+            $rows = $wpdb->get_results($wpdb->prepare(
+                "SELECT r.*, p.post_title AS event_name $from AND r.id IN ($slots)",
+                $name, ...array_column($page, 'id')
+            ), 'ARRAY_A');
+            $details = array_column($rows ?: [], null, 'id');
+            foreach ($page as $entry) {
+                $row = $details[$entry['id']] ?? null;
+                if ($row && $row['event_id'] === $entry['event_id']) {
+                    $row['event_date'] = $days[$entry['event_id']] ?? null;
+                    $results[] = $row;
+                }
+            }
+        }
+        return $results;
     }
 
     /**

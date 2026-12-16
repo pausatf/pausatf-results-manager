@@ -207,7 +207,8 @@
     color: #0073aa;
 }
 
-.pausatf-stat span {
+.pausatf-stat span,
+.pausatf-club-stats dt {
     font-size: 12px;
     color: #666;
     text-transform: uppercase;
@@ -246,6 +247,25 @@
     display: inline-block;
     margin-top: 15px;
     font-size: 14px;
+}
+
+/* Club cards support long printed names and wide point totals. */
+.pausatf-club-profile {
+    overflow-wrap: anywhere;
+}
+
+.pausatf-club-profile .pausatf-meta {
+    color: inherit;
+    font-size: 0.875em;
+}
+
+.pausatf-club-profile .pausatf-member-list li {
+    gap: 0.25em 1em;
+    flex-wrap: wrap;
+}
+
+.pausatf-club-stats dd {
+    margin: 0;
 }
 
 /* Member List */

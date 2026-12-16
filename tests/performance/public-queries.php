@@ -1,8 +1,10 @@
 <?php
 /**
  * Run with php tests/performance/public-queries.php. For a baseline comparison,
- * copy the benchmark and its fixtures/results-query-db.php adapter into a clean
- * checkout of the previous version. SQLite timings do not predict MySQL latency.
+ * copy this script and tests/fixtures/{results-query-db,results-rest-doubles,
+ * download-doubles,club-wordpress}.php into both checkouts. The club benchmark
+ * needs the public results queries and club fixtures. SQLite timings do not
+ * predict MySQL latency.
  */
 declare(strict_types=1);
 
@@ -47,21 +49,45 @@ $db->commit();
 
 $athletes = is_file($public) ? new AthleteDatabase(public_only: true) : new AthleteDatabase();
 $report = ['php' => PHP_VERSION, 'sqlite' => $db->getAttribute(PDO::ATTR_SERVER_VERSION), 'rows' => 36000];
-foreach ([
+$queries = [
     'search' => static fn() => $athletes->search('Runner 00', 20),
     'leaders' => static fn() => $athletes->get_leaderboard(null, null, 50),
-] as $name => $query) {
+];
+// Benchmark the rendered card, including totals, on the same synthetic seasons.
+// Make this optional so the original search benchmark still works on older checkouts.
+if (is_file($public) && is_file(__DIR__ . '/../fixtures/club-wordpress.php')) {
+    require __DIR__ . '/../fixtures/results-rest-doubles.php';
+    require __DIR__ . '/../fixtures/download-doubles.php';
+    require __DIR__ . '/../fixtures/club-wordpress.php';
+    require __DIR__ . '/../../includes/class-club-manager.php';
+    require __DIR__ . '/../../public/class-frontend-display.php';
+    $db->createFunction('LEFT', static fn($v, $n) => $v === null ? null : substr($v, 0, $n), 2);
+    $db->exec("ALTER TABLE wp_posts ADD COLUMN post_title TEXT;
+        INSERT INTO wp_posts VALUES (500, 'pausatf_club', 'publish', '', 'Local');
+        ALTER TABLE wp_pausatf_results ADD COLUMN club TEXT;
+        UPDATE wp_pausatf_results SET club = 'Local' WHERE athlete_id % 3 = 1");
+    $display = \PAUSATF\Results\FrontendDisplay::instance();
+    $queries['club'] = static function () use ($display): array {
+        $html = $display->render_club_profile(['id' => 500]);
+        if (!str_contains($html, '>500</strong>')) {
+            throw new RuntimeException('Incorrect club summary');
+        }
+        preg_match_all('/<li>/', $html, $matches);
+        return $matches[0];
+    };
+}
+foreach ($queries as $name => $query) {
     $samples = [];
     $before = $wpdb->queries;
     for ($i = 0; $i <= 30; ++$i) {
         $start = hrtime(true);
         $rows = $query();
         $samples[] = (hrtime(true) - $start) / 1e6;
-        if (count($rows) !== ($name === 'search' ? 20 : 50)) {
+        if (count($rows) !== ['search' => 20, 'leaders' => 50, 'club' => 10][$name]) {
             throw new RuntimeException('Unexpected result count');
         }
     }
-    if ($wpdb->queries - $before !== 31) {
+    if ($name !== 'club' && $wpdb->queries - $before !== 31) {
         throw new RuntimeException('Expected one query per request');
     }
     $first = array_shift($samples);
@@ -70,6 +96,7 @@ foreach ([
         'first_ms' => round($first, 3),
         'median_ms' => round(($samples[14] + $samples[15]) / 2, 3),
         'p95_ms' => round($samples[28], 3),
+        'queries' => ($wpdb->queries - $before) / 31,
         'plan' => $db->query('EXPLAIN QUERY PLAN ' . $wpdb->last_query)->fetchAll(PDO::FETCH_COLUMN, 3),
     ];
 }
