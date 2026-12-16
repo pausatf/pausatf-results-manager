@@ -178,7 +178,14 @@ namespace PAUSATF\Results\Tests {
             $this->dbh = $this;
         }
 
-        public function execute_query(string $sql, ?array $params = null): bool {
+        public function execute_query(string $sql, ?array $params = null): bool|object {
+            if (str_starts_with($sql, 'SELECT')) {
+                return new class($params[0]) {
+                    public function __construct(private int $event) {}
+                    public function fetch_assoc(): array { return ['ID' => $this->event]; }
+                    public function fetch_all(int $mode): array { return []; }
+                };
+            }
             if (str_starts_with($sql, 'DELETE FROM `wp_pausatf_results` WHERE event_id = ?')) {
                 $this->affected_rows = count($this->results[$params[0]] ?? []);
                 return $this->delete('wp_pausatf_results', ['event_id' => $params[0]]) !== false;
@@ -431,6 +438,21 @@ namespace PAUSATF\Results\Tests {
 
             self::assertSame(['Ann Runner', 'Bea Runner'], array_column($this->db->standings, 'athlete_name'));
             self::assertSame(100.0, (float) $this->db->standings[0]['total_points']);
+        }
+
+        public function test_legacy_standings_refresh_when_a_place_is_cleared_and_restored(): void {
+            new GrandPrix();
+            $this->db->series_ids = [7];
+            $row = ['event_id' => 42, 'athlete_name' => 'Ann Runner', 'division' => 'Open', 'time_display' => '17:00'];
+            foreach ([null, 1] as $place) {
+                $this->db->results[42] = [$row + ['place' => $place]];
+                $this->db->standings = [];
+                $GLOBALS['pausatf_test_actions'] = [];
+                do_action('pausatf_result_corrected', 42, 7);
+                $this->dispatch();
+                self::assertCount(1, $this->db->standings);
+                self::assertSame($place === null ? 0.0 : 100.0, (float) $this->db->standings[0]['total_points']);
+            }
         }
 
         public function test_importers_generate_the_same_uid_for_a_new_source(): void {

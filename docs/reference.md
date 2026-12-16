@@ -97,11 +97,23 @@ For a calendar update, omit `results` or send an empty list. The response report
 
 Canonical imports reject malformed dates, missing athlete names, invalid field types and rows too large to store. A repeated row with the same bib or source athlete identifier and identical fields is an error. The message gives both row numbers. A different heat or leg makes a separate result. Without a bib or source athlete identifier, matching names and times can belong to different finishers. The importer keeps both.
 
-HTML and canonical replacements require InnoDB and a writable, idle MySQLi connection. They leave the archive tables alone. After a failed import, check the event and the original source before retrying.
+HTML and canonical replacements require InnoDB for posts, post meta and results, and a writable, idle MySQLi connection. They leave the archive tables alone. After a failed import, check the event and the original source before retrying.
 
 - If a row write fails, the importer requests a rollback. A new event can remain in draft. Check the saved rows if the connection failed during commit.
 - If WordPress rejects the event update after the rows commit, the error includes the event ID. The new rows are already stored. Check the title, dates, source and publication status. The private post meta `_pausatf_pending_result_update` records the count, requested status and UTC time. Correct the event and retry with the same event ID or original URL. For a file upload, use the existing event ID. Uploading identical bytes without a target stops while the update is pending, even after a rename. A successful replacement clears the marker and notifies listeners.
 - A failed URL fetch or parse remains eligible for scheduled sync. A successful replacement changes the live result rows. For historical corrections, retain the original evidence and use the [reviewed archive workflow](archive-context.md) provided by the active archive owner.
+
+### Correct a live result
+
+1. Open **PAUSATF Results → Corrections**. Enter the event post ID and optionally part of an athlete name or an exact bib. You need `manage_options` and permission to edit the event.
+2. Check the event title and result ID. Select one field, enter the new value and a reason, then choose **Record change**. The new value may be blank to clear a bib, club, division, place, division place or pace. A finish time must be a positive whole-second duration in `M:SS` or `H:MM:SS` form. It updates stored seconds and clears the old pace. Review places, awards and any other affected results separately.
+3. Check the change under **Correction history**. To reverse it, select **Undo correction**, leave the value empty and give a reason. Undo works from newest to oldest for each result. If another editor changed the row, review the latest values before submitting a new form.
+
+The row ID, raw source, import timestamp, athlete link and event URL stay in place. Each change appends a private `_pausatf_result_change` entry to the event with the user ID, UTC time, reason, before and after values, source digest and any reversed entry ID. Keep reasons free of sensitive personal information. The checksum detects damage within an entry. It cannot establish authenticity or recover deleted evidence. Back up posts, post meta and result tables together.
+
+A Strava link changes the stored source data, so you can link the activity only when that result has no active corrections. Clearing a place gives the finisher zero place points in a legacy Grand Prix series.
+
+Active corrections block HTML and canonical replacement, repository deletion and the **Delete All Data** preflight. If a corrected source is ready, pause scheduled imports, retain the original evidence, review and undo any active changes, then import the corrected source. Event history remains available after replacement. If history cannot be verified, stop and compare the backup. The global reset preflight does not lock out concurrent writers. Stop editors and automated imports before a reset. Keep the [reviewed archive workflow](archive-context.md) for historical releases.
 
 ### Local HTML directories
 
@@ -188,6 +200,7 @@ Settings tools, which require `manage_options` and the `pausatf_ajax` nonce: `pa
 | `pausatf_results_age_grading_imported` | edition | An age-grading table is stored. |
 | `pausatf_new_record` | record ID, record data | A record is approved. Webhooks send `record.created`. |
 | `pausatf_record_approved` | record ID, record data, pending record ID | `RecordsDatabase::approve_record()` stores an approved record, after `pausatf_new_record`. Webhooks send `record.approved`. Nothing in RM's admin screens calls `approve_record()` yet, so the event fires only when site code does. |
+| `pausatf_result_corrected` | event ID, result ID | Fires after a committed live correction or undo. Grand Prix recomputes affected series. Corrections do not send import webhooks. |
 | `pausatf_results_imported` | event ID, count | Once per event, after any RM importer stores that event's results (count is the rows stored). An Athlinks sync fires once for each event it added rows to. Grand Prix recomputes on it and webhooks send `result.created`. |
 | `pausatf_athlete_claimed` | athlete ID, user ID | `AthleteClaim::approve_claim()` links an athlete profile to a user, by admin approval or automatic verification. Webhooks send `athlete.claimed`. |
 | `pausatf_rankings_updated` | event, count | **Regenerate All Rankings**, once for each ranked event (5K to Marathon). The count is ranking rows written for that event across sexes and divisions, so an athlete in both an open and a masters list counts twice. Webhooks send `ranking.updated`. |

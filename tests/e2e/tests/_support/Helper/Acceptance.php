@@ -13,6 +13,14 @@ use Codeception\Module;
  */
 class Acceptance extends Module
 {
+    /** Codeception removes fixture rows, but the application inserts its own history. */
+    public function removeCorrectionHistoryFixture(int $event): void
+    {
+        $db = $this->getModule('Db')->_getDbh();
+        $statement = $db->prepare("DELETE FROM wp_postmeta WHERE post_id = ? AND meta_key = '_pausatf_result_change'");
+        $statement->execute([$event]);
+    }
+
     /**
      * Login to WordPress admin
      */

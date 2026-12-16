@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use PAUSATF\Results\ResultsImporter;
+use PAUSATF\Results\Storage\ResultCorrections;
 
 $root = getenv('PAUSATF_ARCHIVE_WP_TEST_PATH');
 $db = getenv('PAUSATF_ARCHIVE_WP_TEST_DB');
@@ -89,6 +90,53 @@ foreach ([503 => $html, 200 => '<p>Results pending</p>'] as $code => $body) {
 }
 
 $corrected = str_replace(str_repeat('x', 101), 'Club B', $html);
+$result_id = (int) $before[0]['id'];
+$original_url = get_permalink($id);
+$version = ResultCorrections::preview($id, $result_id)['version'];
+wp_set_current_user(get_user_by('login', 'archive-subscriber')->ID);
+check_import(ResultCorrections::preview($id, $result_id) === null, 'Subscriber saw history.');
+check_import(ResultCorrections::change($id, $result_id, $version, 'club', 'ABC', 'Review') === 'denied', 'Subscriber wrote a result.');
+wp_set_current_user(get_user_by('login', 'archive-producer')->ID);
+// Another writer owns this event. A timed-out correction must leave no partial history.
+$writer = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+$timeout = (int) $wpdb->get_var('SELECT @@SESSION.innodb_lock_wait_timeout');
+try {
+    check_import($writer->query('START TRANSACTION') !== false, 'Could not start second transaction.');
+    check_import((int) $writer->get_var($writer->prepare(
+        "SELECT ID FROM {$wpdb->posts} WHERE ID = %d FOR UPDATE", $id
+    )) === $id, 'Could not lock the fixture event.');
+    check_import($wpdb->query('SET SESSION innodb_lock_wait_timeout = 1') !== false, 'Could not set lock timeout.');
+    check_import(ResultCorrections::change($id, $result_id, $version, 'club', 'ABC', 'Busy') === 'failed', 'Ignored event lock.');
+    check_import($rows() === $before && ResultCorrections::history($id) === [], 'Lock timeout left a partial correction.');
+} finally {
+    $writer->query('ROLLBACK');
+    $writer->close();
+    $wpdb->query("SET SESSION innodb_lock_wait_timeout = $timeout");
+}
+check_import(ResultCorrections::change($id, $result_id, $version, 'club', 'ABC', 'Team sheet') === 'saved', 'Correction failed.');
+require_once dirname(__DIR__, 2) . '/includes/integrations/class-strava-sync.php';
+$strava = new \PAUSATF\Results\Integrations\StravaSync();
+check_import(!$strava->link_result_to_activity($result_id, 781), 'Activity link invalidated a pending correction.');
+$expected = $before;
+$expected[0]['club'] = 'ABC';
+check_import($rows() === $expected, 'Correction changed source data or another row.');
+check_import(count(get_post_meta($id, '_pausatf_result_change')) === 1, 'Journal cache was stale.');
+check_import(ResultCorrections::change($id, $result_id, $version, 'club', 'DEF', 'Old form') === 'stale', 'Stale form accepted.');
+$blocked = (new ResultsImporter())->import_from_html($corrected, ['event_id' => $id]);
+check_import(!$blocked['success'] && $rows() === $expected, 'Replacement overwrote a correction.');
+$version = ResultCorrections::preview($id, $result_id)['version'];
+check_import(ResultCorrections::change($id, $result_id, $version, 'undo', '', 'Reviewed') === 'saved', 'Undo failed.');
+check_import($rows() === $before && get_permalink($id) === $original_url, 'Undo changed result identity or URL.');
+check_import(count(get_post_meta($id, '_pausatf_result_change')) === 2, 'Undo removed history.');
+check_import(did_action('pausatf_result_corrected') === 2, 'Wrong change notification count.');
+check_import(did_action('pausatf_results_imported') === $before_actions, 'Corrections sent import notifications.');
+
+check_import($strava->link_result_to_activity($result_id, 781), 'Activity link failed after undo.');
+$linked = json_decode($rows()[0]['raw_data'], true, flags: JSON_THROW_ON_ERROR);
+check_import($linked['strava_activity_id'] === 781, 'Activity link was not stored.');
+unset($linked['strava_activity_id']);
+check_import($linked === json_decode($before[0]['raw_data'], true), 'Link changed other source fields.');
+
 $reject_update = static fn(bool $empty, array $post): bool => $empty || (int) ($post['ID'] ?? 0) === $id;
 add_filter('wp_insert_post_empty_content', $reject_update, 10, 2);
 try {
