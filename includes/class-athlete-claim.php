@@ -460,10 +460,10 @@ class AthleteClaim {
             return $this->render_claim_prompt();
         }
 
-        $athlete_db = new AthleteDatabase();
+        $athlete_db = new AthleteDatabase(public_only: true);
         $athlete_name = get_the_title($athlete_id);
         $results = $athlete_db->get_athlete_results($athlete_name, $athlete_id);
-        $stats = $athlete_db->get_athlete_stats($athlete_name);
+        $stats = $athlete_db->get_athlete_stats($athlete_name, $athlete_id);
 
         ob_start();
         ?>

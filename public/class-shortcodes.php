@@ -54,15 +54,15 @@ class Shortcodes {
 
         if ($atts['event_id']) {
             // Single event results
-            $event = get_post((int) $atts['event_id']);
-            if (!$event || $event->post_type !== 'pausatf_event') {
+            $event = PublicResults::post((int) $atts['event_id']);
+            if (!$event) {
                 return '<p>' . esc_html__('Event not found.', 'pausatf-results') . '</p>';
             }
 
             $results = $wpdb->get_results($wpdb->prepare(
                 "SELECT * FROM {$results_table}
                  WHERE event_id = %d
-                 ORDER BY division, place
+                 ORDER BY division, place, id
                  LIMIT %d",
                 $atts['event_id'],
                 $atts['limit']
@@ -80,7 +80,7 @@ class Shortcodes {
             $params[] = (int) $atts['year'];
         }
 
-        if ($atts['division']) {
+        if ($atts['division'] !== '') {
             $where[] = "r.division = %s";
             $params[] = $atts['division'];
         }
@@ -89,10 +89,10 @@ class Shortcodes {
 
         $query = "SELECT r.*, p.post_title as event_name, " . EventDate::sql_expr('m') . " as event_date
                   FROM {$results_table} r
-                  LEFT JOIN {$wpdb->posts} p ON r.event_id = p.ID
+                  " . PublicResults::event_join() . "
                   " . EventDate::sql_join('r.event_id', 'm') . "
                   WHERE {$where_clause}
-                  ORDER BY " . EventDate::sql_expr('m') . " DESC, r.place
+                  ORDER BY " . EventDate::sql_expr('m') . " DESC, r.place, r.id
                   LIMIT %d";
 
         $params[] = $atts['limit'];
@@ -117,10 +117,10 @@ class Shortcodes {
             'name' => '',
         ], $atts);
 
-        $athlete_db = new AthleteDatabase();
+        $athlete_db = new AthleteDatabase(public_only: true);
 
         if ($atts['id']) {
-            $athlete = get_post((int) $atts['id']);
+            $athlete = PublicResults::post((int) $atts['id'], 'pausatf_athlete');
             $name = $athlete ? $athlete->post_title : '';
         } else {
             $name = $atts['name'];
@@ -131,7 +131,7 @@ class Shortcodes {
         }
 
         $results = $athlete_db->get_athlete_results($name, $atts['id'] ? (int) $atts['id'] : null);
-        $stats = $athlete_db->get_athlete_stats($name);
+        $stats = $athlete_db->get_athlete_stats($name, $atts['id'] ? (int) $atts['id'] : null);
 
         ob_start();
         ?>
@@ -179,9 +179,9 @@ class Shortcodes {
             'limit' => 25,
         ], $atts);
 
-        $athlete_db = new AthleteDatabase();
+        $athlete_db = new AthleteDatabase(public_only: true);
         $leaders = $athlete_db->get_leaderboard(
-            $atts['division'] ?: null,
+            $atts['division'] !== '' ? $atts['division'] : null,
             $atts['year'] ?: null,
             (int) $atts['limit']
         );
@@ -242,7 +242,7 @@ class Shortcodes {
 
             <?php
             if (!empty($_GET['athlete_search'])) {
-                $athlete_db = new AthleteDatabase();
+                $athlete_db = new AthleteDatabase(public_only: true);
                 $results = $athlete_db->search(sanitize_text_field($_GET['athlete_search']));
 
                 if ($results) {

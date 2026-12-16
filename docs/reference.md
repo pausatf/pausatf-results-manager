@@ -73,8 +73,8 @@ Namespace `pausatf/v1`. The routes marked public use `permission_callback => __r
 
 | Method and route | Access | Feature | Purpose |
 | --- | --- | --- | --- |
-| `GET /events/{id}/results` | Public | REST API | Results for an event. Parameters: `division`, `limit` (default 100, maximum 500). |
-| `GET /athletes/search?q=` | Public | REST API | Athlete search. `q` has a two-character minimum; `limit` default 20, maximum 50. |
+| `GET /events/{id}/results` | Public | REST API | Filter by `division`, `club` or `q` (name or club). Use `page` and `limit` (default 100, maximum 500). |
+| `GET /athletes/search?q=` | Public | REST API | Search by name (`q`), `club` or both. Supply at least two characters for the name or, if omitted, the club. Use `page` and `limit` (default 20, maximum 50). |
 | `GET /athletes/{name}/results` | Public | REST API | One athlete's results and stats by printed name. |
 | `GET /leaderboard` | Public | REST API | Parameters: `division`, `year`, `limit` (default 50, maximum 100). |
 | `GET /divisions`, `GET /seasons` | Public | REST API | Terms with results. |
@@ -86,6 +86,10 @@ Namespace `pausatf/v1`. The routes marked public use `permission_callback => __r
 | `GET /archive/review/{id}` | `manage_options` | Bundled archive | Private review view of a release. |
 
 The archive routes exist only while the bundled archive is loaded, that is, while PAUSATF Site's Archive is not active.
+
+Event results and athlete searches start at page 1. Keep filters and page size constant and increment `page` while `has_more` is true. The `count` field gives the size of this page. Club and name searches treat `%` and `_` literally. A single event counts once per athlete even when it has multiple results.
+
+Public result queries include published events without a password. Public REST result rows retain the `raw_data` key with a null value. Administrative imports and stored source records are unchanged.
 
 ### Import recovery
 

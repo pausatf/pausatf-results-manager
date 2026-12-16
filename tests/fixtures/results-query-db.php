@@ -1,0 +1,37 @@
+<?php
+/** SQLite adapter for the public query tests and local benchmark. */
+namespace PAUSATF\Results\Tests;
+
+final class PublicResultsWpdb {
+    public int $queries = 0;
+    public string $last_query = '';
+    public string $prefix = 'wp_';
+    public string $posts = 'wp_posts';
+    public string $postmeta = 'wp_postmeta';
+
+    public function __construct(public \PDO $db) {}
+
+    public function esc_like(string $term): string {
+        return addcslashes($term, '_%\\');
+    }
+
+    public function prepare(string $sql, ...$args): string {
+        // SQLite needs the MySQL default LIKE escape character specified explicitly.
+        $sql = str_replace('LIKE %s', "LIKE %s ESCAPE '\\'", $sql);
+        $i = 0;
+        return preg_replace_callback('/%[ds]/', function ($m) use (&$i, $args) {
+            $arg = $args[$i++];
+            return $m[0] === '%d' ? (string) (int) $arg : $this->db->quote($arg);
+        }, $sql);
+    }
+
+    public function get_results(string $sql, $mode): array {
+        ++$this->queries;
+        $this->last_query = $sql;
+        return $this->db->query($sql)->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    public function get_row(string $sql, $mode): ?array {
+        return $this->get_results($sql, $mode)[0] ?? null;
+    }
+}
