@@ -39,6 +39,125 @@ final class ImportReviewTest extends TestCase
         }
     }
 
+    public function testBlankFirstIdentifierCannotHideAReviewedIdentifier(): void
+    {
+        $this->db->exec("INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (9, '_pausatf_event_uid', ''), (9, '_pausatf_event_uid', 'reviewed')");
+        self::assertInstanceOf(\WP_Error::class, ResultsRepository::resolve_event(
+            new ParsedResults(), ['source_url' => self::SOURCE], str_repeat('f', 64)
+        ));
+        self::assertInstanceOf(\WP_Error::class, ResultsRepository::event_for_uid('reviewed'));
+    }
+
+    public function testOnePostWithTwoDifferentUidsCannotBeUpdatedByEitherIdentifier(): void
+    {
+        $this->db->exec("INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (9, '_pausatf_event_uid', 'one'), (9, '_pausatf_event_uid', 'one')");
+        self::assertSame(9, ResultsRepository::event_for_uid('one'));
+        $this->db->exec("INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (9, '_pausatf_event_uid', 'two')");
+        foreach (['one', 'two'] as $uid) {
+            self::assertInstanceOf(\WP_Error::class, ResultsRepository::event_for_uid($uid));
+        }
+    }
+
+    public function testTitleFallbackUsesLocalCompetitionDayAndLegacyDateWhenStartIsInvalid(): void
+    {
+        $this->db->exec("ALTER TABLE wp_posts ADD post_title TEXT;
+            UPDATE wp_posts SET post_title = 'Spring';
+            INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (9, '_pausatf_event_start', '2025-05-01T01:00:00Z'),
+                (9, '_pausatf_event_timezone', 'America/Los_Angeles'),
+                (9, '_pausatf_event_date', '2001-04-08')");
+        $source = new ParsedResults();
+        $source->event_name = 'Spring';
+        $source->event_date = '2025-04-30';
+        $hash = str_repeat('0', 64);
+        self::assertSame(9, ResultsRepository::resolve_event($source, [], $hash));
+        $source->event_date = '2025-05-01';
+        self::assertNull(ResultsRepository::resolve_event($source, [], $hash));
+        $this->db->exec("UPDATE wp_postmeta SET meta_value = 'unknown' WHERE meta_key = '_pausatf_event_start'");
+        $source->event_date = '2001-04-08';
+        self::assertSame(9, ResultsRepository::resolve_event($source, [], $hash));
+    }
+
+    public function testFileAndUidConflictsCannotOverrideTheCompetitionDay(): void
+    {
+        $this->db->exec("ALTER TABLE wp_posts ADD post_title TEXT;
+            UPDATE wp_posts SET post_title = 'Spring 5K';
+            INSERT INTO wp_posts VALUES (10, 'private', 'pausatf_event', '', 'Winter');
+            INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (9, '_pausatf_event_date', 'April 8, 2001'),
+                (10, '_pausatf_event_uid', 'winter'), (10, '_pausatf_source_file', '/data/winter.html')");
+        $source = new ParsedResults();
+        $source->event_name = 'Spring 5K';
+        $source->event_date = '2001-04-08';
+        $hash = str_repeat('a', 64);
+        $url = ['source_url' => self::SOURCE];
+        self::assertSame(9, ResultsRepository::resolve_event($source, [], $hash));
+        self::assertSame(9, ResultsRepository::resolve_event($source, $url, $hash));
+        foreach ([['event_uid' => 'winter'], ['source_file' => '/data/winter.html']] as $other) {
+            self::assertInstanceOf(\WP_Error::class, ResultsRepository::resolve_event($source, $other, $hash));
+        }
+        $this->db->exec("INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (9, '_pausatf_pending_html_sha256', '$hash')");
+        self::assertInstanceOf(\WP_Error::class, ResultsRepository::resolve_event($source, [], $hash));
+        $hash = str_repeat('b', 64);
+        $source->event_name = 'Spring 10K';
+        self::assertInstanceOf(\WP_Error::class, ResultsRepository::resolve_event($source, $url, $hash));
+        self::assertInstanceOf(\WP_Error::class, ResultsRepository::resolve_event($source, ['source_file' => '/data/winter.html']));
+    }
+
+    public function testOnlyOriginalUrlCanResumePendingHtml(): void
+    {
+        $hash = str_repeat('c', 64);
+        $this->db->exec("INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (9, '_pausatf_pending_html_sha256', '$hash')");
+        $source = new ParsedResults();
+        self::assertSame(9, ResultsRepository::resolve_event($source, ['source_url' => self::SOURCE], $hash));
+        self::assertInstanceOf(\WP_Error::class, ResultsRepository::resolve_event(
+            $source, ['source_url' => self::SOURCE . '?mirror'], $hash
+        ));
+    }
+
+    public function testWriteLookupRequiresAnExactUniqueEventAndAgreesAcrossKeys(): void
+    {
+        $source = new ParsedResults();
+        $hash = str_repeat('f', 64);
+        $url = ['source_url' => self::SOURCE];
+        $lookUp = static fn() => ResultsRepository::resolve_event($source, $url, $hash);
+        $this->db->exec("INSERT INTO wp_posts VALUES (10, 'private', 'pausatf_event', ''), (11, 'publish', 'post', '');
+            INSERT INTO wp_postmeta (post_id, meta_key, meta_value) SELECT 11, meta_key, meta_value FROM wp_postmeta WHERE post_id = 9;
+            INSERT INTO wp_postmeta (post_id, meta_key, meta_value) SELECT 9, meta_key, meta_value FROM wp_postmeta WHERE post_id = 9");
+        self::assertSame(9, $lookUp());
+        self::assertInstanceOf(\WP_Error::class, ResultsRepository::resolve_event(
+            $source, ['source_url' => strtolower(self::SOURCE)], $hash
+        ));
+        $this->db->exec("INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (10, '_pausatf_import_html_sha256', '$hash')");
+        self::assertInstanceOf(\WP_Error::class, $lookUp());
+        $this->db->exec("DELETE FROM wp_postmeta WHERE post_id = 10;
+            INSERT INTO wp_postmeta (post_id, meta_key, meta_value) SELECT 10, meta_key, meta_value FROM wp_postmeta WHERE post_id = 9");
+        self::assertInstanceOf(\WP_Error::class, $lookUp());
+    }
+
+    public function testNewAndLegacyIdentifiersAndDatesCannotPickDifferentEvents(): void
+    {
+        $source = new ParsedResults();
+        $url = ['source_url' => self::SOURCE];
+        $hash = str_repeat('0', 64);
+        $current = $source->fallback_event_uid($url);
+        $legacy = 'legacy-' . md5(strtolower(self::SOURCE));
+        $this->db->exec("INSERT INTO wp_posts VALUES (10, 'publish', 'pausatf_event', '');
+            INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (9, '_pausatf_event_uid', '$current'), (10, '_pausatf_event_uid', '$legacy')");
+        self::assertInstanceOf(\WP_Error::class, ResultsRepository::resolve_event($source, $url, $hash));
+        self::assertSame(9, ResultsRepository::event_for_uid($current));
+        $this->db->exec("UPDATE wp_postmeta SET meta_value = '$current' WHERE post_id = 10");
+        self::assertInstanceOf(\WP_Error::class, ResultsRepository::event_for_uid($current));
+        $this->db->exec("DELETE FROM wp_postmeta WHERE meta_key = '_pausatf_event_uid';
+            ALTER TABLE wp_posts ADD post_title TEXT;
+            UPDATE wp_posts SET post_title = 'Spring';
+            INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (9, '_pausatf_event_date', '2001-04-08'),
+                (10, '_pausatf_event_start', '2001-04-08 09:00:00')");
+        $source->event_name = 'Spring';
+        $source->event_date = '2001-04-08';
+        self::assertInstanceOf(\WP_Error::class, ResultsRepository::resolve_event($source, [], $hash));
+        $this->db->exec("UPDATE wp_posts SET post_title = 'Other' WHERE ID = 10");
+        self::assertSame(9, ResultsRepository::resolve_event($source, [], $hash));
+    }
+
     public function testNativeAndAjaxReviewLeaveLogAndResultsIntact(): void
     {
         $before = $this->db->query('SELECT total_changes()')->fetchColumn();
@@ -125,7 +244,7 @@ final class ImportReviewTest extends TestCase
             "UPDATE wp_posts SET post_password = 'protected'",
             "UPDATE wp_posts SET post_password = '', post_status = 'private'",
             "INSERT INTO wp_posts VALUES (10, 'publish', 'pausatf_event', '');
-             INSERT INTO wp_postmeta SELECT 10, meta_key, meta_value FROM wp_postmeta",
+             INSERT INTO wp_postmeta (post_id, meta_key, meta_value) SELECT 10, meta_key, meta_value FROM wp_postmeta",
         ] as $sql) {
             $this->db->exec($sql);
             self::assertStringContainsString('No unique public event', AdminImport::check_source('2')['message']);

@@ -160,8 +160,12 @@ final class Plugin {
                 'description' => $args['description'],
                 'single' => true,
                 'show_in_rest' => true,
-                // sanitize_meta() passes four arguments; internal floatval() accepts only one.
-                'sanitize_callback' => $args['type'] === 'number' ? static fn($value): float => (float) $value : 'sanitize_text_field',
+                // WordPress supplies extra arguments. Keep percent escapes in the source path.
+                'sanitize_callback' => match (true) {
+                    $name === 'source_url' => static fn($value): string => is_string($value) ? esc_url_raw($value, ['http', 'https']) : '',
+                    $args['type'] === 'number' => static fn($value): float => (float) $value,
+                    default => 'sanitize_text_field',
+                },
                 'auth_callback' => static fn() => current_user_can('edit_posts'),
             ]);
         }

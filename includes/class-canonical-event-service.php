@@ -52,7 +52,10 @@ class CanonicalEventService {
             return new \WP_Error('invalid_event', __('Could not encode the source event.', 'pausatf-results'));
         }
 
-        $event_id = $this->find_event($uid);
+        $event_id = Storage\ResultsRepository::event_for_uid($uid);
+        if (is_wp_error($event_id)) {
+            return $event_id;
+        }
         $new_event = !$event_id;
         $meta = $this->event_meta($record, $uid, $encoded);
         $post = [
@@ -93,15 +96,6 @@ class CanonicalEventService {
         ];
     }
 
-    private function find_event(string $uid): ?int {
-        global $wpdb;
-        $id = $wpdb->get_var($wpdb->prepare(
-            "SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_pausatf_event_uid' AND meta_value = %s LIMIT 1",
-            $uid
-        ));
-        return $id ? (int) $id : null;
-    }
-
     /**
      * @param array<string, mixed> $record
      * @return array<string, string>
@@ -127,7 +121,6 @@ class CanonicalEventService {
             '_pausatf_registration_status' => $record['registration_status'] ?? '',
             '_pausatf_organizer_name' => is_array($record['organizer'] ?? null) ? ($record['organizer']['name'] ?? '') : ($record['organizer'] ?? ''),
             '_pausatf_organizer_url' => is_array($record['organizer'] ?? null) ? ($record['organizer']['url'] ?? '') : '',
-            '_pausatf_source_url' => $source['url'] ?? $record['source_url'] ?? '',
             '_pausatf_source_site' => $source['site'] ?? $record['source_site'] ?? '',
             '_pausatf_source_hash' => $record['source_hash'] ?? hash('sha256', $encoded),
             '_pausatf_import_confidence' => (float) ($record['import_confidence'] ?? 1),
@@ -145,6 +138,13 @@ class CanonicalEventService {
 
         $fields = array_map(static fn($value) => is_scalar($value) ? sanitize_text_field((string) $value) : '', $fields);
 
+        $url = $source['url'] ?? $record['source_url'] ?? null;
+        if (is_string($url) && preg_match('~^https?://~i', $url) && parse_url($url, PHP_URL_HOST)) {
+            $clean_url = esc_url_raw($url, ['http', 'https']);
+            if ($clean_url !== '') {
+                $fields['_pausatf_source_url'] = $clean_url;
+            }
+        }
         return $fields + $this->site_event_meta($fields);
     }
 

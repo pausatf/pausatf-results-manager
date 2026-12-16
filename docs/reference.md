@@ -103,6 +103,14 @@ HTML, CSV and canonical imports require InnoDB for posts, post meta and results,
 - If WordPress rejects the event update after the rows commit, the error includes the event ID. The new rows are already stored. Check the title, dates, source and publication status. The private post meta `_pausatf_pending_result_update` records the count, requested status and UTC time. Correct the event and retry with the same event ID or original URL. For a file upload, use the existing event ID. Uploading identical bytes without a target stops while the update is pending, even after a rename. A successful replacement clears the marker and notifies listeners.
 - A failed URL fetch or parse remains eligible for scheduled sync. A successful replacement changes the live result rows. For historical corrections, retain the original evidence and use the [reviewed archive workflow](archive-context.md) provided by the active archive owner.
 
+### Matching an existing event
+
+When you have not selected an event ID, a full HTML import checks the exact source URL, current and older identifiers, and the event title and local competition date when available. Conflicting evidence or more than one matching post stops the import. Inspect both event records, including private and draft posts. A filename alone cannot identify a competition. Keep separate race distances apart even when one page lists both races.
+
+A new full HTML import records a SHA-256 digest of the received bytes. An identical copy at a second URL requires review, including when the original update is pending. The importer never merges posts on the strength of this digest. Changed markup can produce a different digest. Older imports have no digest until updated. This check does not prevent two simultaneous first imports, so run one import per source at a time.
+
+Existing HTML events keep their publication status. A source that omits the date, location, file or URL leaves the corresponding value in place. If a pending publication requests a different status, review the event and decide whether publication is appropriate before retrying. An intentional withdrawal should stay private. Check the committed rows before resolving the pending update.
+
 ### Review import sources
 
 With `manage_options`, open **Import → Review import sources**. Select **Completed**, **Failed** or **Pending**. Each page shows up to 20 distinct source URLs with the latest entry for each URL in that status. A source can appear under several statuses. **Recorded rows** comes from that log entry.

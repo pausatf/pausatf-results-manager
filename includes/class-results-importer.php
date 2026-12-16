@@ -160,30 +160,17 @@ class ResultsImporter {
         if (!empty($options['background']) && (!empty($options['results_only']) || !self::complete_background_results($parsed))) {
             return ['success' => false, 'error' => __('Review the event date, finish times and result rows before importing this page.', 'pausatf-results')];
         }
-        $parsed->metadata['html_sha256'] = hash('sha256', $html);
-        if (empty($options['event_id']) && empty($options['source_url'])) {
-            // The upload form has no event selector. A filename alone cannot
-            // distinguish two races, and a failed update can leave a draft.
-            global $wpdb;
-            $pending = $wpdb->get_var($wpdb->prepare(
-                "SELECT post_id FROM {$wpdb->postmeta}
-                 WHERE meta_key = '_pausatf_pending_html_sha256' AND meta_value = %s LIMIT 1",
-                $parsed->metadata['html_sha256']
-            ));
-            if (!empty($wpdb->last_error)) {
-                return ['success' => false, 'error' => __('Could not check for a pending upload.', 'pausatf-results')];
+        if (isset($options['event_uid']) && ($options['results_only'] ?? false) !== true) {
+            $uid = $options['event_uid'];
+            $uid = is_string($uid) || is_int($uid) ? (string) $uid : '';
+            if ($uid === '' || sanitize_text_field($uid) !== $uid || str_contains($uid, '\\')) {
+                return ['success' => false, 'error' => __('Check the supplied event identifier.', 'pausatf-results')];
             }
-            if ($pending) {
-                return ['success' => false, 'error' => sprintf(
-                    /* translators: %d is the WordPress event ID. */
-                    __('This upload has a pending update. Check event %d and retry with its event ID.', 'pausatf-results'),
-                    (int) $pending
-                )];
-            }
+            $options['event_uid'] = $uid;
         }
-
+        $parsed->metadata['html_sha256'] = hash('sha256', $html);
         // Create or update event post
-        $event_id = $this->create_or_update_event($parsed, $options);
+        $event_id = $this->create_or_update_event($parsed, $options, $parsed->metadata['html_sha256']);
 
         if (is_wp_error($event_id)) {
             return [
@@ -328,34 +315,10 @@ class ResultsImporter {
         return $timed;
     }
 
-    /** A stored UTC start can fall on the day after the printed local competition date. */
-    private static function background_competition(ParsedResults $parsed): int|\WP_Error|null {
-        global $wpdb;
-        $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT r.event_id, " . EventDate::history_fields_sql() . "
-             FROM (SELECT ID AS event_id FROM {$wpdb->posts}
-                   WHERE post_type = 'pausatf_event' AND post_title = %s) r",
-            $parsed->event_name
-        ), 'ARRAY_A');
-        if (!is_array($rows) || !empty($wpdb->last_error)) {
-            return new \WP_Error('event_lookup_failed', __('Could not check for existing events.', 'pausatf-results'));
-        }
-        $day = EventDate::calendar_day($parsed->event_date ?? '');
-        foreach ($rows as $row) {
-            $existing = EventDate::calendar_day(EventDate::from_meta(
-                $row['history_start'] ?? '', $row['history_legacy'] ?? '', $row['history_timezone'] ?? ''
-            ));
-            if ($existing === '' || $existing === $day) {
-                return (int) $row['event_id'];
-            }
-        }
-        return null;
-    }
-
     /**
      * Create or update event post
      */
-    private function create_or_update_event(ParsedResults $parsed, array $options): int|\WP_Error {
+    private function create_or_update_event(ParsedResults $parsed, array $options, string $html_hash): int|\WP_Error {
         if (($options['results_only'] ?? false) === true) {
             $selected = (int) ($options['event_id'] ?? 0);
             if ($selected < 1) {
@@ -374,8 +337,17 @@ class ResultsImporter {
                 return new \WP_Error('invalid_event', __('The selected event is invalid.', 'pausatf-results'));
             }
             $existing = (int) $event->ID;
+            if (isset($options['event_uid'])) {
+                $owner = ResultsRepository::event_for_uid($options['event_uid']);
+                if (is_wp_error($owner)) {
+                    return $owner;
+                }
+                if ($owner && $owner !== $existing) {
+                    return new \WP_Error('invalid_event', __('Check the supplied event identifier.', 'pausatf-results'));
+                }
+            }
         } else {
-            $existing = $this->find_existing_event($parsed, $options);
+            $existing = ResultsRepository::resolve_event($parsed, $options, $html_hash);
         }
 
         if (is_wp_error($existing)) {
@@ -388,24 +360,32 @@ class ResultsImporter {
             ));
         }
 
+        $status = $existing ? ResultsRepository::replacement_status($existing, $options['event_uid'] ?? '') : 'publish';
+        if (is_wp_error($status)) {
+            return $status;
+        }
         $post_data = [
             'post_type' => 'pausatf_event',
             'post_title' => $parsed->event_name ?: 'Untitled Event',
-            'post_status' => 'publish',
+            'post_status' => $status,
             'meta_input' => [
                 '_pausatf_event_date' => $parsed->event_date,
                 '_pausatf_event_location' => $parsed->event_location,
                 '_pausatf_source_url' => $options['source_url'] ?? '',
                 '_pausatf_source_file' => $options['source_file'] ?? '',
                 '_pausatf_divisions' => $parsed->divisions,
+                '_pausatf_import_html_sha256' => $html_hash,
             ],
         ];
 
         if (!$existing || get_post_meta($existing, '_pausatf_event_uid', true) === '') {
-            $post_data['meta_input']['_pausatf_event_uid'] = $parsed->fallback_event_uid($options);
+            $post_data['meta_input']['_pausatf_event_uid'] = $options['event_uid'] ?? $parsed->fallback_event_uid($options);
         }
 
         if ($existing) {
+            // A results-only source often omits the original date, location or URL.
+            $post_data['meta_input'] = array_filter($post_data['meta_input'],
+                static fn($value) => $value !== null && $value !== '');
             // A portal upload attaches results to an event named by its organizer.
             if (!empty($options['event_id']) || !$parsed->event_name) {
                 unset($post_data['post_title']);
@@ -416,68 +396,6 @@ class ResultsImporter {
             $post_data, $parsed, fn(int $id) => $this->set_event_taxonomies($id, $parsed, $options),
             new_only: !empty($options['background'])
         );
-    }
-
-    /**
-     * Find existing event by URL or name/date
-     */
-    private function find_existing_event(ParsedResults $parsed, array $options): int|\WP_Error|null {
-        global $wpdb;
-
-        // Check by source URL first
-        if (!empty($options['source_url'])) {
-            $existing = $wpdb->get_var($wpdb->prepare(
-                "SELECT post_id FROM {$wpdb->postmeta}
-                 WHERE meta_key = '_pausatf_source_url' AND meta_value = %s
-                 LIMIT 1",
-                $options['source_url']
-            ));
-
-            if (!empty($options['background']) && !empty($wpdb->last_error)) {
-                return new \WP_Error('event_lookup_failed', __('Could not check for existing events.', 'pausatf-results'));
-            }
-            if ($existing) {
-                return (int) $existing;
-            }
-        }
-
-        // Check by name and date
-        if (!empty($options['background'])) {
-            $match = self::background_competition($parsed);
-            if ($match !== null) {
-                return $match;
-            }
-        } elseif ($parsed->event_name && $parsed->event_date) {
-            $existing = $wpdb->get_var($wpdb->prepare(
-                "SELECT p.ID FROM {$wpdb->posts} p
-                 " . EventDate::sql_join('p.ID', 'm') . "
-                 WHERE p.post_type = 'pausatf_event'
-                 AND p.post_title = %s
-                 AND " . EventDate::sql_expr('m') . " = %s
-                 LIMIT 1",
-                $parsed->event_name,
-                $parsed->event_date
-            ));
-
-            if ($existing) {
-                return (int) $existing;
-            }
-        }
-
-        // An uploaded basename like results.html can belong to many different races.
-        if (!empty(trim($options['source_url'] ?? ''))) {
-            $match = ResultsRepository::find_by_uid($parsed, [
-                'source_url' => $options['source_url'],
-                'background' => !empty($options['background']),
-            ]);
-            if (!empty($options['background']) && !empty($wpdb->last_error)) {
-                return new \WP_Error('event_lookup_failed', __('Could not check for existing events.', 'pausatf-results'));
-            }
-            if ($match && (!empty($options['background']) || get_post_meta($match, '_pausatf_source_url', true) === '')) {
-                return $match;
-            }
-        }
-        return null;
     }
 
     /**

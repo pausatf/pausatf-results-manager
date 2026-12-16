@@ -134,6 +134,12 @@ namespace PAUSATF\Results\Tests {
                 public function query(string $sql): bool {
                     return true;
                 }
+                public function get_results(string $sql, $mode = 'OBJECT'): array {
+                    return [];
+                }
+                public function get_col(string $sql): array {
+                    return [];
+                }
                 public function get_var(string $sql) {
                     return str_contains($sql, 'information_schema.tables') ? 'InnoDB' : null;
                 }

@@ -18,6 +18,12 @@ namespace {
             return $GLOBALS['pausatf_test_options'][$name] ?? $default;
         }
     }
+    if (!function_exists('esc_url_raw')) {
+        function esc_url_raw($url, $allowed) {
+            // WordPress URL sanitization alone also permits relative paths.
+            return str_starts_with($url, '/') || in_array(parse_url($url, PHP_URL_SCHEME), $allowed, true) ? $url : '';
+        }
+    }
     if (!function_exists('current_time')) {
         function current_time($type) {
             return '2026-01-01 00:00:00';
@@ -162,7 +168,16 @@ namespace PAUSATF\Results\Tests {
 
         public function prepare(string $sql, ...$args): string {
             if (str_contains($sql, "meta_key = '_pausatf_event_uid'")) {
+                return 'event_uid:' . (isset($this->event_ids[$args[1]]) ? $args[1] : $args[0]);
+            }
+            if (($args[1] ?? '') === '_pausatf_import_html_sha256') {
+                return 'html_hash:' . $args[0];
+            }
+            if (($args[1] ?? '') === '_pausatf_event_uid') {
                 return 'event_uid:' . $args[0];
+            }
+            if (($args[1] ?? '') === '_pausatf_source_url') {
+                return '_pausatf_source_url';
             }
             return $sql;
         }
@@ -181,6 +196,17 @@ namespace PAUSATF\Results\Tests {
             return true;
         }
         public function get_var(string $sql) {
+            if (str_starts_with($sql, 'html_hash:')) {
+                foreach ($GLOBALS['pausatf_test_post_meta'] as $id => $meta) {
+                    if (($meta['_pausatf_import_html_sha256'] ?? '') === substr($sql, 10)) {
+                        return $id;
+                    }
+                }
+                return null;
+            }
+            if (str_contains($sql, 'p.post_title =')) {
+                return $this->title_date_match;
+            }
             if (str_starts_with($sql, 'event_uid:')) {
                 return $this->event_ids[substr($sql, 10)] ?? $this->existing_event;
             }
@@ -194,7 +220,10 @@ namespace PAUSATF\Results\Tests {
                 ? $this->existing_event : null;
         }
         public function get_col(string $sql): array {
-            return str_contains($sql, 'grand_prix_events') ? $this->series_ids : [];
+            if (str_contains($sql, 'grand_prix_events')) {
+                return $this->series_ids;
+            }
+            return (array) $this->get_var($sql);
         }
         public function get_row(string $sql, $output = null): ?array {
             if (!str_contains($sql, 'grand_prix_series')) {
@@ -438,6 +467,31 @@ namespace PAUSATF\Results\Tests {
             }
         }
 
+        public function test_html_import_retains_supplied_uid_and_rejects_ambiguous_values(): void {
+            $importer = new ResultsImporter();
+            foreach (['', '   ', ['spring']] as $invalid) {
+                self::assertFalse($importer->import_from_html($this->table_html(), ['event_uid' => $invalid])['success']);
+            }
+            self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+            $source = ['event_uid' => 'spring-2026'];
+            $first = $importer->import_from_html($this->table_html(), $source);
+            self::assertTrue($first['success']);
+            $id = $first['event_id'];
+            $stored = get_post_meta($id, '_pausatf_event_uid', true);
+            self::assertSame($source['event_uid'], $stored);
+            $this->db->event_ids[$stored] = $id;
+            $retry = $importer->import_from_html($this->table_html(), $source);
+            self::assertTrue($retry['success']);
+            self::assertSame($id, $retry['event_id']);
+            foreach ([1, 'false'] as $flag) {
+                $invalid = ['event_id' => $id, 'event_uid' => ['spring'], 'results_only' => $flag];
+                self::assertFalse($importer->import_from_html($this->table_html(), $invalid)['success']);
+            }
+            $wrong = ['event_id' => $id, 'event_uid' => 'different'];
+            self::assertFalse($importer->import_from_html($this->table_html(), $wrong)['success']);
+            self::assertCount(1, $GLOBALS['pausatf_test_inserted_posts']);
+        }
+
         public function test_repository_recognizes_an_old_uid_without_replacing_it(): void {
             $old = 'legacy-1a909e63f36f4cdc3b38d80180ea18ea';
             $this->db->event_ids[$old] = 42;
@@ -491,6 +545,116 @@ namespace PAUSATF\Results\Tests {
             self::assertSame(2, $saved['records_imported']);
         }
 
+        public function test_retry_does_not_clear_pending_publication_while_the_event_is_still_a_draft(): void {
+            $importer = new ResultsImporter();
+            $source = ['source_url' => 'https://example.test/staged.html'];
+            $GLOBALS['pausatf_test_update_failed'] = true;
+            self::assertFalse($importer->import_from_html($this->table_html(), $source)['success']);
+            unset($GLOBALS['pausatf_test_update_failed']);
+            $this->db->existing_event = 100;
+            $pending = get_post_meta(100, '_pausatf_pending_result_update', true);
+            self::assertSame('publish', $pending['requested_status']);
+            self::assertFalse($importer->import_from_html($this->table_html(), $source)['success']);
+            self::assertSame($pending, get_post_meta(100, '_pausatf_pending_result_update', true));
+            self::assertSame([], $this->fired('pausatf_results_imported'));
+            $GLOBALS['pausatf_test_post_status'][100] = 'publish';
+            self::assertTrue($importer->import_from_html($this->table_html(), $source)['success']);
+            self::assertSame('', get_post_meta(100, '_pausatf_pending_result_update', true));
+        }
+
+        public function test_repository_preserves_private_sources_and_rejects_uid_changes_and_failed_reads(): void {
+            $this->existing_results();
+            $GLOBALS['pausatf_test_post_status'][42] = 'private';
+            $GLOBALS['pausatf_test_post_meta'][42] += [
+                '_pausatf_event_uid' => 'original', '_pausatf_source_url' => 'https://example.test/race.html',
+                '_pausatf_event_date' => '1999-10-23',
+            ];
+            $parsed = new \PAUSATF\Results\Parsers\ParsedResults();
+            $parsed->event_name = 'Autumn';
+            $repository = new ResultsRepository();
+            self::assertInstanceOf(\WP_Error::class, $repository->store_event($parsed, [
+                'event_uid' => 'different', 'source_url' => 'https://example.test/race.html',
+            ]));
+            $this->db->fail_on = 'metadata';
+            self::assertFalse((new ResultsImporter())->import_from_html($this->table_html(), [
+                'source_url' => 'https://example.test/race.html',
+            ])['success']);
+            $this->db->fail_on = null;
+            self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+            self::assertSame(42, $repository->store_event($parsed, ['event_uid' => 'original']));
+            self::assertSame('private', get_post_status(42));
+            self::assertArrayNotHasKey('post_status', $GLOBALS['pausatf_test_updated_posts'][0]);
+            $meta = $GLOBALS['pausatf_test_updated_posts'][0]['meta_input'];
+            self::assertArrayNotHasKey('_pausatf_source_url', $meta);
+            self::assertArrayNotHasKey('_pausatf_event_date', $meta);
+            $GLOBALS['pausatf_test_post_status'][42] = 'trash';
+            self::assertInstanceOf(\WP_Error::class, $repository->store_event($parsed, ['event_uid' => 'original']));
+        }
+
+        public function test_html_replacement_keeps_visibility_and_missing_event_fields(): void {
+            $this->existing_results();
+            $GLOBALS['pausatf_test_post_status'][42] = 'private';
+            $saved = [
+                '_pausatf_event_date' => '1999-10-23', '_pausatf_event_location' => 'Auburn',
+                '_pausatf_source_file' => 'spring.html', '_pausatf_source_url' => 'https://example.test/a.html',
+                '_pausatf_event_uid' => 'reviewed-1999',
+            ];
+            $GLOBALS['pausatf_test_post_meta'][42] += $saved;
+            $result = (new ResultsImporter())->import_from_html($this->table_html(), ['source_url' => $saved['_pausatf_source_url']]);
+            self::assertTrue($result['success']);
+            self::assertSame(42, $result['event_id']);
+            self::assertSame('private', get_post_status(42));
+            self::assertArrayNotHasKey('post_status', $GLOBALS['pausatf_test_updated_posts'][0]);
+            $meta = $GLOBALS['pausatf_test_updated_posts'][0]['meta_input'];
+            foreach ($saved as $key => $value) {
+                self::assertSame($value, ($meta + $saved)[$key]);
+            }
+            self::assertSame(hash('sha256', $this->table_html()), $meta['_pausatf_import_html_sha256']);
+        }
+
+        public function test_identical_url_mirror_requires_review_without_merging_events(): void {
+            $importer = new ResultsImporter();
+            $html = $this->table_html();
+            $first = $importer->import_from_html($html, ['source_url' => 'https://example.test/2005/a.html']);
+            self::assertTrue($first['success']);
+            $before = $this->db->results;
+            $mirror = ['source_url' => 'https://example.test/2004/2005/a.html'];
+            foreach ([false, true] as $background) {
+                $result = $importer->import_from_html($html, $mirror + ['background' => $background]);
+                self::assertFalse($result['success']);
+            }
+            self::assertCount(1, $GLOBALS['pausatf_test_inserted_posts']);
+            self::assertCount(1, $GLOBALS['pausatf_test_updated_posts']);
+            self::assertSame($before, $this->db->results);
+        }
+
+        public function test_conflicts_and_lookup_failures_leave_original_results_untouched(): void {
+            $original = $this->existing_results();
+            $importer = new ResultsImporter();
+            $options = ['source_url' => 'https://example.test/a.html'];
+            $html = str_replace('</h1>', '</h1><p>March 1, 2026</p>', $this->table_html());
+            $this->db->title_date_match = 99;
+            $GLOBALS['pausatf_test_post_meta'][99]['_pausatf_event_date'] = '2026-03-01';
+            self::assertFalse($importer->import_from_html($html, $options)['success']);
+            $this->db->title_date_match = null;
+            $GLOBALS['pausatf_test_post_meta'][42]['_pausatf_source_url'] = 'https://example.test/A.html';
+            self::assertFalse($importer->import_from_html($html, $options)['success']);
+            unset($GLOBALS['pausatf_test_post_meta'][42]['_pausatf_source_url']);
+            $GLOBALS['pausatf_test_post_meta'][42]['_pausatf_event_date'] = '1999-10-23';
+            self::assertFalse($importer->import_from_html($html, $options)['success']);
+            $GLOBALS['pausatf_test_post_status'][42] = 'trash';
+            self::assertFalse($importer->import_from_html($this->table_html(), $options)['success']);
+            $this->db->existing_event = null;
+            $this->db->last_error = 'lookup failed';
+            self::assertFalse($importer->import_from_html($html, $options)['success']);
+            $record = ['event_uid' => 'unavailable', 'name' => 'Winter 5K'];
+            self::assertInstanceOf(\WP_Error::class, (new CanonicalEventService())->import($record));
+            self::assertSame($original, $this->db->results);
+            self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+            self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+            self::assertSame([], $this->fired('pausatf_results_imported'));
+        }
+
         public function test_background_import_never_replaces_a_source_or_title_date_match(): void {
             $importer = new ResultsImporter();
             $html = str_replace('</h1>', '</h1><p>March 1, 2026</p>', $this->table_html());
@@ -521,6 +685,22 @@ namespace PAUSATF\Results\Tests {
             (new ResultsImporter())->import_from_html('<html><body><p>No results here.</p></body></html>');
 
             self::assertSame([], $this->fired('pausatf_results_imported'));
+        }
+
+        public function test_canonical_bad_or_omitted_source_does_not_clear_the_url(): void {
+            $this->existing_results();
+            $url = 'https://example.test/Spring%20Race.html';
+            $GLOBALS['pausatf_test_post_meta'][42]['_pausatf_source_url'] = $url;
+            $record = ['event_uid' => 'spring', 'name' => 'Spring'];
+            $service = new CanonicalEventService();
+            $omitted = [[], ['source_url' => 'ftp://example.test/unsupported'], ['source_url' => '/missing.html'],
+                ['source_url' => '//example.test/relative'], ['source_url' => 'https:/missing-host']];
+            foreach ($omitted as $index => $extra) {
+                self::assertSame(42, $service->import($record + $extra)['event_id']);
+                self::assertArrayNotHasKey('_pausatf_source_url', $GLOBALS['pausatf_test_updated_posts'][$index]['meta_input']);
+            }
+            self::assertSame(42, $service->import($record + ['source_url' => $url])['event_id']);
+            self::assertSame($url, $GLOBALS['pausatf_test_updated_posts'][count($omitted)]['meta_input']['_pausatf_source_url']);
         }
 
         public function test_canonical_import_fingerprints_only_records_without_a_source_hash(): void {
