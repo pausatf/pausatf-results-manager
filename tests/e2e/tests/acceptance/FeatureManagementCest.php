@@ -64,6 +64,16 @@ class FeatureManagementCest
         $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-settings&tab=tools');
         $I->click('Review import sources');
         $I->waitForText('2001/e2e-review.html', 10, '#pausatf-source-review');
+        $I->dontSeeElement('.pausatf-review-scroll[tabindex="0"]');
+        $I->executeJS('document.querySelector(".pausatf-review-scroll").style.width = "140px";');
+        $I->waitForElementVisible('.pausatf-review-scroll[tabindex="0"]', 5);
+        $I->waitForJS(<<<'JS'
+            const region = document.querySelector('.pausatf-review-scroll');
+            region.focus();
+            return region.scrollWidth > region.clientWidth && document.activeElement === region;
+            JS, 3);
+        $I->executeJS('document.querySelector(".pausatf-review-scroll").style.width = "";');
+        $I->waitForElementNotVisible('.pausatf-review-scroll[tabindex="0"]', 5);
         $I->pressKey('.pausatf-source-form button', WebDriverKeys::ENTER);
         $I->waitForText('Source rows: 2.', 10, '.pausatf-source-result');
         $I->seeInDatabase('wp_pausatf_imports', ['id' => $id] + $row);

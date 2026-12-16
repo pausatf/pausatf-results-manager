@@ -44,7 +44,7 @@ $base = admin_url('admin.php?page=pausatf-results-import&review=');
                   data-stopped="<?php echo esc_attr(__('Stopped. Use Continue checking to resume.', 'pausatf-results')); ?>"
                   data-done="<?php echo esc_attr(__('Finished this page. Review the messages below.', 'pausatf-results')); ?>"></span>
         </p>
-        <div class="pausatf-review-scroll" tabindex="0" role="region" aria-labelledby="pausatf-review-caption">
+        <div class="pausatf-review-scroll" role="region" aria-labelledby="pausatf-review-caption">
             <table class="widefat striped">
                 <caption id="pausatf-review-caption"><?php echo esc_html($filters[$status]); ?></caption>
                 <thead>

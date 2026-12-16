@@ -14,6 +14,26 @@
     let stopping = false;
     let index = 0;
 
+    // Make the table a keyboard stop only while there is content to scroll.
+    const region = document.querySelector('.pausatf-review-scroll');
+    if (region) {
+        const updateFocus = () => {
+            if (region.scrollWidth > region.clientWidth) {
+                region.tabIndex = 0;
+            } else {
+                region.removeAttribute('tabindex');
+            }
+        };
+        updateFocus();
+        if ('ResizeObserver' in window) {
+            const observer = new ResizeObserver(updateFocus);
+            observer.observe(region);
+            observer.observe(region.querySelector('table'));
+        } else {
+            window.addEventListener('resize', updateFocus);
+        }
+    }
+
     function checkSource($form, done) {
         const $result = $form.find('.pausatf-source-result');
         $result.text($progress.attr('data-working'));
