@@ -23,22 +23,7 @@ namespace {
             return '2026-01-01 00:00:00';
         }
     }
-    if (!function_exists('get_post_meta')) {
-        function get_post_meta($post_id, $key = '', $single = false) {
-            return $GLOBALS['pausatf_test_post_meta'][$post_id][$key] ?? '';
-        }
-    }
-    if (!function_exists('update_post_meta')) {
-        function update_post_meta($post_id, $key, $value) {
-            $GLOBALS['pausatf_test_post_meta'][$post_id][$key] = $value;
-            return true;
-        }
-    }
-    if (!function_exists('get_post_status')) {
-        function get_post_status($post = null) {
-            return 'publish';
-        }
-    }
+    require_once __DIR__ . '/fixtures/import-posts.php';
     if (!function_exists('delete_post_meta')) {
         function delete_post_meta($post_id, $key, $value = '') {
             unset($GLOBALS['pausatf_test_post_meta'][$post_id][$key]);
@@ -57,23 +42,6 @@ namespace {
     }
     if (!function_exists('get_page_by_title')) {
         function get_page_by_title($title, $output = 'OBJECT', $post_type = 'page') {
-            return null;
-        }
-    }
-    if (!function_exists('wp_insert_post')) {
-        // Each new post gets the next ID from 100, so tests can tell events apart.
-        function wp_insert_post($args, $wp_error = false) {
-            $GLOBALS['pausatf_test_inserted_posts'][] = $args;
-            return 99 + count($GLOBALS['pausatf_test_inserted_posts']);
-        }
-    }
-    if (!function_exists('wp_update_post')) {
-        function wp_update_post($args, $wp_error = false) {
-            return (int) ($args['ID'] ?? 0);
-        }
-    }
-    if (!function_exists('get_post')) {
-        function get_post($post_id) {
             return null;
         }
     }
@@ -148,16 +116,30 @@ namespace PAUSATF\Results\Tests {
                 public function __construct() {
                     $this->dbh = $this;
                 }
-                public function execute_query(string $sql, ?array $params = null): bool|object {
+                public function execute_query(string $sql, array $params): bool|object {
                     if (str_starts_with($sql, 'SELECT')) {
-                        return new class($params[0]) {
-                            public function __construct(private int $event) {}
-                            public function fetch_assoc(): array { return ['ID' => $this->event]; }
+                        $value = str_contains($sql, 'COUNT(*)') ? ['total' => count($this->rows)] : ['ID' => $params[0]];
+                        return new class($value) {
+                            public function __construct(private array $value) {}
+                            public function fetch_assoc(): array { return $this->value; }
                             public function fetch_all(int $mode): array { return []; }
                         };
                     }
+                    if (str_starts_with($sql, 'UPDATE `wp_postmeta`') || str_starts_with($sql, 'INSERT INTO `wp_postmeta`')) {
+                        return update_post_meta($params[1], $params[2], $params[0]);
+                    }
                     if (preg_match('/^INSERT INTO `wp_pausatf_results` \((.*?)\) VALUES/', $sql, $matches)) {
-                        $this->rows[] = array_combine(explode(', ', str_replace('`', '', $matches[1])), $params);
+                        $keys = explode(', ', str_replace('`', '', $matches[1]));
+                        if (!$params || count($params) % count($keys) !== 0) {
+                            $this->affected_rows = 0;
+                            return false;
+                        }
+                        $rows = array_map(
+                            static fn(array $cells): array => array_combine($keys, $cells),
+                            array_chunk($params, count($keys))
+                        );
+                        $this->affected_rows = count($rows);
+                        array_push($this->rows, ...$rows);
                     }
                     return true;
                 }

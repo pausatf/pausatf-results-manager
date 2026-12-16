@@ -16,6 +16,7 @@ namespace PAUSATF\Results\Storage;
 
 use PAUSATF\Results\EventDate;
 use PAUSATF\Results\ListedSex;
+use PAUSATF\Results\ResultFields;
 use PAUSATF\Results\Parsers\ParsedResults;
 
 if (!defined('ABSPATH')) {
@@ -204,55 +205,283 @@ class ResultsRepository {
             $results[$index] = $row;
         }
 
-        $index = -1;
-        try {
-            $this->transaction($event_id, function ($connection) use ($event_id, $replace, $batch, $results, &$index): void {
-                if ($replace) {
-                    $batch->deleted_records = $this->remove_rows($connection, $event_id);
-                }
-
-                // Both row builders use fixed column names. Source keys stay in raw_data.
-                $first = reset($results);
-                $columns = implode('`, `', array_keys($first));
-                $values = implode(', ', array_fill(0, count($first), '?'));
-                $sql = "INSERT INTO `{$this->results_table}` (`{$columns}`) VALUES ({$values})";
-                foreach ($results as $index => $row) {
-                    if (!$connection->execute_query($sql, array_values($row)) || $connection->warning_count > 0) {
-                        throw new \RuntimeException();
-                    }
-                    $batch->result_ids[] = $connection->insert_id;
-                }
-                $index = -1;
-            });
-            $batch->inserted_records = count($results);
-        } catch (\Throwable $error) {
-            $batch->deleted_records = 0;
-            $batch->result_ids = [];
-            $batch->failed_records = $index === -1 ? 0 : 1;
-            $batch->add_error((int) $index, $error instanceof ActiveResultCorrection
-                ? __('Review active corrections before replacing results.', 'pausatf-results')
-                : __('Could not confirm the results were saved. Check the event before retrying.', 'pausatf-results'));
-            return $batch;
-        }
-
-        update_post_meta($event_id, '_pausatf_result_count', $batch->inserted_records);
-        return $batch;
+        return $this->commit_batch($batch, $results, $replace);
     }
 
     /**
-     * Preserve the HTML parsers' original values, including nulls and long race times.
+     * @internal CSVImporter validates all records before creating an event.
+     * @param array<string,int> $identified Source row numbers by fingerprint.
+     */
+    public function store_csv(
+        int $event_id, \SplTempFileObject $rows, int $count, array $identified, string $digest, bool $replace, bool $new
+    ): StorageResult {
+        $batch = new StorageResult();
+        $batch->event_id = $event_id;
+        $batch->total_records = $count;
+        return $this->commit_batch($batch, $this->csv_rows($rows, $event_id, $digest), $replace, $digest, $identified, $new);
+    }
+
+    /** @return \Generator<int,array<string,mixed>> */
+    private function csv_rows(\SplTempFileObject $rows, int $event_id, string $digest): \Generator {
+        $rows->rewind();
+        while (!$rows->eof()) {
+            $line = $rows->fgets();
+            if ($line === '') {
+                break;
+            }
+            [$number, $result, $sex] = json_decode($line, true, 16, JSON_THROW_ON_ERROR);
+            $result['_csv']['batch'] = $digest;
+            yield $number => $this->parsed_row($event_id, $result, array_intersect_key($sex, ['sex' => true, 'sex_listed' => true]));
+        }
+    }
+
+    /** @internal A publication retry must not reinsert or publish a different batch. */
+    public function csv_draft_size(int $event_id, string $digest): ?int {
+        $matched = 0;
+        try {
+            $this->transaction($event_id, function ($db) use ($event_id, $digest, &$matched): void {
+                ResultCorrections::check_replacement($db, $event_id);
+                foreach ($this->event_sources($db, $event_id) as $raw) {
+                    if (($raw['_csv']['batch'] ?? null) !== $digest) {
+                        throw new \RuntimeException();
+                    }
+                    ++$matched;
+                }
+            });
+        } catch (\Throwable) {
+            return null;
+        }
+        return $matched;
+    }
+
+    /**
+     * @param \mysqli $db
+     * @param array<string,int> $identified
+     */
+    private function check_csv_append(object $db, int $event_id, string $digest, array $identified, bool $new): void {
+        foreach ($this->event_sources($db, $event_id) as $raw) {
+            if ($new) {
+                throw new RepeatedCsvResult();
+            }
+            $source = $raw['_csv'] ?? null;
+            $key = $source['row'] ?? null;
+            if ($source === null && is_array($raw) && ($raw['bib'] ?? '') !== '') {
+                unset($raw['strava_activity_id']);
+                $legacy = array_filter($raw, static fn($value) => $value !== '' && $value !== null);
+                foreach (['athlete_age', 'place', 'division_place'] as $field) {
+                    if (($legacy[$field] ?? null) === 0) {
+                        unset($legacy[$field]);
+                    }
+                }
+                if (self::matches_legacy_row($identified, $legacy)) {
+                    throw new RepeatedCsvResult();
+                }
+                // The legacy parser cast both a blank Points cell and an explicit zero to 0.
+                if (($legacy['points'] ?? null) === 0) {
+                    unset($legacy['points']);
+                    if (self::matches_legacy_row($identified, $legacy)) {
+                        throw new RepeatedCsvResult();
+                    }
+                }
+            }
+            if (($source['batch'] ?? null) === $digest || (is_string($key) && isset($identified[$key]))) {
+                throw new RepeatedCsvResult();
+            }
+        }
+    }
+
+    /**
+     * @param array<string,int> $identified
+     * @param array<string,mixed> $legacy
+     */
+    private static function matches_legacy_row(array $identified, array $legacy): bool {
+        $key = ResultFields::csv_fingerprint($legacy);
+        return isset($identified[$key]) || isset($identified['legacy:' . $key]);
+    }
+
+    /**
+     * Read bounded pages under the same lock as the append. A corrected row
+     * still carries its original source fingerprint.
+     *
+     * @param \mysqli $db
+     * @return \Generator<int,mixed>
+     */
+    private function event_sources(object $db, int $event_id): \Generator {
+        $cursor = 0;
+        do {
+            $query = $db->execute_query(
+                "SELECT id, raw_data FROM `{$this->results_table}`
+                 WHERE event_id = ? AND id > ? ORDER BY id LIMIT 256 FOR UPDATE", [$event_id, $cursor]
+            );
+            if (!is_object($query)) {
+                throw new \RuntimeException();
+            }
+            $page = $query->fetch_all(MYSQLI_ASSOC);
+            foreach ($page as $row) {
+                $cursor = (int) $row['id'];
+                yield json_decode((string) $row['raw_data'], true);
+            }
+        } while (count($page) === 256);
+    }
+
+    /**
+     * The event lock prevents a delayed count update from overwriting a later
+     * import. Invalidate the WordPress cache only after COMMIT.
+     *
+     * @param \mysqli $db
+     * @return list<array{added:bool,id:int,total:int}>
+     */
+    private function write_count(object $db, int $event_id): array {
+        global $wpdb;
+        $query = $db->execute_query(
+            "SELECT COUNT(*) AS total FROM `{$this->results_table}` WHERE event_id = ?", [$event_id]
+        );
+        $total = is_object($query) ? ($query->fetch_assoc()['total'] ?? null) : null;
+        if ($total === null) {
+            throw new \RuntimeException();
+        }
+        $key = '_pausatf_result_count';
+        $existing = $db->execute_query(
+            "SELECT meta_id, meta_value FROM `{$wpdb->postmeta}` WHERE post_id = ? AND meta_key = ? FOR UPDATE", [$event_id, $key]
+        );
+        if (!is_object($existing)) {
+            throw new \RuntimeException();
+        }
+        $meta = $existing->fetch_all(MYSQLI_ASSOC);
+        $sql = $meta
+            ? "UPDATE `{$wpdb->postmeta}` SET meta_value = ? WHERE post_id = ? AND meta_key = ?"
+            : "INSERT INTO `{$wpdb->postmeta}` (meta_value, post_id, meta_key) VALUES (?, ?, ?)";
+        if (!$db->execute_query($sql, [$total, $event_id, $key]) || $db->warning_count > 0) {
+            throw new \RuntimeException();
+        }
+        if (!$meta) {
+            return [['added' => true, 'id' => (int) $db->insert_id, 'total' => (int) $total]];
+        }
+        $changes = [];
+        foreach ($meta as $row) {
+            if ((string) $row['meta_value'] !== (string) $total) {
+                $changes[] = ['added' => false, 'id' => (int) $row['meta_id'], 'total' => (int) $total];
+            }
+        }
+        return $changes;
+    }
+
+    /**
+     * @param iterable<int,array<string,mixed>> $results
+     * @param array<string,int> $identified
+     */
+    private function commit_batch(
+        StorageResult $batch, iterable $results, bool $replace, ?string $csv = null, array $identified = [], bool $new = false
+    ): StorageResult {
+        $event_id = $batch->event_id;
+        $index = -1;
+        $changes = [];
+        try {
+            $this->transaction($event_id, function ($connection) use (
+                $event_id, $replace, $batch, $results, $csv, $identified, $new, &$index, &$changes
+            ): void {
+                if ($replace) {
+                    $batch->deleted_records = $this->remove_rows($connection, $event_id);
+                } elseif ($csv !== null) {
+                    $this->check_csv_append($connection, $event_id, $csv, $identified, $new);
+                }
+
+                $written = 0;
+                $chunk = [];
+                $bytes = 0;
+                foreach ($results as $index => $row) {
+                    $chunk[] = $row;
+                    $bytes += strlen($row['raw_data']);
+                    // Existing API consumers expect individual insert IDs. CSV
+                    // returns counts only, so amortize network round trips there.
+                    if ($csv === null || count($chunk) >= 100 || $bytes >= 384 * 1024) {
+                        $written += $this->insert_chunk($connection, $chunk);
+                        if ($csv === null) {
+                            $batch->result_ids[] = $connection->insert_id;
+                        }
+                        $chunk = [];
+                        $bytes = 0;
+                    }
+                }
+                if ($chunk) {
+                    $written += $this->insert_chunk($connection, $chunk);
+                }
+                $index = -1;
+                if (!$batch->total_records || $written !== $batch->total_records) {
+                    throw new \RuntimeException();
+                }
+                $changes = $this->write_count($connection, $event_id);
+            });
+            $batch->inserted_records = $batch->total_records;
+        } catch (\Throwable $error) {
+            $this->record_write_failure($batch, $error, $index);
+            return $batch;
+        }
+
+        wp_cache_delete($event_id, 'post_meta');
+        // Keep WordPress post-write listeners outside the transaction. A listener
+        // can read the committed rows or run its own database queries.
+        foreach ($changes as $change) {
+            $meta_id = $change['id'];
+            if ($change['added']) {
+                do_action('added_post_meta', $meta_id, $event_id, '_pausatf_result_count', $change['total']);
+            } else {
+                do_action('updated_post_meta', $meta_id, $event_id, '_pausatf_result_count', $change['total']);
+                do_action('updated_postmeta', $meta_id, $event_id, '_pausatf_result_count', $change['total']);
+            }
+        }
+        return $batch;
+    }
+
+    private function record_write_failure(StorageResult $batch, \Throwable $error, int $index): void {
+        $batch->deleted_records = 0;
+        $batch->result_ids = [];
+        $batch->failed_records = (int) ($index >= 0);
+        $batch->add_error($index, match (true) {
+            $error instanceof ActiveResultCorrection => __('Review active corrections before replacing results.', 'pausatf-results'),
+            $error instanceof RepeatedCsvResult => __('This file or an identified result has already been imported. Review the event before retrying.', 'pausatf-results'),
+            default => __('Could not confirm the results were saved. Check the event before retrying.', 'pausatf-results'),
+        });
+    }
+
+    /**
+     * @param \mysqli $db
+     * @param non-empty-list<array<string,mixed>> $chunk
+     */
+    private function insert_chunk(object $db, array $chunk): int {
+        // Only the fixed column sets from parsed_row() and canonical_row() reach SQL.
+        $keys = array_keys($chunk[0]);
+        $columns = implode('`, `', $keys);
+        $values = '(' . implode(', ', array_fill(0, count($keys), '?')) . ')';
+        $sql = "INSERT INTO `{$this->results_table}` (`{$columns}`) VALUES " . implode(', ', array_fill(0, count($chunk), $values));
+        $params = [];
+        foreach ($chunk as $row) {
+            if (array_keys($row) !== $keys) {
+                throw new \RuntimeException();
+            }
+            array_push($params, ...array_values($row));
+        }
+        if (!$db->execute_query($sql, $params) || $db->warning_count > 0 || $db->affected_rows !== count($chunk)) {
+            throw new \RuntimeException();
+        }
+        return count($chunk);
+    }
+
+    /**
+     * Preserve the HTML and CSV parsers' original values, including nulls and long race times.
      *
      * @param array<string, mixed> $result
+     * @param array<string,?string>|null $sex Listed columns prepared before the transaction.
      * @return array<string, mixed>
      */
-    private function parsed_row(int $event_id, array $result): array {
+    private function parsed_row(int $event_id, array $result, ?array $sex = null): array {
         $data = ['event_id' => $event_id];
         foreach (['athlete_name', 'athlete_age', 'place', 'division', 'division_place', 'time_seconds',
             'time_display', 'points', 'payout', 'club', 'bib', 'pace'] as $field) {
             $data[$field] = $result[$field] ?? null;
         }
         $data['raw_data'] = json_encode($result);
-        return $data + ListedSex::columns($result['sex'] ?? null);
+        return $data + ($sex ?? ListedSex::columns($result['sex'] ?? null));
     }
 
     /**
@@ -702,6 +931,8 @@ class ResultsRepository {
         return $value >= 0 ? round($value, 2) : null;
     }
 }
+
+final class RepeatedCsvResult extends \RuntimeException {}
 
 /**
  * Storage result data structure

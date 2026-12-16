@@ -15,6 +15,8 @@ final class CorrectionDb {
     public string $prefix = 'wp_';
     public string $posts = 'wp_posts';
     public string $postmeta = 'wp_postmeta';
+    public int $insert_id = 0;
+    public int $result_inserts = 0;
     public int $affected_rows = 0;
     public int $warning_count = 0;
     public string $last_error = '';
@@ -54,9 +56,13 @@ final class CorrectionDb {
         if ($this->fail !== '' && str_starts_with($sql, $this->fail)) {
             return false;
         }
+        if (str_starts_with($sql, 'INSERT INTO `wp_pausatf_results`')) {
+            ++$this->result_inserts;
+        }
         $stmt = $this->db->prepare(str_replace(' FOR UPDATE', '', $sql));
         $stmt->execute($params);
         $this->affected_rows = $stmt->rowCount();
+        $this->insert_id = (int) $this->db->lastInsertId();
         if (!str_starts_with($sql, 'SELECT')) {
             return true;
         }

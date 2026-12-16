@@ -12,6 +12,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-result-fields.php';
+
 class CanonicalEventService {
     /**
      * @param array<string, mixed> $record
@@ -242,7 +244,8 @@ class CanonicalEventService {
                 $row['athlete_uid'] ??= $athlete['uid'] ?? $athlete['@id'] ?? '';
                 $row['athlete_source_id'] ??= $athlete['source_id'] ?? '';
             }
-            if (!is_array($row) || !$this->valid_result($row)) {
+            $raw = wp_json_encode($row);
+            if (!is_array($row) || $raw === false || strlen($raw) > 65535 || !ResultFields::valid_result($row)) {
                 return new \WP_Error('invalid_result', sprintf(
                     /* translators: %d is the one-based result row number. */
                     __('Check the name and result fields in row %d.', 'pausatf-results'), $index + 1
@@ -255,7 +258,7 @@ class CanonicalEventService {
             if (trim($row['athlete_uid']) === '' && trim($row['athlete_source_id']) === '' && trim($row['bib'] ?? '') === '') {
                 continue;
             }
-            $key = hash('sha256', serialize($this->ordered_fields($row)));
+            $key = hash('sha256', serialize(ResultFields::ordered_fields($row)));
             if (isset($seen[$key])) {
                 return new \WP_Error('duplicate_result', sprintf(
                     /* translators: 1: repeated row number, 2: original row number. */
@@ -266,55 +269,5 @@ class CanonicalEventService {
             $seen[$key] = $index + 1;
         }
         return $results;
-    }
-
-    /**
-     * @param array<array-key, mixed> $fields
-     * @return array<array-key, mixed>
-     */
-    private function ordered_fields(array $fields): array {
-        if (!array_is_list($fields)) {
-            ksort($fields);
-        }
-        foreach ($fields as $key => $value) {
-            if (is_array($value)) {
-                $fields[$key] = $this->ordered_fields($value);
-            }
-        }
-        return $fields;
-    }
-
-    /** @param array<string, mixed> $row */
-    private function valid_result(array $row): bool {
-        $raw = wp_json_encode($row);
-        if ($raw === false || strlen($raw) > 65535) {
-            return false;
-        }
-        if (!is_string($row['athlete_name']) || sanitize_text_field($row['athlete_name']) === '') {
-            return false;
-        }
-        foreach (['athlete_uid', 'athlete_source_id'] as $field) {
-            if (!is_string($row[$field]) && !is_int($row[$field])) {
-                return false;
-            }
-        }
-        foreach (['athlete_name' => 255, 'division' => 50, 'time_display' => 20, 'club' => 100,
-            'bib' => 20, 'pace' => 20, 'sex' => ListedSex::MAX_LENGTH] as $field => $length) {
-            if (isset($row[$field]) && (!is_string($row[$field]) || mb_strlen($row[$field]) > $length)) {
-                return false;
-            }
-        }
-        foreach (['athlete_age' => 120, 'place' => 65535, 'division_place' => 65535, 'time_seconds' => 4294967295] as $field => $max) {
-            if (isset($row[$field]) && (!is_int($row[$field]) || $row[$field] < 0 || $row[$field] > $max)) {
-                return false;
-            }
-        }
-        foreach (['points', 'payout'] as $field) {
-            $value = $row[$field] ?? 0;
-            if ((!is_int($value) && !is_float($value)) || !is_finite($value) || $value < 0 || round($value, 2) > 99999999.99) {
-                return false;
-            }
-        }
-        return true;
     }
 }

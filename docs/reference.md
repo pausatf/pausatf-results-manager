@@ -97,11 +97,24 @@ For a calendar update, omit `results` or send an empty list. The response report
 
 Canonical imports reject malformed dates, missing athlete names, invalid field types and rows too large to store. A repeated row with the same bib or source athlete identifier and identical fields is an error. The message gives both row numbers. A different heat or leg makes a separate result. Without a bib or source athlete identifier, matching names and times can belong to different finishers. The importer keeps both.
 
-HTML and canonical replacements require InnoDB for posts, post meta and results, and a writable, idle MySQLi connection. They leave the archive tables alone. After a failed import, check the event and the original source before retrying.
+HTML, CSV and canonical imports require InnoDB for posts, post meta and results, and a writable, idle MySQLi connection. They leave the archive tables alone. After a failed import, check the event and the original source before retrying.
 
 - If a row write fails, the importer requests a rollback. A new event can remain in draft. Check the saved rows if the connection failed during commit.
 - If WordPress rejects the event update after the rows commit, the error includes the event ID. The new rows are already stored. Check the title, dates, source and publication status. The private post meta `_pausatf_pending_result_update` records the count, requested status and UTC time. Correct the event and retry with the same event ID or original URL. For a file upload, use the existing event ID. Uploading identical bytes without a target stops while the update is pending, even after a rename. A successful replacement clears the marker and notifies listeners.
 - A failed URL fetch or parse remains eligible for scheduled sync. A successful replacement changes the live result rows. For historical corrections, retain the original evidence and use the [reviewed archive workflow](archive-context.md) provided by the active archive owner.
+
+### CSV imports
+
+Use UTF-8 text with a header and one record per performance. The delimiter can be a comma, tab, semicolon or vertical bar. Use doubled quotes inside a quoted field. Existing backslash-escaped quotes also work. Avoid mixing escape styles. A record including its line endings can occupy up to 65,535 bytes and its stored source must fit a MySQL `TEXT` column. The importer accepts up to 100,000 results per file. Uploaded files must also fit the smaller of 10 MB and the server upload limit.
+
+- Start from `CSVImporter::get_template()`. Use one unambiguous label for each column. For example, `Place` and `Division Place` are different fields. Choose one finish time when the sheet includes both gun and chip times. Numbered errors count the header as record 1 and count a quoted multiline record once.
+- Use positive places, ages from 1 through 120 and nonnegative points with up to two decimal places. Times accept `M:SS` or `H:MM:SS` with optional fractional seconds. Display text retains the fraction. Stored seconds keep the previous whole-second parsing behavior. Nonfinishes such as `DNF` and `DNS` have no elapsed seconds.
+- For an existing event pass `event_id`. The default appends. The count includes earlier results. An explicit boolean `replace => true` replaces the entire event, subject to the active correction check. Verify the event, back up the current data and confirm the replacement contains every performance first.
+- The mapped source cells and row and batch hashes stay in `raw_data`. Unmapped columns contribute to the hash so different heats can remain distinct. Keep the original spreadsheet separately. Private spreadsheet columns cannot be reconstructed from the hashes.
+- A matching identified row with a bib blocks the batch. The same batch in another order also blocks an append. Without a bib the importer keeps ties and cannot reliably identify partial overlap. Older imports can lack source fields and batch hashes. Check those against the original file before appending.
+- Site code that supplies `event_name` without an ID creates a draft after validation. For a failed write or publication, inspect the returned event ID. Retry with the same user, event details and input. The importer checks the private `_pausatf_csv_creation` and `_pausatf_csv_pending` keys. It can reuse an empty draft or finish publishing a matching complete one. If a draft has changed, review it before proceeding. A hard process interruption can leave a creation lock. Check for an active importer and the event before considering manual recovery.
+
+The repository writes `_pausatf_result_count` in the results transaction and invalidates the post meta cache after commit. Integrations should use `pausatf_results_imported` for completed imports. The importer sends WordPress post-write actions for count changes. Pre-write metadata filters and actions cannot run inside this transaction.
 
 ### Correct a live result
 
@@ -113,7 +126,7 @@ The row ID, raw source, import timestamp, athlete link and event URL stay in pla
 
 A Strava link changes the stored source data, so you can link the activity only when that result has no active corrections. Clearing a place gives the finisher zero place points in a legacy Grand Prix series.
 
-Active corrections block HTML and canonical replacement, repository deletion and the **Delete All Data** preflight. If a corrected source is ready, pause scheduled imports, retain the original evidence, review and undo any active changes, then import the corrected source. Event history remains available after replacement. If history cannot be verified, stop and compare the backup. The global reset preflight does not lock out concurrent writers. Stop editors and automated imports before a reset. Keep the [reviewed archive workflow](archive-context.md) for historical releases.
+Active corrections block HTML, CSV and canonical replacement, repository deletion and the **Delete All Data** preflight. If a corrected source is ready, pause scheduled imports, retain the original evidence, review and undo any active changes, then import the corrected source. Event history remains available after replacement. If history cannot be verified, stop and compare the backup. The global reset preflight does not lock out concurrent writers. Stop editors and automated imports before a reset. Keep the [reviewed archive workflow](archive-context.md) for historical releases.
 
 ### Local HTML directories
 

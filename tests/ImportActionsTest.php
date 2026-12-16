@@ -34,17 +34,7 @@ namespace {
             return '2026-01-01 00:00:00';
         }
     }
-    if (!function_exists('get_post_meta')) {
-        function get_post_meta($post_id, $key = '', $single = false) {
-            return $GLOBALS['pausatf_test_post_meta'][$post_id][$key] ?? '';
-        }
-    }
-    if (!function_exists('update_post_meta')) {
-        function update_post_meta($post_id, $key, $value) {
-            $GLOBALS['pausatf_test_post_meta'][$post_id][$key] = $value;
-            return true;
-        }
-    }
+    require_once __DIR__ . '/fixtures/import-posts.php';
     if (!function_exists('delete_post_meta')) {
         function delete_post_meta($post_id, $key, $value = '') {
             unset($GLOBALS['pausatf_test_post_meta'][$post_id][$key]);
@@ -69,33 +59,6 @@ namespace {
     if (!function_exists('wp_json_encode')) {
         function wp_json_encode($data) {
             return json_encode($data);
-        }
-    }
-    if (!function_exists('wp_insert_post')) {
-        // Each new post gets the next ID from 100, so tests can tell events apart.
-        function wp_insert_post($args, $wp_error = false) {
-            $GLOBALS['pausatf_test_inserted_posts'][] = $args;
-            return 99 + count($GLOBALS['pausatf_test_inserted_posts']);
-        }
-    }
-    if (!function_exists('wp_update_post')) {
-        function wp_update_post($args, $wp_error = false) {
-            $GLOBALS['pausatf_test_updated_posts'][] = $args;
-            if (!empty($GLOBALS['pausatf_test_update_failed'])) {
-                return new WP_Error('update_failed', 'Failed to update');
-            }
-            $GLOBALS['pausatf_test_post_status'][$args['ID']] = $GLOBALS['pausatf_test_forced_status'] ?? $args['post_status'] ?? 'publish';
-            return (int) ($args['ID'] ?? 0);
-        }
-    }
-    if (!function_exists('get_post')) {
-        function get_post($post_id) {
-            return null;
-        }
-    }
-    if (!function_exists('get_post_status')) {
-        function get_post_status($post = null) {
-            return $GLOBALS['pausatf_test_post_status'][$post] ?? 'publish';
         }
     }
     if (!function_exists('get_posts')) {
@@ -173,18 +136,23 @@ namespace PAUSATF\Results\Tests {
         public int $warning_count = 0;
         public int $affected_rows = 0;
         private array $before = [];
+        private array $before_meta = [];
 
         public function __construct() {
             $this->dbh = $this;
         }
 
-        public function execute_query(string $sql, ?array $params = null): bool|object {
+        public function execute_query(string $sql, array $params): bool|object {
             if (str_starts_with($sql, 'SELECT')) {
-                return new class($params[0]) {
-                    public function __construct(private int $event) {}
-                    public function fetch_assoc(): array { return ['ID' => $this->event]; }
+                $value = str_contains($sql, 'COUNT(*)') ? ['total' => count($this->results[$params[0]] ?? [])] : ['ID' => $params[0]];
+                return new class($value) {
+                    public function __construct(private array $value) {}
+                    public function fetch_assoc(): array { return $this->value; }
                     public function fetch_all(int $mode): array { return []; }
                 };
+            }
+            if (str_starts_with($sql, 'UPDATE `wp_postmeta`') || str_starts_with($sql, 'INSERT INTO `wp_postmeta`')) {
+                return update_post_meta($params[1], $params[2], $params[0]);
             }
             if (str_starts_with($sql, 'DELETE FROM `wp_pausatf_results` WHERE event_id = ?')) {
                 $this->affected_rows = count($this->results[$params[0]] ?? []);
@@ -193,12 +161,20 @@ namespace PAUSATF\Results\Tests {
             if (!preg_match('/^INSERT INTO `wp_pausatf_results` \((.*?)\) VALUES/', $sql, $matches)) {
                 return false;
             }
-            $data = array_combine(explode(', ', str_replace('`', '', $matches[1])), $params);
-            if ($this->fail_on === 'disconnect' && $data['athlete_name'] === 'Bea Runner') {
-                $this->dbh = new self();
-                throw new \RuntimeException('Lost connection');
+            $keys = explode(', ', str_replace('`', '', $matches[1]));
+            $this->affected_rows = 0;
+            foreach (array_chunk($params, count($keys)) as $values) {
+                $data = array_combine($keys, $values);
+                if ($this->fail_on === 'disconnect' && $data['athlete_name'] === 'Bea Runner') {
+                    $this->dbh = new self();
+                    throw new \RuntimeException('Lost connection');
+                }
+                if (!$this->insert('wp_pausatf_results', $data)) {
+                    return false;
+                }
+                ++$this->affected_rows;
             }
-            return $this->insert('wp_pausatf_results', $data) !== false;
+            return true;
         }
 
         public function prepare(string $sql, ...$args): string {
@@ -214,8 +190,10 @@ namespace PAUSATF\Results\Tests {
             }
             if ($sql === 'START TRANSACTION') {
                 $this->before = $this->results;
+                $this->before_meta = $GLOBALS['pausatf_test_post_meta'] ?? [];
             } elseif ($sql === 'ROLLBACK') {
                 $this->results = $this->before;
+                $GLOBALS['pausatf_test_post_meta'] = $this->before_meta;
             }
             return true;
         }

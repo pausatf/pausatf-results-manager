@@ -1,0 +1,68 @@
+<?php
+/** Field and storage limits common to canonical and delimited results. */
+declare(strict_types=1);
+
+namespace PAUSATF\Results;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+final class ResultFields {
+    /**
+     * @param array<array-key, mixed> $fields
+     * @return array<array-key, mixed>
+     */
+    public static function ordered_fields(array $fields): array {
+        if (!array_is_list($fields)) {
+            ksort($fields);
+        }
+        foreach ($fields as $key => $value) {
+            if (is_array($value)) {
+                $fields[$key] = self::ordered_fields($value);
+            }
+        }
+        return $fields;
+    }
+
+    /**
+     * Match older CSV results, whose raw JSON contains the parsed fields only.
+     * JSON also makes integer points and their equivalent float compare equally.
+     *
+     * @param array<string,mixed> $result
+     * @param array<array-key,mixed> $extra
+     */
+    public static function csv_fingerprint(array $result, array $extra = []): string {
+        return hash('sha256', json_encode(self::ordered_fields([$result, $extra]), JSON_THROW_ON_ERROR));
+    }
+
+    /** @param array<string, mixed> $row */
+    public static function valid_result(array $row): bool {
+        if (!is_string($row['athlete_name'] ?? null) || sanitize_text_field($row['athlete_name']) === '') {
+            return false;
+        }
+        foreach (['athlete_uid', 'athlete_source_id'] as $field) {
+            if (isset($row[$field]) && !is_string($row[$field]) && !is_int($row[$field])) {
+                return false;
+            }
+        }
+        foreach (['athlete_name' => 255, 'division' => 50, 'time_display' => 20, 'club' => 100,
+            'bib' => 20, 'pace' => 20, 'sex' => ListedSex::MAX_LENGTH] as $field => $length) {
+            if (isset($row[$field]) && (!is_string($row[$field]) || mb_strlen($row[$field]) > $length)) {
+                return false;
+            }
+        }
+        foreach (['athlete_age' => 120, 'place' => 65535, 'division_place' => 65535, 'time_seconds' => 4294967295] as $field => $max) {
+            if (isset($row[$field]) && (!is_int($row[$field]) || $row[$field] < 0 || $row[$field] > $max)) {
+                return false;
+            }
+        }
+        foreach (['points', 'payout'] as $field) {
+            $value = $row[$field] ?? 0;
+            if ((!is_int($value) && !is_float($value)) || !is_finite($value) || $value < 0 || round($value, 2) > 99999999.99) {
+                return false;
+            }
+        }
+        return true;
+    }
+}
