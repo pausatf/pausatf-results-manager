@@ -107,6 +107,9 @@ namespace PAUSATF\Results\Tests {
                 public function execute_query(string $sql, array $params): bool|object {
                     if (str_starts_with($sql, 'SELECT')) {
                         $value = str_contains($sql, 'IS_FREE_LOCK') ? ['available' => 1] : (str_contains($sql, 'COUNT(*)') ? ['total' => count($this->rows)] : ['ID' => $params[0]]);
+                        if (str_contains($sql, 'GET_LOCK(') || str_contains($sql, 'RELEASE_LOCK(') || str_contains($sql, 'IS_USED_LOCK(')) {
+                            $value = ['acquired' => 1, 'released' => 1, 'owned' => 1];
+                        }
                         return new class($value) {
                             public function __construct(private array $value) {}
                             public function fetch_assoc(): array { return $this->value; }

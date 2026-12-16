@@ -24,6 +24,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-import-locks.php';
 require_once __DIR__ . '/class-result-corrections.php';
 require_once __DIR__ . '/class-import-athlete-matches.php';
 require_once dirname(__DIR__) . '/class-result-fields.php';
@@ -58,6 +59,17 @@ class ResultsRepository {
         if (isset($metadata['event_uid']) && trim((string) $metadata['event_uid']) === '') {
             return self::event_conflict();
         }
+        return ImportLocks::run([
+            'uid' => isset($metadata['event_uid']) ? (string) $metadata['event_uid'] : self::fallback_uids($parsed, $metadata),
+            'file' => $metadata['source_file'] ?? null,
+            'url' => $metadata['source_url'] ?? null,
+            // Reserve the day because MySQL title collations can fold accents.
+            'day' => $parsed->event_date,
+        ], fn(ImportLocks $locks) => $this->write_event($parsed, $metadata, $locks));
+    }
+
+    /** @param array<string,mixed> $metadata */
+    private function write_event(ParsedResults $parsed, array $metadata, ImportLocks $locks): int|\WP_Error {
         $existing_id = self::resolve_event($parsed, $metadata);
         if (is_wp_error($existing_id)) {
             return $existing_id;
@@ -78,6 +90,9 @@ class ResultsRepository {
             $post_data['meta_input']['_pausatf_event_uid'] = $metadata['event_uid'] ?? $parsed->fallback_event_uid($metadata);
         }
 
+        if ($existing_id ? !$locks->reserve_event($existing_id) : !$locks->owned()) {
+            return ImportLocks::busy();
+        }
         if ($existing_id) {
             $post_data['ID'] = $existing_id;
             unset($post_data['post_status']);
@@ -87,6 +102,9 @@ class ResultsRepository {
             $post_data['meta_input'] = array_filter($post_data['meta_input'],
                 static fn($value) => $value !== null && $value !== '');
             $event_id = wp_update_post($post_data, true);
+            if (!is_wp_error($event_id) && !$locks->owned()) {
+                return ImportLocks::interrupted($event_id);
+            }
 
             /**
              * Fires after an existing event is updated
@@ -98,6 +116,9 @@ class ResultsRepository {
             do_action('pausatf_event_updated', $event_id, $parsed, $metadata);
         } else {
             $event_id = wp_insert_post($post_data, true);
+            if (!is_wp_error($event_id) && !$locks->reserve_event($event_id)) {
+                return ImportLocks::interrupted($event_id);
+            }
 
             /**
              * Fires after a new event is created
@@ -110,6 +131,9 @@ class ResultsRepository {
         }
 
         if (!is_wp_error($event_id)) {
+            if (!$locks->owned()) {
+                return ImportLocks::interrupted($event_id);
+            }
             $this->set_event_taxonomies($event_id, $parsed, $metadata);
         }
 
@@ -140,7 +164,7 @@ class ResultsRepository {
      * @param callable(int): void $set_terms
      */
     public function replace_event_results(
-        array $post, array|ParsedResults $source, callable $set_terms, bool $new_only = false
+        array $post, array|ParsedResults $source, callable $set_terms, bool $new_only = false, ?ImportLocks $locks = null
     ): int|\WP_Error {
         if (self::reset_pending()) {
             return new \WP_Error('reset_pending', __('Cannot import during a results reset. Please try again later.', 'pausatf-results'));
@@ -153,16 +177,27 @@ class ResultsRepository {
             return $event_id;
         }
 
+        if ($locks && !$locks->reserve_event($event_id)) {
+            return isset($post['ID']) ? ImportLocks::busy() : ImportLocks::interrupted($event_id);
+        }
+
         $parsed = $source instanceof ParsedResults;
         $hytek = $parsed && ($source->metadata['source'] ?? '') === 'hytek';
+        // An insert hook can populate the new draft before its ID reaches us.
+        // Never delete rows written during that interval.
+        $fresh = $new_only || ($locks && !isset($post['ID']));
         $batch = $this->write_batch(
-            $event_id, $parsed ? $source->results : $source, !$new_only, $parsed, hytek: $hytek, new: $new_only
+            $event_id, $parsed ? $source->results : $source, !$fresh, $parsed, hytek: $hytek, new: $fresh, locks: $locks
         );
         if (!$batch->is_success()) {
             return new \WP_Error('results_storage_failed', $batch->errors[0]['message']);
         }
 
-        // Count listeners run after commit. Never replay the original draft over a concurrent edit.
+        // Count listeners run after commit and can switch the site or connection.
+        if ($locks && !$locks->owned()) {
+            return ImportLocks::interrupted($event_id);
+        }
+        // Never replay the original draft over a concurrent edit.
         if ($new_only) {
             if (!self::unchanged_background_draft($event_id, $post)) {
                 return new \WP_Error('draft_changed', __('The draft changed during import. Review its saved results before publishing.', 'pausatf-results'));
@@ -173,13 +208,19 @@ class ResultsRepository {
         // Existing HTML imports must not undo a withdrawal made during parsing.
         $update = ['ID' => $event_id] + $post;
         $can_update = true;
-        if ($parsed && isset($post['ID']) && !$hytek) {
+        if ($fresh) {
+            wp_cache_delete($event_id, 'posts');
+            $can_update = get_post_type($event_id) === 'pausatf_event' && get_post_status($event_id) === 'draft';
+        } elseif ($parsed && isset($post['ID']) && !$hytek) {
             // wp_update_post merges the cached post with the supplied fields.
             wp_cache_delete($event_id, 'posts');
             $can_update = get_post_type($event_id) === 'pausatf_event' && get_post_status($event_id) === $post['post_status'];
             unset($update['post_status']);
         }
         $updated = $can_update ? wp_update_post($update, true) : false;
+        if ($locks && !$locks->owned()) {
+            return ImportLocks::interrupted($event_id);
+        }
         if (is_wp_error($updated) || !$updated || get_post_status($event_id) !== $post['post_status']) {
             // WordPress publication filters can keep a post in draft even on a positive ID.
             return $this->record_pending_update(
@@ -190,6 +231,9 @@ class ResultsRepository {
             );
         }
         $set_terms($event_id);
+        if ($locks && !$locks->owned()) {
+            return ImportLocks::interrupted($event_id);
+        }
         delete_post_meta($event_id, '_pausatf_pending_result_update');
         delete_post_meta($event_id, '_pausatf_pending_html_sha256');
         $this->notify_import($batch, $parsed);
@@ -302,7 +346,7 @@ class ResultsRepository {
      */
     private function write_batch(
         int $event_id, array $results, bool $replace, bool $parsed, ?string $digest = null, array $identified = [],
-        bool $hytek = false, ?int $director = null, bool $new = false
+        bool $hytek = false, ?int $director = null, bool $new = false, ?ImportLocks $locks = null
     ): StorageResult {
         $batch = new StorageResult();
         $batch->event_id = $event_id;
@@ -336,7 +380,7 @@ class ResultsRepository {
             $results[$index] = $row;
         }
 
-        return $this->commit_batch($batch, $results, $replace, $digest, $identified, $new, $director, $matches);
+        return $this->commit_batch($batch, $results, $replace, $digest, $identified, $new, $director, $matches, $locks);
     }
 
     /**
@@ -549,6 +593,9 @@ class ResultsRepository {
                 $incoming[$id] = ['source' => $raw, 'row' => $this->provider_row($event_id, $result)];
             }
             $this->transaction($event_id, function ($db) use ($event_id, $race_id, $event, $incoming, &$added, &$changes): void {
+                if (!ImportLocks::available($db, $event_id)) {
+                    throw new \RuntimeException();
+                }
                 $this->check_athlinks_event($db, $event_id, $race_id, $event);
                 $seen = [];
                 foreach ($this->event_rows($db, $event_id, true) as $row) {
@@ -792,15 +839,20 @@ class ResultsRepository {
      */
     private function commit_batch(
         StorageResult $batch, iterable $results, bool $replace, ?string $digest = null, array $identified = [],
-        bool $new = false, ?int $director = null, ?ImportAthleteMatches $matches = null
+        bool $new = false, ?int $director = null, ?ImportAthleteMatches $matches = null, ?ImportLocks $locks = null
     ): StorageResult {
         $event_id = $batch->event_id;
         $index = -1;
         $changes = [];
         try {
             $this->transaction($event_id, function ($connection) use (
-                $event_id, $replace, $batch, $results, $digest, $identified, $new, &$index, &$changes, $matches
+                $event_id, $replace, $batch, $results, $digest, $identified, $new, &$index, &$changes, $matches, $locks
             ): void {
+                // A results-only upload must not interleave with the interval
+                // between another writer committing rows and saving the source.
+                if (!($locks?->owned() ?? ImportLocks::available($connection, $event_id))) {
+                    throw new \RuntimeException();
+                }
                 $matches?->confirm($connection);
                 if ($replace) {
                     $batch->deleted_records = $this->remove_rows($connection, $event_id);
@@ -960,13 +1012,12 @@ class ResultsRepository {
         if (isset($metadata['event_uid'])) {
             return self::event_for_uid((string) $metadata['event_uid']);
         }
-        $current = $parsed->fallback_event_uid($metadata);
+        [$current, $previous] = self::fallback_uids($parsed, $metadata);
         if ($current === '') {
             return null;
         }
         // Both generations use the same meta key. Look for either in one scan.
         global $wpdb;
-        $previous = self::previous_event_uid($parsed, $metadata);
         return self::one_event($wpdb->prepare(
             "SELECT DISTINCT CASE WHEN HEX(m.meta_value) IN (HEX(%s), HEX(%s)) THEN p.ID ELSE 0 END
              FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} p ON p.ID = m.post_id
@@ -1225,6 +1276,16 @@ class ResultsRepository {
         ];
     }
 
+    /**
+     * The lock and lookup must cover the same generations of identifiers.
+     * @internal
+     * @param array<string,mixed> $metadata
+     * @return array{string,string}
+     */
+    public static function fallback_uids(ParsedResults $parsed, array $metadata): array {
+        return [$parsed->fallback_event_uid($metadata), self::previous_event_uid($parsed, $metadata)];
+    }
+
     /** Lookup only. Older events may have no remaining source metadata. */
     private static function previous_event_uid(ParsedResults $parsed, array $metadata): string {
         $identity = $parsed->event_identity($metadata);
@@ -1412,6 +1473,9 @@ class ResultsRepository {
         $changes = [];
         try {
             $this->transaction($event_id, function ($connection) use ($event_id, &$deleted, &$changes): void {
+                if (!ImportLocks::available($connection, $event_id)) {
+                    throw new \RuntimeException();
+                }
                 $deleted = $this->remove_rows($connection, $event_id);
                 $changes = $this->write_count($connection, $event_id);
             });

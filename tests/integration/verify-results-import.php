@@ -13,6 +13,7 @@ use PAUSATF\Results\EventSummaryCache;
 use PAUSATF\Results\FeatureManager;
 use PAUSATF\Results\CSVImporter;
 use PAUSATF\Results\Integrations\HyTekImporter;
+use PAUSATF\Results\Storage\ImportLocks;
 use PAUSATF\Results\Storage\ResultCorrections;
 
 $root = getenv('PAUSATF_ARCHIVE_WP_TEST_PATH');
@@ -1080,6 +1081,63 @@ $published = $background_results('New Scheduled Race');
 check_import($published['success'] && get_post_status($published['event_id']) === 'publish'
     && $published['records_imported'] === 1, 'A new complete competition was not published.');
 
+// Pause a writer between matching and its first INSERT. A different URL and
+// different bytes must still contend on the supplied identifier alone.
+$uid = 'overlap-' . wp_generate_uuid4();
+$first_page = '<h1>Overlap</h1><table><tr><th>Place</th><th>Name</th><th>Time</th></tr>'
+    . '<tr><td>1</td><td>First Runner</td><td>17:02</td></tr></table>';
+$second_page = str_replace('17:02', '17:09', $first_page);
+$peer_db = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+$peer_db->set_prefix($wpdb->prefix);
+$compete = static function (array $options) use ($wpdb, $peer_db, $second_page): array {
+    $GLOBALS['wpdb'] = $peer_db;
+    try {
+        return (new ResultsImporter())->import_from_html($second_page, $options);
+    } finally {
+        $GLOBALS['wpdb'] = $wpdb;
+    }
+};
+$by_uid = $by_post = $by_upload = $deleted_during_publish = null;
+$before_insert = static function ($empty, $post) use ($uid, $compete, &$by_uid) {
+    if ($post['post_type'] === 'pausatf_event' && $by_uid === null) {
+        $by_uid = [];
+        $by_uid = $compete(['event_uid' => $uid, 'source_url' => 'https://example.test/alternative']);
+    }
+    return $empty;
+};
+$after_rows = static function ($meta_id, $post_id, $key) use ($compete, &$by_post, &$by_upload, &$deleted_during_publish) {
+    if ($key === '_pausatf_result_count' && $by_post === null) {
+        $by_post = [];
+        $by_post = $compete(['event_id' => $post_id, 'source_file' => 'revised.html']);
+        $by_upload = $compete(['event_id' => $post_id, 'results_only' => true, 'replace' => true]);
+        $deleted_during_publish = (new \PAUSATF\Results\Storage\ResultsRepository())->delete_results((int) $post_id);
+    }
+};
+add_filter('wp_insert_post_empty_content', $before_insert, 10, 2);
+add_action('added_post_meta', $after_rows, 10, 3);
+try {
+    $winner = (new ResultsImporter())->import_from_html($first_page, [
+        'event_uid' => $uid, 'source_url' => 'https://example.test/first',
+    ]);
+} finally {
+    remove_filter('wp_insert_post_empty_content', $before_insert);
+    remove_action('added_post_meta', $after_rows);
+    $peer_db->close();
+}
+check_import($winner['success'] && ($by_uid['success'] ?? true) === false && ($by_post['success'] ?? true) === false,
+    'A second connection could import the same identifier or replace rows during publication.');
+check_import(($by_upload['success'] ?? true) === false, 'An upload replaced the committed rows before publication.');
+check_import($deleted_during_publish === 0, 'A callback removed the committed rows during publication.');
+$winner_id = $winner['event_id'];
+check_import((int) $wpdb->get_var($wpdb->prepare(
+    "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = '_pausatf_event_uid' AND meta_value = %s", $uid
+)) === 1 && $wpdb->get_var($wpdb->prepare(
+    "SELECT time_display FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d", $winner_id
+)) === '17:02' && get_post_meta($winner_id, '_pausatf_import_html_sha256', true) === hash('sha256', $first_page),
+    'The saved source and finish no longer agree.');
+check_import((new ResultsImporter())->import_from_html($first_page, ['event_uid' => $uid])['success'],
+    'The competing writer left a reservation behind.');
+
 // Serve a synthetic page through WordPress's HTTP API. Preview must leave all rows in place.
 require_once PAUSATF_RESULTS_DIR . 'admin/class-admin-import.php';
 $review_url = PAUSATF_LEGACY_SOURCE_URL . '2001/fixture%20race-' . wp_generate_uuid4() . '.html';
@@ -1090,7 +1148,44 @@ $serve_review = static function ($pre, $args, $url) use ($review_url, &$review_p
 };
 add_filter('pre_http_request', $serve_review, 10, 3);
 try {
+    // Use the same loopback endpoint as WordPress, including a random Docker port.
+    check_import(preg_match('/\A127\.0\.0\.1:([1-9][0-9]{0,4})\z/', DB_HOST, $endpoint) === 1
+        && (int) $endpoint[1] <= 65535, 'Expected a local fixture database port.');
+    $peer = new mysqli('127.0.0.1', DB_USER, DB_PASSWORD, DB_NAME, (int) $endpoint[1]);
+    $keys = [
+        ImportLocks::name('url', $review_url),
+        ImportLocks::name('html', hash('sha256', $review_page)),
+        ImportLocks::name('uid', 'legacy-' . hash('sha256', strtolower($review_url))),
+        ImportLocks::name('uid', \PAUSATF\Results\Storage\ResultsRepository::fallback_uids(
+            new \PAUSATF\Results\Parsers\ParsedResults(), ['source_url' => $review_url]
+        )[1]),
+    ];
+    $event_total = static fn() => $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type = 'pausatf_event'");
+    $total = $event_total();
+    try {
+        $day = ImportLocks::name('day', '2026-04-02');
+        $held = $peer->execute_query('SELECT GET_LOCK(?, 0) AS acquired', [$day]);
+        check_import(is_object($held) && (int) $held->fetch_assoc()['acquired'] === 1, 'Unable to reserve competition day.');
+        $dated = str_replace('</h1>', '</h1><p>April 2, 2026</p>', $review_page);
+        $conflict = (new ResultsImporter())->import_from_html($dated, ['source_url' => $review_url]);
+        check_import(!$conflict['success'] && $event_total() === $total, 'Day reservation allowed another import.');
+        $freed = $peer->execute_query('SELECT RELEASE_LOCK(?) AS released', [$day]);
+        check_import(is_object($freed) && (int) $freed->fetch_assoc()['released'] === 1, 'Competition day release failed.');
+        foreach ($keys as $key) {
+            $gate = $peer->execute_query('SELECT GET_LOCK(?, 0) AS acquired', [$key]);
+            check_import(is_object($gate) && (int) $gate->fetch_assoc()['acquired'] === 1, 'Could not hold the source key.');
+            $busy = (new ResultsImporter())->import_from_html($review_page, ['source_url' => $review_url]);
+            check_import(!$busy['success'] && $event_total() === $total, 'Peer reservation allowed a duplicate event.');
+            $released = $peer->execute_query('SELECT RELEASE_LOCK(?) AS released', [$key]);
+            check_import(is_object($released) && (int) $released->fetch_assoc()['released'] === 1, 'Peer reservation was lost.');
+        }
+    } finally {
+        $peer->close();
+    }
     $original = (new ResultsImporter())->import_from_url($review_url);
+    foreach ($keys as $key) {
+        check_import((int) $wpdb->get_var($wpdb->prepare('SELECT IS_FREE_LOCK(%s)', $key)) === 1, 'Import reservation leaked.');
+    }
     check_import($original['success'], 'Could not create source review fixture.');
     $log_snapshot = static fn() => $wpdb->get_results("SELECT * FROM {$wpdb->prefix}pausatf_imports ORDER BY id DESC", ARRAY_A);
     $log = $log_snapshot();
@@ -1288,7 +1383,22 @@ check_import(!$failed_upload['success'], 'Expected the upload publication to fai
 $draft = (int) $wpdb->get_var("SELECT MAX(ID) FROM {$wpdb->posts} WHERE post_type = 'pausatf_event'");
 check_import(get_post_status($draft) === 'draft' && get_post_meta($draft, '_pausatf_pending_result_update', true)['rows'] === 2,
     'Failed upload did not preserve its draft.');
-$again = (new ResultsImporter())->import_from_html($upload, ['source_file' => 'renamed.html']);
+$lock_name = ImportLocks::name('html', hash('sha256', $upload));
+$checked_under_lock = false;
+$observe_pending = static function (string $query) use ($wpdb, $lock_name, &$checked_under_lock): string {
+    if (str_contains($query, '_pausatf_pending_html_sha256')) {
+        $owner = $wpdb->dbh->execute_query('SELECT IS_USED_LOCK(?) = CONNECTION_ID() AS owned', [$lock_name]);
+        $checked_under_lock = is_object($owner) && (int) $owner->fetch_assoc()['owned'] === 1;
+    }
+    return $query;
+};
+add_filter('query', $observe_pending);
+try {
+    $again = (new ResultsImporter())->import_from_html($upload, ['source_file' => 'renamed.html']);
+} finally {
+    remove_filter('query', $observe_pending);
+}
+check_import($checked_under_lock, 'A competing upload could set a pending marker after lookup.');
 check_import(!$again['success'] && str_contains($again['error'], (string) $draft), 'Upload retry did not identify the pending event.');
 check_import($draft === (int) $wpdb->get_var("SELECT MAX(ID) FROM {$wpdb->posts} WHERE post_type = 'pausatf_event'"),
     'Upload retry created a second event.');

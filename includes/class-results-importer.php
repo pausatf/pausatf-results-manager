@@ -9,6 +9,7 @@ namespace PAUSATF\Results;
 
 use PAUSATF\Results\Parsers\ParserDetector;
 use PAUSATF\Results\Parsers\ParsedResults;
+use PAUSATF\Results\Storage\ImportLocks;
 use PAUSATF\Results\Storage\ResultsRepository;
 
 if (!defined('ABSPATH')) {
@@ -331,6 +332,17 @@ class ResultsImporter {
             );
         }
 
+        return ImportLocks::run([
+            'html' => $html_hash,
+            'url' => $options['source_url'] ?? null,
+            'file' => $options['source_file'] ?? null,
+            'uid' => [...ResultsRepository::fallback_uids($parsed, $options), $options['event_uid'] ?? ''],
+            'day' => $parsed->event_date,
+        ], fn(ImportLocks $locks) => $this->write_event($parsed, $options, $html_hash, $locks));
+    }
+
+    /** @param array<string,mixed> $options */
+    private function write_event(ParsedResults $parsed, array $options, string $html_hash, ImportLocks $locks): int|\WP_Error {
         if (!empty($options['event_id'])) {
             $event = get_post((int) $options['event_id']);
             if (!$event || 'pausatf_event' !== $event->post_type) {
@@ -392,9 +404,12 @@ class ResultsImporter {
             }
             $post_data['ID'] = $existing;
         }
+        if (!$locks->owned()) {
+            return ImportLocks::busy();
+        }
         return (new ResultsRepository())->replace_event_results(
             $post_data, $parsed, fn(int $id) => $this->set_event_taxonomies($id, $parsed, $options),
-            new_only: !empty($options['background'])
+            new_only: !empty($options['background']), locks: $locks
         );
     }
 
