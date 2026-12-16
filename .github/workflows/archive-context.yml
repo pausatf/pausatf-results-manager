@@ -134,6 +134,9 @@ jobs:
           php tests/integration/wordpress-bootstrap.php > "$ARCHIVE_REPORT_DIR/wordpress-bootstrap.json"
           python3 tests/integration/verify_reports.py "$ARCHIVE_REPORT_DIR/wordpress-bootstrap.json"
 
+      - name: Verify result imports and rollback on WordPress
+        run: php tests/integration/verify-results-import.php
+
       - name: Exercise native administrator forms and public routes
         shell: bash
         run: |
