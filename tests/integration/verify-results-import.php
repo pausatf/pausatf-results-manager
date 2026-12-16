@@ -340,6 +340,69 @@ check_import(has_term('1998', 'pausatf_season', $trail_id), 'Trail season missin
 check_import(has_term('Mountain/Ultra/Trail', 'pausatf_event_type', $trail_id), 'Trail event type missing.');
 check_import(did_action('pausatf_results_imported') === $notices + 2, 'Trail notice did not fire once.');
 
+// Two editions share a race ID. The provider's event ID is not a WordPress ID.
+$client_option = static fn() => 'offline-fixture';
+$feed = static function ($pre, $args, $url) {
+    if (wp_parse_url($url, PHP_URL_HOST) !== 'api.runsignup.com') {
+        return $pre;
+    }
+    parse_str(wp_parse_url($url, PHP_URL_QUERY), $params);
+    $event = (int) ($params['event_id'] ?? 0);
+    $set = [
+        'individual_result_set_id' => $event + 100, 'public_results' => 'T',
+        'preliminary_results' => 'F', 'num_finishers' => 1,
+    ];
+    $payload = match (wp_parse_url($url, PHP_URL_PATH)) {
+        '/rest/race/22' => ['race' => [
+            'race_id' => 22, 'name' => 'Winter Road Race', 'is_private_race' => 'F', 'is_draft_race' => 'F',
+            'next_date' => '03/02/2027', 'events' => [
+                ['event_id' => 33, 'name' => '5K', 'start_time' => '02/14/1998 08:00'],
+                ['event_id' => 34, 'name' => '5K', 'start_time' => '02/13/1999 08:00'],
+            ],
+        ]],
+        '/rest/race/22/results/get-result-sets' => ['individual_results_sets' => [$set]],
+        '/rest/race/22/results/get-results' => ['individual_results_sets' => [$set + ['results' => [[
+            'result_id' => 1000 + $event, 'first_name' => 'Rae', 'last_name' => 'Runner',
+            'user' => ['first_name' => 'Rae', 'last_name' => 'Runner', 'age' => 66],
+            'clock_time' => '18:12.4', 'place' => 1, 'dob' => '1960-03-01', 'bib' => '', 'bib_num' => '0007',
+        ]]]]],
+        default => throw new RuntimeException('Unexpected RunSignup endpoint.'),
+    };
+    return ['response' => ['code' => 200], 'body' => wp_json_encode($payload)];
+};
+add_filter('pre_option_pausatf_runsignup_api_key', $client_option);
+add_filter('pre_option_pausatf_runsignup_api_secret', $client_option);
+add_filter('pre_http_request', $feed, 10, 3);
+try {
+    $registration = new \PAUSATF\Results\Integrations\RunSignUpIntegration();
+    $edition = $registration->import_race_results(22, ['event_id' => 33]);
+    $next = $registration->import_race_results(22, ['event_id' => 34]);
+    check_import($edition['success'] && $next['success'] && $edition['event_id'] !== $next['event_id'], 'Editions conflated.');
+    $earlier = $edition['event_id'];
+    check_import(get_post_meta($earlier, '_pausatf_event_date', true) === '1998-02-14', 'RunSignup history changed.');
+    check_import(get_post_meta($next['event_id'], '_pausatf_event_date', true) === '1999-02-13', 'Incorrect edition date.');
+    $original = $wpdb->get_row($wpdb->prepare(
+        "SELECT id, bib, time_seconds, athlete_age FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d", $earlier
+    ), ARRAY_A);
+    check_import($original['bib'] === '0007' && (int) $original['time_seconds'] === 1093, 'RunSignup time or bib lost.');
+    check_import((int) $original['athlete_age'] === 37, 'RunSignup used the wrong age for the 1998 edition.');
+    check_import((int) $wpdb->get_var($wpdb->prepare(
+        "SELECT athlete_age FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d", $next['event_id']
+    )) === 38, 'RunSignup used the wrong age for the 1999 edition.');
+    check_import((bool) wp_trash_post($earlier), 'Could not test recoverable event.');
+    $again = $registration->import_race_results(22, ['event_id' => 33]);
+    check_import(!$again['success'] && $again['event_id'] === $earlier, 'Trashed race duplicated.');
+    check_import((bool) wp_untrash_post($earlier), 'Could not restore event.');
+    check_import((int) $wpdb->get_var($wpdb->prepare(
+        "SELECT id FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d", $earlier
+    )) === (int) $original['id'], 'Restoring the race changed its result.');
+    check_import(did_action('pausatf_results_imported') === $notices + 4, 'Unexpected edition notices.');
+} finally {
+    remove_filter('pre_http_request', $feed);
+    remove_filter('pre_option_pausatf_runsignup_api_key', $client_option);
+    remove_filter('pre_option_pausatf_runsignup_api_secret', $client_option);
+}
+
 // The upload form supplies only a filename. A renamed retry has the same bytes.
 $upload = str_replace('Replacement', 'Undated ' . wp_generate_uuid4(), $corrected);
 $reject_existing = static fn(bool $empty, array $post): bool => $empty || !empty($post['ID']);

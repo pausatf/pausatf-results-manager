@@ -4,17 +4,7 @@
  */
 
 namespace {
-    if (!function_exists('get_post_meta')) {
-        function get_post_meta($post_id, $key = '', $single = false) {
-            return $GLOBALS['pausatf_test_post_meta'][$post_id][$key] ?? '';
-        }
-    }
-    if (!function_exists('update_post_meta')) {
-        function update_post_meta($post_id, $key, $value) {
-            $GLOBALS['pausatf_test_post_meta'][$post_id][$key] = $value;
-            return true;
-        }
-    }
+    require_once __DIR__ . '/fixtures/import-posts.php';
 }
 
 namespace PAUSATF\Results\Tests {
@@ -116,13 +106,14 @@ namespace PAUSATF\Results\Tests {
 
         public function test_runsignup_keeps_fractions_and_rounds_up(): void {
             $client = (new \ReflectionClass(RunSignUpIntegration::class))->newInstanceWithoutConstructor();
-            $save = new \ReflectionMethod($client, 'save_results');
-            $save->invoke($client, 30, [
-                ['clock_time' => '1:02:03.4', 'chip_time' => '1:01:59.9', 'place' => 1, 'user' => ['first_name' => 'B', 'last_name' => 'Runner']],
-            ]);
+            $map = new \ReflectionMethod($client, 'map_result');
+            $row = $map->invoke($client, [
+                'clock_time' => '1:02:03.4', 'chip_time' => '1:01:59.9', 'place' => 1,
+                'user' => ['first_name' => 'B', 'last_name' => 'Runner'],
+            ], PlacementTime::GUN, new \DateTimeImmutable('1998-04-25'));
 
-            self::assertSame(3724, $GLOBALS['wpdb']->rows[0]['time_seconds']);
-            self::assertSame('1:02:03.4', $GLOBALS['wpdb']->rows[0]['time_display']);
+            self::assertSame(3724, $row['time_seconds']);
+            self::assertSame('1:02:03.4', $row['time_display']);
         }
 
         /** @return list<array<string, mixed>> */

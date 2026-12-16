@@ -15,15 +15,18 @@ function add_option($key, $value, $deprecated, $autoload) {
 }
 function delete_option($key) { unset($GLOBALS['locks'][$key]); }
 function get_post_stati() { return ['draft', 'publish', 'trash']; }
+function update_meta_cache($type, $ids) { $GLOBALS['primed_meta'][] = $ids; }
 function get_posts($args) {
     $q = $GLOBALS['wpdb']->db->prepare('SELECT post_id FROM wp_postmeta WHERE meta_key = ? AND meta_value = ?');
     $q->execute([$args['meta_key'], $args['meta_value']]);
-    return $q->fetchAll(\PDO::FETCH_COLUMN);
+    $ids = $q->fetchAll(\PDO::FETCH_COLUMN);
+    return array_values(array_filter($ids, static fn($id) => get_post_status($id) !== 'trash'
+        || (is_array($args['post_status']) && in_array('trash', $args['post_status'], true))));
 }
 function get_post_meta($id, $key, $single) {
     $q = $GLOBALS['wpdb']->db->prepare('SELECT meta_value FROM wp_postmeta WHERE post_id = ? AND meta_key = ?');
     $q->execute([$id, $key]);
-    return $q->fetchColumn();
+    return $single ? $q->fetchColumn() : $q->fetchAll(\PDO::FETCH_COLUMN);
 }
 function delete_post_meta($id, $key) {
     $GLOBALS['wpdb']->db->prepare('DELETE FROM wp_postmeta WHERE post_id = ? AND meta_key = ?')->execute([$id, $key]);
@@ -36,14 +39,15 @@ function update_post_meta($id, $key, $value) {
 function current_time($type) { return '2026-12-15 00:00:00'; }
 function is_wp_error($value) { return false; }
 function wp_insert_post($args, $error = false) {
+    $id = 43 + count($GLOBALS['created']);
     $GLOBALS['created'][] = $args;
-    $GLOBALS['wpdb']->db->prepare('INSERT INTO wp_posts VALUES (43, ?, ?)')->execute([$args['post_type'], $args['post_status']]);
+    $GLOBALS['wpdb']->db->prepare('INSERT INTO wp_posts VALUES (?, ?, ?)')->execute([$id, $args['post_type'], $args['post_status']]);
     foreach ($args['meta_input'] as $key => $value) {
         if (($GLOBALS['drop_meta'] ?? '') !== $key) {
-            update_post_meta(43, $key, $value);
+            update_post_meta($id, $key, $value);
         }
     }
-    return 43;
+    return $id;
 }
 function wp_update_post($args, $error = false) {
     if (!empty($GLOBALS['reject_publish'])) {
@@ -68,10 +72,10 @@ function user_can($user, $cap) { return $GLOBALS['director'] && $cap === 'pausat
 function current_user_can($cap) { return $GLOBALS['upload'] && $cap === 'upload_files'; }
 function wp_specialchars_decode($text, $mode) { return htmlspecialchars_decode($text, $mode); }
 function get_post($id) {
-    if ($id === 43 && isset($GLOBALS['created'][0])) {
+    if ($id >= 43 && isset($GLOBALS['created'][$id - 43])) {
         return (object) [
             'post_author' => 17, 'post_type' => 'pausatf_event', 'post_status' => get_post_status($id),
-            'post_title' => stripslashes($GLOBALS['created'][0]['post_title']), 'post_content' => '', 'post_excerpt' => '',
+            'post_title' => stripslashes($GLOBALS['created'][$id - 43]['post_title']), 'post_content' => '', 'post_excerpt' => '',
         ];
     }
     return (object) [

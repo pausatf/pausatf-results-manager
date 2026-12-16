@@ -11,6 +11,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 ### Fixed
 
 - Directory imports now read the selected folder literally, including brackets in its name. They distinguish missing folders from empty folders and preserve the CLI execution limit.
+- [RunSignup imports](docs/reference.md#runsignup-imports) use the selected event date and a single public result set. They check all pages before publication and keep separate editions and distances distinct.
 - [UltraSignup imports](docs/reference.md#ultrasignup-imports) reject partial tables and invalid times, retain original cell text and verify race metadata before publication. A retry preserves existing results.
 - [Timing imports](docs/reference.md#timing-system-imports) check complete feeds and save rows before publishing. Retrying a failed publication preserves the saved results. Repeated race IDs require review.
 - The [Race Director Portal](docs/reference.md#director-portal) now supports draft submission, event renaming, result uploads and event navigation from the dashboard and shortcode.
