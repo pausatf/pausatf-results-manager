@@ -21,6 +21,13 @@ class ParserTable implements ParserInterface {
     private const PRIORITY = 20;
     private const ID = 'table';
 
+    // Require a month and a day/year separator so "CA 94612" remains part of the venue.
+    private const MONTH_DAY = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?'
+        . '|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)'
+        . '\.? \d{1,2}';
+    private const YEAR = '(?:,\s*|\s+)\d{4}';
+    private const ORDINAL = '(?:st|nd|rd|th)';
+
     public function get_priority(): int {
         return self::PRIORITY;
     }
@@ -63,7 +70,7 @@ class ParserTable implements ParserInterface {
     }
 
     /**
-     * Extract event name, date, location from HTML
+     * Extract the event name and date from HTML
      */
     private function parse_event_metadata(string $html, ParsedResults $results, bool $background): void {
         // Try to find event name in headers/titles
@@ -73,10 +80,10 @@ class ParserTable implements ParserInterface {
 
         // Look for date patterns
         $date_patterns = [
-            '/(\w+ \d{1,2},?\s*\d{4})/i',                    // November 10, 2024
-            '/(\d{1,2}\/\d{1,2}\/\d{2,4})/',                 // 11/10/2024
-            '/(\d{4}-\d{2}-\d{2})/',                         // 2024-11-10
-            '/(\w+ \d{1,2}(?:st|nd|rd|th)?,?\s*\d{4})/i',   // November 10th, 2024
+            '~\b(' . self::MONTH_DAY . self::YEAR . ')\b~i',
+            '/(\d{1,2}\/\d{1,2}\/\d{2,4})/',
+            '/(\d{4}-\d{2}-\d{2})/',
+            '~\b(' . self::MONTH_DAY . self::ORDINAL . self::YEAR . ')\b~i',
         ];
 
         foreach ($date_patterns as $pattern) {
@@ -98,11 +105,96 @@ class ParserTable implements ParserInterface {
                 }
             }
         }
+    }
 
-        // Try to find location
-        if (preg_match('/(?:in |at |location:|venue:)\s*([A-Z][a-z]+(?:[\s,]+[A-Z][a-z]+)*)/i', $html, $matches)) {
-            $results->event_location = trim($matches[1]);
+    /**
+     * Read only the report preamble. Keep inline formatting within a line,
+     * but never join a venue to a timing link or the next field.
+     *
+     * @return \Generator<string, string>
+     */
+    private function report_lines(DOMXPath $xpath, ?\DOMNode $boundary): \Generator {
+        $axis = $boundary ? 'preceding::node()' : '//node()';
+        $nodes = $xpath->query($axis . '[self::text() or self::br or self::a]', $boundary);
+        if (!$nodes) {
+            return;
         }
+
+        $block = null;
+        $text = '';
+        foreach ($nodes as $node) {
+            $parent = self::visible_block($node);
+            if (!$parent) {
+                continue;
+            }
+            if ($parent !== $block || $node->nodeType !== XML_TEXT_NODE) {
+                if ($text !== '' && $block) {
+                    yield $block->nodeName => $text;
+                }
+                $text = '';
+                $block = $parent;
+            }
+            if ($node->nodeType === XML_TEXT_NODE) {
+                $text .= $node->textContent;
+            }
+        }
+        if ($text !== '' && $block) {
+            yield $block->nodeName => $text;
+        }
+    }
+
+    private static function visible_block(\DOMNode $node): ?\DOMNode {
+        $block = null;
+        for ($parent = $node->parentNode; $parent instanceof \DOMElement; $parent = $parent->parentNode) {
+            if (in_array($parent->nodeName, ['a', 'nav', 'footer', 'script', 'style', 'template', 'noscript'], true)
+                || $parent->hasAttribute('hidden') || $parent->getAttribute('aria-hidden') === 'true'
+                || $parent->getAttribute('role') === 'navigation'
+                || preg_match('/(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i', $parent->getAttribute('style'))) {
+                return null;
+            }
+            if (!$block && !in_array($parent->nodeName, ['b', 'strong', 'i', 'em', 'u', 'span', 'font', 'small'], true)) {
+                $block = $parent;
+            }
+        }
+        return $block ?? $node->parentNode;
+    }
+
+    /** Prefer a printed venue over a city inferred from the event heading. */
+    private function event_location(DOMXPath $xpath, ?\DOMNode $boundary): ?string {
+        $title = '';
+        $heading = '';
+        foreach ($this->report_lines($xpath, $boundary) as $tag => $text) {
+            $line = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+            if ($tag === 'title') {
+                $title = $line;
+                continue;
+            }
+            if (preg_match('/^\h*(?:location|venue):\h*(\S[^\r\n]*)/imu', $text, $match)) {
+                return self::venue_field($match[1]);
+            }
+            if ($heading === '' && ($tag === 'h1' || $tag === 'h2')) {
+                $heading = $line;
+            }
+        }
+
+        // PA overall reports repeat the exact event name, which may itself contain commas.
+        if (preg_match('/^\d{4} (.+?) - Overall Results$/i', $title, $match)
+            && str_starts_with($heading, $match[1] . ',')) {
+            return self::venue_field(substr($heading, strlen($match[1]) + 1));
+        }
+        if (preg_match('/\b(?:at|in) (\p{Lu}[\p{L}\p{M} ,.\x27’-]*)$/u', $heading, $match)) {
+            return trim($match[1]);
+        }
+        return null;
+    }
+
+    private static function venue_field(string $value): ?string {
+        // Some reports put the date on the venue line. Keep state abbreviations after a comma.
+        $named = self::MONTH_DAY . self::ORDINAL . '?' . self::YEAR;
+        $date = '(?:' . $named . '|\d{1,2}/\d{1,2}/\d{2,4}|\d{4}-\d{2}-\d{2})';
+        $fields = preg_split('~\||,?\h+(?=date:|' . $date . '\b)~iu', $value, 2);
+        $venue = trim(preg_replace('/\h+/u', ' ', $fields[0] ?? '') ?? '');
+        return $venue !== '' ? $venue : null;
     }
 
     /**
@@ -115,6 +207,8 @@ class ParserTable implements ParserInterface {
         $dom = new DOMDocument();
         $dom->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
         $xpath = new DOMXPath($dom);
+
+        $first_result_header = null;
 
         // Find all tables
         $tables = $xpath->query('//table');
@@ -181,6 +275,7 @@ class ParserTable implements ParserInterface {
                 // Parse result row
                 $result = $this->parse_result_row($cell_values, $headers, $current_division, $current_sex);
                 if ($result) {
+                    $first_result_header ??= $rows ? $rows->item(0) : null;
                     $results->add_result($result);
                 } elseif (is_int($place_column) && preg_match('/^\d+\.?$/D', $cell_values[$place_column] ?? '')) {
                     // A numbered finisher must not silently disappear during replacement.
@@ -191,6 +286,9 @@ class ParserTable implements ParserInterface {
                 }
             }
         }
+
+        // Layout tables may precede the results and contain the printed venue.
+        $results->event_location = $this->event_location($xpath, $first_result_header ?? ($tables ? $tables->item(0) : null));
 
         // Extract unique divisions
         $results->divisions = array_unique(array_column($results->results, 'division'));
