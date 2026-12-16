@@ -105,8 +105,12 @@ final class DirectorPortalCest
             document.querySelector('.upload-form input[type=file]').files = file.files;
         JS);
         $I->click('.upload-form button[type=submit]');
-        $I->waitForElementVisible('.rd-notice[role=status]', 10);
-        $I->see('Imported 1 result. Skipped 1 repeated table heading.', '.rd-notice');
+        // Read the current DOM during the POST redirect instead of retaining an element that may be replaced.
+        $I->waitForJS(<<<'JS'
+            const notice = document.querySelector('.rd-notice[role="status"]');
+            return !!notice && notice.textContent.includes('Imported 1 result. Skipped 1 repeated table heading.')
+                && notice.getClientRects().length > 0;
+        JS, 10);
         $I->seeInDatabase('wp_pausatf_results', ['event_id' => $first, 'athlete_name' => 'First Runner']);
 
         // Also exercise the AJAX contract with a second, disjoint result.
