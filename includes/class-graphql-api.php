@@ -332,7 +332,7 @@ class GraphQLAPI {
 
         $results = $wpdb->get_results($wpdb->prepare(
             "SELECT r.* FROM {$table} r " . PublicResults::event_join()
-            . " WHERE {$where_sql} ORDER BY r.place, r.id LIMIT %d OFFSET %d",
+            . " WHERE {$where_sql} ORDER BY " . PublicResults::PLACE_ORDER . ' LIMIT %d OFFSET %d',
             ...$params
         ), ARRAY_A);
 

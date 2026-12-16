@@ -293,7 +293,7 @@ class DataExporter {
                   FROM {$table} r
                   " . PublicResults::event_join() . "
                   WHERE {$where_clause}
-                  ORDER BY r.place ASC, r.id ASC";
+                  ORDER BY " . PublicResults::PLACE_ORDER;
 
         // Keep the existing archive-wide bound. A single event needs every finisher.
         if (!$event_id) {

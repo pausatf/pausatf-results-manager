@@ -383,7 +383,7 @@ class ClubManager {
         $match = $this->club_match($name);
         $from = "FROM {$wpdb->prefix}pausatf_results r " . PublicResults::event_join() . " WHERE $match";
         $entries = $wpdb->get_results($wpdb->prepare(
-            "SELECT r.id, r.event_id $from ORDER BY r.place, r.id", $name
+            "SELECT r.id, r.event_id $from ORDER BY " . PublicResults::PLACE_ORDER, $name
         ), 'ARRAY_A') ?: [];
         $days = $this->competition_days($entries);
         // A stable sort retains place and result ID order for ties on the same day.

@@ -414,7 +414,7 @@ class RDFExporter {
         // Include results for this event
         global $wpdb;
         $results = $wpdb->get_results($wpdb->prepare(
-            PublicResults::linked_data_select() . ' WHERE r.event_id = %d ORDER BY r.place, r.id',
+            PublicResults::linked_data_select() . ' WHERE r.event_id = %d ORDER BY ' . PublicResults::PLACE_ORDER,
             $id
         ));
 

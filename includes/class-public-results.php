@@ -10,6 +10,9 @@ if (!defined('ABSPATH')) {
 }
 
 final class PublicResults {
+    /** Finishing order. Rows without a place, such as DNF, come last. */
+    public const PLACE_ORDER = 'r.place IS NULL, r.place, r.id';
+
     private const PUBLIC_EVENT = "p.post_type = 'pausatf_event' AND p.post_status = 'publish' AND LENGTH(p.post_password) = 0";
 
     // Older installations may not have sex or sex_listed until the next admin visit.
@@ -206,7 +209,7 @@ final class PublicResults {
     public static function table_summary(int $event_id, string $division): array {
         [$from, $params] = self::row_query($event_id, $division, '', '');
         $groups = self::select_rows(
-            "SELECT r.division, COUNT(*) AS total $from GROUP BY r.division ORDER BY MIN(r.place), MIN(r.id)",
+            "SELECT r.division, COUNT(*) AS total $from GROUP BY r.division ORDER BY MIN(r.place) IS NULL, MIN(r.place), MIN(r.id)",
             $params
         );
         $divisions = [];
@@ -251,10 +254,10 @@ final class PublicResults {
                 + CASE WHEN LENGTH(r.time_display) - LENGTH(REPLACE(r.time_display, ':', '')) = 2
                     THEN 3600 * SUBSTRING_INDEX(r.time_display, ':', 1) ELSE 0 END
             WHEN TRIM(COALESCE(r.time_display, '')) = '' AND r.time_seconds > 0 THEN r.time_seconds END AS elapsed" : '';
-        $order = $sort === 'division' ? 'r.division, r.place, r.id' : 'r.place, r.id';
+        $order = $sort === 'division' ? 'r.division, ' . self::PLACE_ORDER : self::PLACE_ORDER;
         if ($column !== '') {
             $direction = str_starts_with($sort, '-') ? 'DESC' : 'ASC';
-            $order = "$column IS NULL, $column $direction, r.place, r.id";
+            $order = "$column IS NULL, $column $direction, " . self::PLACE_ORDER;
         }
         $params[] = $limit;
         $params[] = $offset;
@@ -297,7 +300,7 @@ final class PublicResults {
         $params[] = $limit;
         $params[] = $offset;
         $rows = self::select_rows(
-            "SELECT r.* $from ORDER BY r.place, r.id LIMIT %d OFFSET %d",
+            "SELECT r.* $from ORDER BY " . self::PLACE_ORDER . ' LIMIT %d OFFSET %d',
             $params
         );
         return self::project($rows);
