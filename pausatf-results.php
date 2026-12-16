@@ -83,8 +83,7 @@ final class Plugin {
 
         // Create custom database tables (core - always needed)
         require_once PAUSATF_RESULTS_DIR . 'includes/class-listed-sex.php';
-        $this->create_tables();
-        update_option(ListedSex::SCHEMA_OPTION, ListedSex::SCHEMA_VERSION);
+        self::install_core_tables();
 
         // Create additional tables from components (conditionally based on features)
         if (FeatureManager::is_enabled('records_database')) {
@@ -287,7 +286,8 @@ final class Plugin {
         ]);
     }
 
-    private function create_tables(): void {
+    /** @internal Activation, in-place upgrades and Tools repairs must create the same columns. */
+    public static function install_core_tables(): bool {
         global $wpdb;
         $charset_collate = $wpdb->get_charset_collate();
 
@@ -340,9 +340,29 @@ final class Plugin {
             KEY status (status)
         ) $charset_collate;";
 
-        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        if (!function_exists('dbDelta')) {
+            require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        }
         dbDelta($sql_results);
         dbDelta($sql_imports);
+
+        // dbDelta describes the proposed changes even if a statement failed.
+        // Check the columns missing from older repairs before marking an upgrade.
+        foreach ([$table_results => ['sex', 'sex_listed'], $table_imports => ['event_id', 'parser', 'updated_at']] as $table => $required) {
+            $columns = $wpdb->get_col("SHOW COLUMNS FROM `{$table}`");
+            if ($wpdb->last_error !== '' || !$columns) {
+                return false;
+            }
+            if (array_diff($required, $columns)) {
+                if ($table === $table_results && ListedSex::schema_ready()) {
+                    // A previous repair can leave a current option on an older table.
+                    update_option(ListedSex::SCHEMA_OPTION, 0);
+                }
+                return false;
+            }
+        }
+        update_option(ListedSex::SCHEMA_OPTION, ListedSex::SCHEMA_VERSION);
+        return ListedSex::schema_ready();
     }
 
     /** Run non-destructive schema upgrades for sites upgraded without reactivation. */
@@ -354,9 +374,9 @@ final class Plugin {
         $installed = get_option('pausatf_results_version', '0');
         // The schema option lets a column be added without a release version bump.
         if (version_compare($installed, PAUSATF_RESULTS_VERSION, '<') || !ListedSex::schema_ready()) {
-            $this->create_tables();
-            update_option('pausatf_results_version', PAUSATF_RESULTS_VERSION);
-            update_option(ListedSex::SCHEMA_OPTION, ListedSex::SCHEMA_VERSION);
+            if (self::install_core_tables()) {
+                update_option('pausatf_results_version', PAUSATF_RESULTS_VERSION);
+            }
         }
     }
 

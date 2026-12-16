@@ -28,7 +28,8 @@ $GLOBALS['wpdb']->db->exec("
     CREATE TABLE wp_posts (ID INTEGER PRIMARY KEY, post_status TEXT, post_type TEXT, post_password TEXT COLLATE RTRIM);
     CREATE TABLE wp_postmeta (meta_id INTEGER PRIMARY KEY, post_id INTEGER, meta_key TEXT, meta_value TEXT COLLATE NOCASE);
     CREATE TABLE wp_pausatf_results (id INTEGER PRIMARY KEY, event_id INTEGER, athlete_name TEXT,
-        bib TEXT, division TEXT, place INTEGER, time_display TEXT, club TEXT);
+        bib TEXT, division TEXT, place INTEGER, time_display TEXT, club TEXT, division_place INTEGER,
+        athlete_age INTEGER, time_seconds INTEGER, pace TEXT, points TEXT, payout TEXT);
     CREATE INDEX event_id ON wp_pausatf_results(event_id);
     INSERT INTO wp_pausatf_imports (id, source_url, status, records_imported) VALUES
         (1, 'https://example.test/data/2001/Spring.html', 'completed', 3),
@@ -37,9 +38,9 @@ $GLOBALS['wpdb']->db->exec("
         (4, 'https://example.test/data/2002/Old.htm', 'pending', 2);
     INSERT INTO wp_posts VALUES (9, 'publish', 'pausatf_event', '');
     INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (9, '_pausatf_source_url', 'https://example.test/data/2001/Spring.html');
-    INSERT INTO wp_pausatf_results VALUES
-        (1, 9, 'Bea Runner', NULL, 'Open', 2, '17:30', NULL),
-        (2, 9, 'Ann Runner', NULL, 'Open', 1, '17:00', NULL);
+    INSERT INTO wp_pausatf_results (id, event_id, athlete_name, bib, division, place, time_display, club, time_seconds) VALUES
+        (1, 9, 'Bea Runner', NULL, 'Open', 2, '17:30', NULL, 1050),
+        (2, 9, 'Ann Runner', NULL, 'Open', 1, '17:00', NULL, 1020);
 ");
 
 function update_meta_cache($type, $ids) { return []; }

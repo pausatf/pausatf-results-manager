@@ -12,6 +12,7 @@ namespace PAUSATF\Results\Admin;
 use PAUSATF\Results\AthleteDatabase;
 use PAUSATF\Results\EventSummaryCache;
 use PAUSATF\Results\FeatureManager;
+use PAUSATF\Results\Plugin;
 use PAUSATF\Results\SyncScheduler;
 
 if (!defined('ABSPATH')) {
@@ -447,61 +448,10 @@ class AdminSettings {
     public static function ajax_repair_tables(): void {
         self::verify_nonce();
 
-        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-
-        $tables_created = [];
-
-        // Core tables
-        global $wpdb;
-        $charset_collate = $wpdb->get_charset_collate();
-
-        // Results table
-        $table_results = $wpdb->prefix . 'pausatf_results';
-        $sql_results = "CREATE TABLE $table_results (
-            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-            event_id bigint(20) unsigned NOT NULL,
-            athlete_id bigint(20) unsigned DEFAULT NULL,
-            athlete_name varchar(255) NOT NULL,
-            athlete_age smallint unsigned DEFAULT NULL,
-            place smallint unsigned DEFAULT NULL,
-            division varchar(50) DEFAULT NULL,
-            division_place smallint unsigned DEFAULT NULL,
-            time_seconds int unsigned DEFAULT NULL,
-            time_display varchar(20) DEFAULT NULL,
-            points decimal(10,2) DEFAULT NULL,
-            payout decimal(10,2) DEFAULT NULL,
-            club varchar(100) DEFAULT NULL,
-            bib varchar(20) DEFAULT NULL,
-            pace varchar(20) DEFAULT NULL,
-            raw_data text DEFAULT NULL,
-            created_at datetime DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY event_id (event_id),
-            KEY athlete_id (athlete_id),
-            KEY athlete_name (athlete_name(100)),
-            KEY division (division),
-            KEY place (place)
-        ) $charset_collate;";
-        dbDelta($sql_results);
-        $tables_created[] = 'pausatf_results';
-
-        // Imports table
-        $table_imports = $wpdb->prefix . 'pausatf_imports';
-        $sql_imports = "CREATE TABLE $table_imports (
-            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-            source_url varchar(500) NOT NULL,
-            source_file varchar(255) DEFAULT NULL,
-            status enum('pending','processing','completed','failed') DEFAULT 'pending',
-            records_imported int unsigned DEFAULT 0,
-            error_message text DEFAULT NULL,
-            imported_at datetime DEFAULT NULL,
-            created_at datetime DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (id),
-            KEY source_url (source_url(255)),
-            KEY status (status)
-        ) $charset_collate;";
-        dbDelta($sql_imports);
-        $tables_created[] = 'pausatf_imports';
+        if (!Plugin::install_core_tables()) {
+            wp_send_json_error(__('Could not verify the results and import tables. Check the database permissions and retry.', 'pausatf-results'));
+        }
+        $tables_created = ['pausatf_results', 'pausatf_imports'];
 
         // Feature-specific tables
         if (FeatureManager::is_enabled('records_database') && class_exists('PAUSATF\\Results\\RecordsDatabase')) {
