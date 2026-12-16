@@ -53,8 +53,9 @@ function current_user_can($permission) {
     return $GLOBALS['settings_admin'] && $permission === 'manage_options';
 }
 
-function wp_die($message, $title, $options) {
-    throw new RuntimeException($message, $options['response']);
+function wp_die($message = '', $title = '', $args = []) {
+    $status = is_int($args) ? $args : ($args['response'] ?? 500);
+    throw new RuntimeException($message, is_int($title) ? $title : $status);
 }
 
 function wp_get_session_token() {
@@ -73,16 +74,29 @@ function wp_verify_nonce($nonce, $action) {
     return wp_create_nonce($action) === $nonce;
 }
 
-function wp_nonce_field($action) {
-    echo '<input type="hidden" name="_wpnonce" value="' . esc_attr(wp_create_nonce($action)) . '">';
+function wp_nonce_field($action = -1, $name = '_wpnonce', $referer = true, $display = true) {
+    $html = '<input type="hidden" name="' . esc_attr($name) . '" value="' . esc_attr(wp_create_nonce($action)) . '">';
+    if ($referer) {
+        $html .= '<input type="hidden" name="_wp_http_referer" value="' . esc_attr($_SERVER['REQUEST_URI'] ?? '') . '">';
+    }
+    if ($display) {
+        echo $html;
+    }
+    return $html;
 }
 
 function admin_url($path) {
     return 'https://example.test/wordpress/wp-admin/' . $path;
 }
 
-function add_query_arg($key, $value) {
-    return '?' . $key . '=' . $value;
+function add_query_arg(...$args) {
+    $changes = is_array($args[0]) ? $args[0] : [$args[0] => $args[1]];
+    $url = $args[is_array($args[0]) ? 1 : 2] ?? false;
+    $uri = $url === false ? ($_SERVER['REQUEST_URI'] ?? '') : $url;
+    [$path, $query] = array_pad(explode('?', $uri, 2), 2, '');
+    parse_str($query, $current);
+    $params = array_filter(array_replace($current, $changes), static fn($value) => $value !== false);
+    return $params ? $path . '?' . http_build_query($params) : $path;
 }
 
 function sanitize_key($key) {
