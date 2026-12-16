@@ -153,7 +153,8 @@ wp eval "
     'rest_api' => true,
     'rdf_support' => true,
     'csv_importer' => true,
-    'data_exporter' => true
+    'data_exporter' => true,
+    'race_director_portal' => true
 );
 update_option('pausatf_features', \$features);
 echo 'Features enabled!';

@@ -113,14 +113,14 @@ jobs:
           wp eval 'if (true !== apply_filters("pre_wp_mail", null, [])) { WP_CLI::error("Mail suppression not loaded."); }'
           wp plugin activate pausatf-results-manager
           wp option update permalink_structure '/%postname%/'
-          wp eval 'update_option("pausatf_features", ["runsignup_integration" => true, "rest_api" => true, "rdf_support" => true, "club_manager" => true, "records_database" => true, "ranking_system" => true, "performance_tracker" => true, "csv_importer" => true, "data_exporter" => true]);'
+          wp eval 'update_option("pausatf_features", ["runsignup_integration" => true, "rest_api" => true, "rdf_support" => true, "club_manager" => true, "records_database" => true, "ranking_system" => true, "performance_tracker" => true, "csv_importer" => true, "data_exporter" => true, "race_director_portal" => true]);'
           wp post create --post_type=pausatf_event --post_title="E2E Test Event" --post_status=publish --meta_input='{"_pausatf_event_date":"2025-01-01","_pausatf_event_location":"Test Track"}' --porcelain
           wp rewrite flush
 
       - name: Provision REST authorization fixtures
         run: |
           auth_json="$(wp eval-file "$GITHUB_WORKSPACE/tests/e2e/scripts/provision-rest-auth.php" --path=/tmp/wordpress)"
-          for role in administrator subscriber; do
+          for role in administrator subscriber race_director; do
             password="$(jq -r ".${role}.password" <<< "$auth_json")"
             echo "::add-mask::$password"
           done

@@ -78,8 +78,8 @@ vendor/bin/codecept run acceptance
 REST API and SPARQL endpoint tests.
 
 The import permission test provisions disposable WordPress application passwords
-for an administrator and a subscriber, checks both import routes over HTTP, then
-revokes the passwords and removes the subscriber.
+for an administrator, subscriber and race director, checks both import routes over
+HTTP, then revokes the passwords and removes the temporary users.
 
 ```bash
 # Docker, from the repository root
