@@ -3,9 +3,10 @@
 namespace PAUSATF\Results\Tests;
 
 final class PublicResultsWpdb {
-    public string $last_error = '';
     public int $queries = 0;
     public ?\Closure $before_results = null;
+    public string $last_error = '';
+    public object $dbh;
     public string $last_query = '';
     public string $prefix = 'wp_';
     public string $posts = 'wp_posts';
@@ -47,6 +48,9 @@ final class PublicResultsWpdb {
 
     public function get_var(string $sql): mixed {
         ++$this->queries;
+        if (str_starts_with($sql, 'SELECT ENGINE FROM information_schema.tables')) {
+            return 'InnoDB';
+        }
         if ($sql === "SHOW COLUMNS FROM wp_pausatf_imports LIKE 'event_id'") {
             return $this->db->query("SELECT name FROM pragma_table_info('wp_pausatf_imports') WHERE name='event_id'")->fetchColumn();
         }

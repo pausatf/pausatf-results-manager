@@ -37,9 +37,6 @@ class SyncScheduler {
 
         // Custom schedule
         add_filter('cron_schedules', [$this, 'add_schedules']);
-
-        // AJAX handlers
-        add_action('wp_ajax_pausatf_bulk_create_athletes', [$this, 'ajax_bulk_create_athletes']);
     }
 
     /**
@@ -205,22 +202,9 @@ class SyncScheduler {
         return false;
     }
 
-    /**
-     * AJAX handler for bulk athlete creation
-     */
+    /** Retain the legacy callable for integrations. AdminSettings owns the action. */
     public function ajax_bulk_create_athletes(): void {
-        check_ajax_referer('pausatf_ajax');
-
-        if (!current_user_can('manage_options')) {
-            wp_send_json_error('Permission denied');
-        }
-
-        $min_events = get_option('pausatf_min_events_for_athlete', 3);
-
-        $athlete_db = new AthleteDatabase();
-        $result = $athlete_db->bulk_create_athletes($min_events);
-
-        wp_send_json_success($result);
+        Admin\AdminSettings::ajax_bulk_create_athletes();
     }
 
     /**

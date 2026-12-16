@@ -708,6 +708,83 @@ check_import($changed && $corrected_page['results'][0]['event_date'] === '2026-0
     'Paged history missed a concurrent calendar correction.');
 wp_set_current_user(get_user_by('login', 'archive-producer')->ID);
 
+// Run last. The tool processes all eligible names on this isolated site.
+$bulk = new \PAUSATF\Results\AthleteDatabase();
+$bulk_table = $wpdb->prefix . 'pausatf_results';
+$bulk_name = "D'Arcy Fixture";
+$bulk_links = static fn(): array => $wpdb->get_col($wpdb->prepare(
+    "SELECT athlete_id FROM {$bulk_table} WHERE athlete_name = %s ORDER BY id", $bulk_name
+));
+$bulk_races = [];
+foreach (['publish', 'publish', 'draft', 'publish'] as $index => $status) {
+    $race = wp_insert_post([
+        'post_type' => 'pausatf_event', 'post_title' => 'Bulk event ' . $index, 'post_status' => $status,
+    ], true);
+    check_import(is_int($race) && $race > 0, 'Could not create bulk event.');
+    if ($index < 2) {
+        $bulk_races[] = $race;
+    } elseif ($index === 3) {
+        check_import($wpdb->update($wpdb->posts, ['post_password' => ' '], ['ID' => $race]) === 1,
+            'Could not set a nonempty event password.');
+    }
+    foreach ([$bulk_name, 'Claim Fixture'] as $name) {
+        check_import($wpdb->insert($bulk_table, ['event_id' => $race, 'athlete_name' => $name,
+            'division' => 'Bulk Division ' . $index]) === 1, 'Could not create bulk performance.');
+    }
+}
+$prior = $wpdb->get_results("SELECT * FROM {$bulk_table} WHERE athlete_name = 'Claim Fixture' ORDER BY id", ARRAY_A);
+// Another request holds the site lock. Do not create any drafts until it leaves.
+$writer = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+$bulk_lock = 'pausatf-bulk-' . substr(hash('sha256', DB_NAME . ':' . $wpdb->posts), 0, 48);
+try {
+    check_import((int) $writer->get_var($writer->prepare('SELECT GET_LOCK(%s, 0)', $bulk_lock)) === 1,
+        'Second connection could not acquire the bulk lock.');
+    $busy = $bulk->bulk_create_athletes(2);
+    check_import($busy['created'] === 0 && count($busy['errors']) === 1 && $bulk_links() === [null, null, null, null],
+        'A competing bulk run changed results while the lock was held.');
+} finally {
+    $writer->get_var($writer->prepare('SELECT RELEASE_LOCK(%s)', $bulk_lock));
+    $writer->close();
+}
+$bulk_report = $bulk->bulk_create_athletes(2);
+$linked = $bulk_links();
+check_import(!$bulk_report['errors'] && count($linked) === 4 && (int) $linked[0] > 0 && $linked[0] === $linked[1]
+    && $linked[2] === null && $linked[3] === null
+    && wp_get_object_terms((int) $linked[0], 'pausatf_division', ['fields' => 'names']) === ['Bulk Division 0', 'Bulk Division 1']
+    && PublicResults::post((int) $linked[0], 'pausatf_athlete')?->post_title === $bulk_name,
+    'Bulk creation lost an eligible performance or linked a nonpublic result.');
+check_import($bulk->bulk_create_athletes(2)['created'] === 0 && $linked === $bulk_links(), 'Bulk retry changed links.');
+check_import($prior === $wpdb->get_results("SELECT * FROM {$bulk_table} WHERE athlete_name = 'Claim Fixture' ORDER BY id", ARRAY_A),
+    'Bulk creation reassigned a namesake or modified a linked result.');
+
+// Draft hooks run outside the transaction. A second connection can commit
+// an assignment during the save. Leave its winner and all other rows intact.
+$contested = 'Contested Bulk Fixture';
+foreach ($bulk_races as $race) {
+    check_import($wpdb->insert($bulk_table, ['event_id' => $race, 'athlete_name' => $contested]) === 1,
+        'Could not seed competing profile.');
+}
+$writer = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+$winner = (int) $linked[0];
+$assign = static function (int $id, WP_Post $post) use ($writer, $winner, $contested, $bulk_table, $bulk_races): void {
+    if ($post->post_title === $contested && $post->post_status === 'draft') {
+        check_import($writer->update($bulk_table, ['athlete_id' => $winner],
+            ['event_id' => $bulk_races[0], 'athlete_name' => $contested]) === 1, 'Competing link failed.');
+    }
+};
+add_action('save_post_pausatf_athlete', $assign, 10, 2);
+try {
+    $stopped = $bulk->bulk_create_athletes(2);
+} finally {
+    remove_action('save_post_pausatf_athlete', $assign);
+    $writer->close();
+}
+$after = $wpdb->get_col($wpdb->prepare(
+    "SELECT athlete_id FROM {$bulk_table} WHERE athlete_name = %s ORDER BY id", $contested
+));
+check_import($stopped['created'] === 0 && count($stopped['errors']) === 1 && $after === [(string) $winner, null],
+    'Bulk publication missed a competing assignment or left partial links.');
+
 // The upload form supplies only a filename. A renamed retry has the same bytes.
 $upload = str_replace('Replacement', 'Undated ' . wp_generate_uuid4(), $corrected);
 $reject_existing = static fn(bool $empty, array $post): bool => $empty || !empty($post['ID']);

@@ -9,6 +9,7 @@
 
 namespace PAUSATF\Results\Admin;
 
+use PAUSATF\Results\AthleteDatabase;
 use PAUSATF\Results\EventSummaryCache;
 use PAUSATF\Results\FeatureManager;
 use PAUSATF\Results\Storage\ResultCorrections;
@@ -42,7 +43,7 @@ class AdminSettings {
      * @return true
      */
     private static function verify_nonce(): true {
-        if (!isset($_POST['_wpnonce']) || !wp_verify_nonce($_POST['_wpnonce'], 'pausatf_ajax')) {
+        if (!is_string($_POST['_wpnonce'] ?? null) || !wp_verify_nonce($_POST['_wpnonce'], 'pausatf_ajax')) {
             wp_send_json_error(__('Security check failed.', 'pausatf-results'));
         }
 
@@ -61,57 +62,21 @@ class AdminSettings {
             return;
         }
 
-        global $wpdb;
-
-        $min_events = get_option('pausatf_min_events_for_athlete', 3);
-        $table = $wpdb->prefix . 'pausatf_results';
-
-        // Find athletes with enough events who don't have profiles
-        $athletes = $wpdb->get_results($wpdb->prepare(
-            "SELECT athlete_name, COUNT(DISTINCT event_id) as event_count
-             FROM $table
-             WHERE athlete_id IS NULL
-             GROUP BY athlete_name
-             HAVING event_count >= %d",
-            $min_events
-        ));
-
-        $created = 0;
-
-        foreach ($athletes as $athlete) {
-            // Check if athlete post already exists
-            $existing = get_posts([
-                'post_type' => 'pausatf_athlete',
-                'title' => $athlete->athlete_name,
-                'posts_per_page' => 1,
-            ]);
-
-            if (empty($existing)) {
-                $post_id = wp_insert_post([
-                    'post_type' => 'pausatf_athlete',
-                    'post_title' => $athlete->athlete_name,
-                    'post_status' => 'publish',
-                ]);
-
-                if ($post_id && !is_wp_error($post_id)) {
-                    // Update results to link to this athlete
-                    $wpdb->update(
-                        $table,
-                        ['athlete_id' => $post_id],
-                        ['athlete_name' => $athlete->athlete_name]
-                    );
-                    $created++;
-                }
-            }
+        $type = get_post_type_object('pausatf_athlete');
+        if (!$type || !current_user_can($type->cap->create_posts) || !current_user_can($type->cap->publish_posts)) {
+            wp_send_json_error(__('Permission denied.', 'pausatf-results'));
         }
-
-        wp_send_json_success([
-            'message' => sprintf(
-                __('Created %d athlete profiles.', 'pausatf-results'),
-                $created
-            ),
-            'created' => $created,
-        ]);
+        $result = (new AthleteDatabase())->bulk_create_athletes((int) get_option('pausatf_min_events_for_athlete', 3));
+        /* translators: 1: published profiles, 2: skipped names, 3: names meeting the event threshold. */
+        $result['message'] = sprintf(
+            __('Profiles published: %1$d. Skipped: %2$d. Names meeting the threshold: %3$d.', 'pausatf-results'),
+            $result['created'], $result['skipped'], $result['total_eligible']
+        );
+        if ($result['errors']) {
+            $result['message'] .= ' ' . implode(' ', array_unique($result['errors']));
+            wp_send_json_error($result);
+        }
+        wp_send_json_success($result);
     }
 
     /**

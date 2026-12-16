@@ -54,34 +54,6 @@
         });
     });
 
-    // Bulk athlete creation
-    $('#pausatf-bulk-create-athletes').on('click', function() {
-        var $btn = $(this);
-        var $spinner = $btn.next('.spinner');
-
-        if (!confirm('This will create athlete profiles for all competitors with enough events. Continue?')) {
-            return;
-        }
-
-        $btn.prop('disabled', true);
-        $spinner.addClass('is-active');
-
-        $.post(pausatfResults.ajaxUrl, {
-            action: 'pausatf_bulk_create_athletes',
-            _wpnonce: pausatfResults.nonce
-        }, function(response) {
-            $btn.prop('disabled', false);
-            $spinner.removeClass('is-active');
-
-            if (response.success) {
-                alert('Created ' + response.data.created + ' athlete profiles.\n' +
-                      'Total eligible: ' + response.data.total_eligible);
-            } else {
-                alert('Error: ' + response.data);
-            }
-        });
-    });
-
     // Re-parse all events
     $('#pausatf-reparse-all').on('click', function() {
         if (!confirm('This will re-download and parse all previously imported events. This may take a long time. Continue?')) {

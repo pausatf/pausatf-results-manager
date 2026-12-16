@@ -12,6 +12,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 ### Fixed
 
 - Directory imports now read the selected folder literally, including brackets in its name. They distinguish missing folders from empty folders and preserve the CLI execution limit.
+- [Bulk athlete creation](docs/reference.md#bulk-athlete-profiles) submits once, preserves existing links and skips conflicting names and source identifiers.
 - Interactive tables reuse event counts and division labels until the next results write or cache expiry. Deleting an event's results now updates its stored count in the same transaction. Live REST result responses discourage caching.
 - Club profiles read published PAUSATF Membership entries, separate namesakes with different athlete IDs and fetch only the ten displayed athletes.
 - [Fixed-width HTML imports](docs/reference.md#fixed-width-html-results) preserve international names, displayed marks and decoded source lines across sections. A malformed numbered row stops the import before replacement.
