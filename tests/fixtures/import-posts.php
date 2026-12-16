@@ -1,21 +1,15 @@
 <?php
 /** Shared post state for the importer contract tests. */
-if (!function_exists('get_post_meta')) {
-    function get_post_meta($post_id, $key = '', $single = false) {
-        return $GLOBALS['pausatf_test_post_meta'][$post_id][$key] ?? '';
-    }
-}
-if (!function_exists('update_post_meta')) {
-    function update_post_meta($post_id, $key, $value) {
-        $GLOBALS['pausatf_test_post_meta'][$post_id][$key] = $value;
-        return true;
-    }
-}
 if (!function_exists('wp_insert_post')) {
     // Each new post gets the next ID from 100, so tests can tell events apart.
     function wp_insert_post($args, $wp_error = false) {
         $GLOBALS['pausatf_test_inserted_posts'][] = $args;
-        return 99 + count($GLOBALS['pausatf_test_inserted_posts']);
+        $id = 99 + count($GLOBALS['pausatf_test_inserted_posts']);
+        $GLOBALS['pausatf_test_post_status'][$id] = $args['post_status'] ?? 'draft';
+        foreach (($args['meta_input'] ?? []) as $key => $value) {
+            $GLOBALS['pausatf_test_post_meta'][$id][$key] = $value;
+        }
+        return $id;
     }
 }
 if (!function_exists('wp_update_post')) {
@@ -33,8 +27,22 @@ if (!function_exists('get_post_status')) {
         return $GLOBALS['pausatf_test_post_status'][$post] ?? 'publish';
     }
 }
+if (!function_exists('get_current_user_id')) {
+    function get_current_user_id() { return 17; }
+}
+if (!function_exists('wp_specialchars_decode')) {
+    function wp_specialchars_decode($text, $mode) { return htmlspecialchars_decode($text, $mode); }
+}
 if (!function_exists('get_post')) {
     function get_post($post_id) {
-        return null;
+        $post = $GLOBALS['pausatf_test_inserted_posts'][$post_id - 100] ?? null;
+        return $post === null ? null : (object) (['ID' => $post_id, 'post_status' => get_post_status($post_id)] + $post + [
+            'post_author' => 17, 'post_content' => '', 'post_excerpt' => '',
+        ]);
+    }
+}
+if (!function_exists('get_post_stati')) {
+    function get_post_stati() {
+        return ['draft', 'publish', 'trash'];
     }
 }

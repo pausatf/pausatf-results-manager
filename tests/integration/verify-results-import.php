@@ -226,6 +226,72 @@ check_import((int) get_post_meta($id, '_pausatf_result_count', true) === 1
 check_import(get_permalink($id) === $original_url && get_the_title($id) === 'Winter 5K'
     && get_post_status($id) === 'publish', 'Director upload changed the calendar post.');
 
+// No credentials or live network. Exercise WordPress publication and cache
+// invalidation with the same provider client and repository as site code.
+$timing = new class extends \PAUSATF\Results\Integrations\WebscorerClient {
+    public function get_race(string $race_id): ?array {
+        return ['id' => $race_id, 'name' => 'Winter 10K', 'date' => '1998-02-14'];
+    }
+
+    public function get_results(string $race_id): array {
+        return [
+            ['name' => 'Zoë Runner', 'bib' => '003', 'time' => '35:42', 'gender' => 'X'],
+            ['name' => 'Kai Runner', 'bib' => '007', 'time' => 'DNF'],
+        ];
+    }
+};
+$notices = did_action('pausatf_results_imported');
+$reject_publish = static fn(bool $empty, array $post): bool => $empty
+    || ($post['post_type'] === 'pausatf_event' && $post['post_status'] === 'publish');
+add_filter('wp_insert_post_empty_content', $reject_publish, 10, 2);
+try {
+    $failed = $timing->import_race('winter-98');
+} finally {
+    remove_filter('wp_insert_post_empty_content', $reject_publish);
+}
+$race = (int) ($failed['event_id'] ?? 0);
+check_import(!$failed['success'] && $race > 0 && get_post_status($race) === 'draft', 'Failed timing publication lost its draft.');
+check_import(get_post_meta($race, '_pausatf_event_date', true) === '1998-02-14', 'Race date changed.');
+check_import((int) get_post_meta($race, '_pausatf_result_count', true) === 2, 'Timing count missing.');
+check_import(did_action('pausatf_results_imported') === $notices, 'Draft notified listeners.');
+$read_race = static fn(): array => $wpdb->get_results($wpdb->prepare(
+    "SELECT * FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d ORDER BY id", $race
+), ARRAY_A);
+$stored = $read_race();
+check_import(count($stored) === 2 && $stored[0]['bib'] === '003', 'Timing result lost.');
+check_import(json_decode($stored[0]['raw_data'], true) === $timing->get_results('winter-98')[0], 'Timing source changed.');
+$retry = $timing->import_race('winter-98');
+check_import($retry['success'] && $retry['event_id'] === $race && get_post_status($race) === 'publish', 'Timing retry failed.');
+check_import(!metadata_exists('post', $race, '_pausatf_provider_pending'), 'Publication left a pending marker.');
+$race_url = get_permalink($race);
+$again = $timing->import_race('winter-98');
+check_import(!$again['success'] && $again['event_id'] === $race, 'Timing replay created another event.');
+check_import($read_race() === $stored && get_permalink($race) === $race_url, 'Timing retry changed IDs, sources or URL.');
+check_import(did_action('pausatf_results_imported') === $notices + 1, 'Timing retry sent the wrong number of notices.');
+
+check_import((bool) wp_trash_post($race), 'Could not trash the test race.');
+$trashed = $timing->import_race('winter-98');
+check_import(!$trashed['success'] && $trashed['event_id'] === $race, 'Trashed race was duplicated.');
+check_import((bool) wp_untrash_post($race) && $read_race() === $stored, 'Restored race lost results.');
+
+// Calendar listeners can change the competition day after the rows commit.
+$move_race = static function ($meta_id, $event_id, $key): void {
+    if ($key === '_pausatf_result_count') {
+        update_post_meta($event_id, '_pausatf_event_start', '2026-10-11 08:00:00');
+    }
+};
+add_action('added_post_meta', $move_race, 10, 3);
+try {
+    $moved = $timing->import_race('rescheduled');
+} finally {
+    remove_action('added_post_meta', $move_race);
+}
+$moved_id = (int) ($moved['event_id'] ?? 0);
+check_import(!$moved['success'] && $moved_id > 0 && get_post_status($moved_id) === 'draft', 'Published a rescheduled race.');
+check_import((int) get_post_meta($moved_id, '_pausatf_result_count', true) === 2, 'Lost the rescheduled results.');
+check_import(!$timing->import_race('rescheduled')['success'], 'Retry published on a different day.');
+check_import(did_action('pausatf_results_imported') === $notices + 1, 'Rescheduled draft notified listeners.');
+
 // The upload form supplies only a filename. A renamed retry has the same bytes.
 $upload = str_replace('Replacement', 'Undated ' . wp_generate_uuid4(), $corrected);
 $reject_existing = static fn(bool $empty, array $post): bool => $empty || !empty($post['ID']);

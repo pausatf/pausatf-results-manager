@@ -126,6 +126,16 @@ The forms work without JavaScript. With JavaScript, use **Event year** and **Eve
 
 The three authenticated `pausatf_rd_*` actions accept POST through `admin-post.php` for forms and `admin-ajax.php` for JSON. Include the matching hidden nonce from the current form. Reload before editing if another user has changed a draft. The AJAX create response retains `message`, `event_id` and `status`.
 
+### Timing system imports
+
+With `timing_systems` enabled, site code can call `$client->import_results($system, $race_id)` on a `TimingSystems` instance. The caller controls access. Use a trusted job or check the user's permission to create and publish events first. The supported feeds are `chronotrack`, `mylaps` and `webscorer`. RaceTab remains unavailable.
+
+The importer uses the timing system and race ID to find existing events. It checks the race and the entire response before creating a draft. It rejects repeated result IDs, exact repeats of rows with bibs, failed pages and inconsistent totals. Identical performances without identifiers can represent different finishers. MYLAPS reads up to 200 pages of 500 rows. ChronoTrack requests 5,000 rows and requires a matching total when the response reaches that limit. Check the provider's export if a response looks truncated.
+
+Results and counts commit together on InnoDB. Each result retains the provider fields in `raw_data`. Publication follows the commit. Only a published import sends `pausatf_results_imported`.
+
+If an import fails, inspect `error` and the returned `event_id` when present. The same user can retry the same feed in the same row order to finish an unchanged draft. A failed publication can leave all results in that draft. A retry checks the saved count and rows before publishing. If a calendar update changes the competition day, the results stay in draft. Restore a trashed event before reviewing it. Review changed drafts, existing events and reused race IDs manually. A repeat import cannot replace published results. If another import seems to be running, confirm the job has ended and inspect drafts and the provider ID before investigating a stale `pausatf_race_create_` option.
+
 ### Director uploads
 
 Choose one of your events and check its date before uploading. The portal reads the temporary file directly. Keep your original file separately. The server upload limit and a 10 MB portal limit both apply. CSV, HTML and Hy-Tek uploads append by default. **Replace existing results** requires a complete file and discards the previous live rows. Back up the event first. The portal preserves the event title, public URL and publication status.

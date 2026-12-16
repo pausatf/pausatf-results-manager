@@ -23,6 +23,17 @@ namespace {
             return '2026-01-01 00:00:00';
         }
     }
+    if (!function_exists('get_post_meta')) {
+        function get_post_meta($post_id, $key = '', $single = false) {
+            return $GLOBALS['pausatf_test_post_meta'][$post_id][$key] ?? '';
+        }
+    }
+    if (!function_exists('update_post_meta')) {
+        function update_post_meta($post_id, $key, $value) {
+            $GLOBALS['pausatf_test_post_meta'][$post_id][$key] = $value;
+            return true;
+        }
+    }
     require_once __DIR__ . '/fixtures/import-posts.php';
     if (!function_exists('delete_post_meta')) {
         function delete_post_meta($post_id, $key, $value = '') {
@@ -166,7 +177,7 @@ namespace PAUSATF\Results\Tests {
 
         protected function tearDown(): void {
             $GLOBALS['wpdb'] = $this->previous_wpdb;
-            unset($GLOBALS['pausatf_test_options'], $GLOBALS['pausatf_test_inserted_posts'], $GLOBALS['pausatf_test_post_meta'],
+            unset($GLOBALS['pausatf_test_updated_posts'], $GLOBALS['pausatf_test_post_status'], $GLOBALS['pausatf_test_options'], $GLOBALS['pausatf_test_inserted_posts'], $GLOBALS['pausatf_test_post_meta'],
                 $GLOBALS['pausatf_test_actions']);
         }
 

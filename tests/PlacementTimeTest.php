@@ -128,8 +128,8 @@ namespace PAUSATF\Results\Tests {
         /** @return list<array<string, mixed>> */
         private function import_chronotrack(int $event_id, array $results): array {
             $client = (new \ReflectionClass(ChronoTrackClient::class))->newInstanceWithoutConstructor();
-            (new \ReflectionMethod($client, 'save_results'))->invoke($client, $event_id, $results);
-            return $GLOBALS['wpdb']->rows;
+            $map = new \ReflectionMethod($client, 'map_result');
+            return array_map(static fn($row) => $map->invoke($client, $row, PlacementTime::basis($event_id)), $results);
         }
     }
 }

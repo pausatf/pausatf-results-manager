@@ -24,15 +24,7 @@ final class CsvImportTest extends TestCase {
         $GLOBALS['notifications'] = $GLOBALS['created'] = [];
         $this->db = new \Pdo\Sqlite('sqlite::memory:');
         $GLOBALS['wpdb'] = new CorrectionDb($this->db);
-        $this->db->exec("CREATE TABLE wp_posts (ID INTEGER PRIMARY KEY, post_type TEXT, post_status TEXT);
-            INSERT INTO wp_posts VALUES (42,'pausatf_event','publish'), (9,'post','publish'), (8,'pausatf_event','trash');
-            CREATE TABLE wp_postmeta (meta_id INTEGER PRIMARY KEY, post_id INTEGER, meta_key TEXT, meta_value TEXT);
-            CREATE TABLE wp_pausatf_results (id INTEGER PRIMARY KEY AUTOINCREMENT, event_id INTEGER, athlete_id INTEGER,
-                athlete_name TEXT, athlete_age INTEGER, bib TEXT, place INTEGER, time_seconds INTEGER, time_display TEXT,
-                pace TEXT, club TEXT, division TEXT, division_place INTEGER, sex TEXT, sex_listed TEXT, points NUMERIC,
-                payout NUMERIC, created_at TEXT DEFAULT CURRENT_TIMESTAMP, raw_data TEXT);
-            INSERT INTO wp_pausatf_results (id, event_id, athlete_name, raw_data) VALUES (1,42,'Original Runner','{}');
-            INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (42,'_pausatf_result_count','1');");
+        create_import_tables($this->db);
     }
 
     private function run_csv(string $source, array $options = ['event_id' => 42]): array {

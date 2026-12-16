@@ -26,7 +26,7 @@ Toggle them under **PAUSATF Results > Settings > Features**. The choice is store
 | `runsignup_integration` | On | | RunSignUp race and result import. |
 | `athlinks_integration` | Off | | Athlinks athlete history. |
 | `usatf_verification` | Off | | USATF membership number lookup. |
-| `timing_systems` | On | | ChronoTrack, MYLAPS, Webscorer and RaceTab clients. |
+| `timing_systems` | On | | ChronoTrack, MYLAPS, and Webscorer clients. RaceTab is a placeholder. |
 | `strava_sync` | Off | | Strava and Garmin activity links. |
 | `ultrasignup_import` | On | | UltraSignUp race and result import. |
 | `rest_api` | On | | The public `pausatf/v1` results routes. |
@@ -76,7 +76,8 @@ Settings tabs:
 | Canonical event JSON | `POST /pausatf/v1/events/import`, the calendar command | `CanonicalEventService`, then `ResultsRepository` | Creates or updates the event by `event_uid`. Links athletes by source identifier. Sets PAUSATF Site's start, timezone and state keys when that module is loaded. |
 | CSV | Race Director Portal upload handler and site code | `CSVImporter`, then `ResultsRepository` | [Validation and recovery](reference.md#csv-imports). |
 | Hy-Tek | Race Director Portal and site code | `HyTekImporter` | [Supported records and limits](reference.md#director-uploads). |
-| RunSignUp, Athlinks, timing systems | Code | Each class | Placement time follows the event's stated basis. |
+| ChronoTrack, MYLAPS, Webscorer | Code | `ProviderRace` and `ResultsRepository` | [Feed validation and draft recovery](reference.md#timing-system-imports). |
+| RunSignUp, Athlinks | Code | Each class | Placement time follows the event's stated basis. |
 | UltraSignUp | Code | `UltraSignupImport` | |
 
 All of them write the legacy `_pausatf_event_date`. Which of them keep sex as listed is in [classification-and-records.md](classification-and-records.md#sex-as-listed). Every outbound request (the sync's and batch import's directory listings, the Import screen's Analyze request, and the result pages that `ResultsImporter::import_from_url()` fetches) verifies TLS certificates against WordPress's CA bundle.
