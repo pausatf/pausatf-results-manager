@@ -68,11 +68,6 @@ namespace {
             return $thing instanceof \WP_Error;
         }
     }
-    if (!function_exists('wp_set_object_terms')) {
-        function wp_set_object_terms($object_id, $terms, $taxonomy) {
-            return [];
-        }
-    }
 }
 
 namespace PAUSATF\Results\Tests {

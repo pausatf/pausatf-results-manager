@@ -292,6 +292,54 @@ check_import((int) get_post_meta($moved_id, '_pausatf_result_count', true) === 2
 check_import(!$timing->import_race('rescheduled')['success'], 'Retry published on a different day.');
 check_import(did_action('pausatf_results_imported') === $notices + 1, 'Rescheduled draft notified listeners.');
 
+$trail = new \PAUSATF\Results\Integrations\UltraSignupImport();
+$fixture = static function ($pre, $args, $url) {
+    if ($url !== 'https://ultrasignup.com/results_event.aspx?did=72') {
+        return $pre;
+    }
+    return [
+        'response' => ['code' => 200],
+        'body' => '<h1>Winter 50 km</h1>February 14, 1998<br>Location: Auburn, CA'
+            . '<table id="list"><tr><th>Place</th><th>Runner</th><th>Bib</th><th>Time</th></tr>'
+            . '<tr><th scope="row">1</th><td>Zoë Runner</td><td>0003</td><td>5:04:59.1</td></tr></table>',
+    ];
+};
+// A calendar listener can change the season after the batch commits.
+$change_season = static function ($meta_id, $event_id, $key): void {
+    if ($key === '_pausatf_result_count') {
+        wp_set_object_terms($event_id, '1999', 'pausatf_season');
+    }
+};
+add_filter('pre_http_request', $fixture, 10, 3);
+try {
+    add_action('added_post_meta', $change_season, 10, 3);
+    try {
+        $changed = $trail->import_race(72);
+    } finally {
+        remove_action('added_post_meta', $change_season);
+    }
+    $trail_id = (int) ($changed['event_id'] ?? 0);
+    check_import(!$changed['success'] && $trail_id > 0 && get_post_status($trail_id) === 'draft', 'Published under a different season.');
+    check_import(!$trail->import_race(72)['success'] && has_term('1999', 'pausatf_season', $trail_id), 'Retry replaced an edited season.');
+    $read_trail = static fn(): array => $wpdb->get_results($wpdb->prepare(
+        "SELECT * FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d ORDER BY id", $trail_id
+    ), ARRAY_A);
+    $original_trail = $read_trail();
+    check_import(count($original_trail) === 1 && $original_trail[0]['bib'] === '0003', 'Trail draft lost its result.');
+    wp_set_object_terms($trail_id, '1998', 'pausatf_season');
+    $first = $trail->import_race(72);
+    $repeat = $trail->import_race(72);
+} finally {
+    remove_filter('pre_http_request', $fixture);
+}
+check_import($first['success'] && $first['imported'] === 1, 'Trail race import failed.');
+check_import($first['event_id'] === $trail_id && $read_trail() === $original_trail, 'Trail retry replaced saved results.');
+check_import(!$repeat['success'] && $repeat['event_id'] === $trail_id, 'Trail race duplicated.');
+check_import(get_post_meta($trail_id, '_pausatf_event_date', true) === '1998-02-14', 'Trail date changed.');
+check_import(has_term('1998', 'pausatf_season', $trail_id), 'Trail season missing.');
+check_import(has_term('Mountain/Ultra/Trail', 'pausatf_event_type', $trail_id), 'Trail event type missing.');
+check_import(did_action('pausatf_results_imported') === $notices + 2, 'Trail notice did not fire once.');
+
 // The upload form supplies only a filename. A renamed retry has the same bytes.
 $upload = str_replace('Replacement', 'Undated ' . wp_generate_uuid4(), $corrected);
 $reject_existing = static fn(bool $empty, array $post): bool => $empty || !empty($post['ID']);

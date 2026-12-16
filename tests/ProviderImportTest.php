@@ -242,4 +242,193 @@ final class ProviderImportTest extends TestCase {
         self::assertSame('28:00.04', $this->saved()[0]['time_display']);
         self::assertSame('17', $this->saved()[0]['bib']);
     }
+
+    private function ultra_page(string $extra = '', string $date = 'February 14, 1998'): string {
+        return '<html><body><h1>Winter 50 km</h1><p>' . $date . '</p><p>Location: Auburn, CA</p>'
+            . '<table id="list"><tr><th>Place</th><th>Name</th><th>Bib</th><th>Sex</th><th>Time</th><th>Age</th><th>Team</th></tr>'
+            . '<tr><td>1</td><td><a href="#">Zoë O&#39;Brien</a></td><td>0003</td><td>W</td><td>5:04:59.1</td><td>39</td><td>Rush &amp; Run</td></tr>'
+            . $extra . '</table></body></html>';
+    }
+
+    private function ultra(string $html, int $status = 200): array {
+        require_once __DIR__ . '/../includes/integrations/class-ultrasignup-import.php';
+        $GLOBALS['http'][] = ['response' => ['code' => $status], 'body' => $html];
+        return (new \PAUSATF\Results\Integrations\UltraSignupImport())->import_race(72);
+    }
+
+    public function test_ultrasignup_retains_source_cells_and_rejects_a_second_import(): void {
+        $page = $this->ultra_page('<tr><td>DNF</td><td>Guest</td><td>0037</td><td>X</td><td>DNF</td><td></td><td></td></tr>');
+        $result = $this->ultra($page);
+        self::assertTrue($result['success']);
+        self::assertSame('Winter 50 km', $result['event_name']);
+        self::assertSame('ultrasignup', $result['source']);
+        self::assertSame(2, $result['imported']);
+        $rows = $this->saved();
+        self::assertSame("Zoë O'Brien", $rows[0]['athlete_name']);
+        self::assertSame('0003', $rows[0]['bib']);
+        self::assertSame('W', $rows[0]['sex_listed']);
+        self::assertSame('F', $rows[0]['sex']);
+        self::assertSame(18300, $rows[0]['time_seconds']);
+        self::assertSame('5:04:59.1', $rows[0]['time_display']);
+        self::assertSame('Rush & Run', json_decode($rows[0]['raw_data'], true)['_source']['team']);
+        self::assertNull($rows[1]['time_seconds']);
+        self::assertSame('DNF', $rows[1]['time_display']);
+        self::assertNull($rows[1]['place']);
+        self::assertNull($rows[1]['sex']);
+        self::assertSame('X', $rows[1]['sex_listed']);
+        self::assertSame('1998-02-14', \PAUSATF\Results\get_post_meta(43, '_pausatf_event_date', true));
+        self::assertSame('50', \PAUSATF\Results\get_post_meta(43, '_pausatf_event_distance', true));
+        self::assertSame('km', \PAUSATF\Results\get_post_meta(43, '_pausatf_event_distance_unit', true));
+        self::assertSame('Auburn, CA', \PAUSATF\Results\get_post_meta(43, '_pausatf_event_location', true));
+        self::assertSame(['Mountain/Ultra/Trail'], $GLOBALS['race_terms'][43]['pausatf_event_type']);
+        self::assertSame(['1998'], $GLOBALS['race_terms'][43]['pausatf_season']);
+        self::assertFalse($this->ultra($page)['success']);
+        self::assertSame($rows, $this->saved());
+        self::assertCount(1, $GLOBALS['created']);
+        self::assertSame([['pausatf_results_imported', 43, 2]], $this->imported());
+    }
+
+    public function test_ultrasignup_never_accepts_a_partial_or_ambiguous_table(): void {
+        $page = $this->ultra_page();
+        foreach ([
+            $this->ultra_page('<tr><td>2</td><td></td><td>4</td><td>M</td><td>5:05:00</td><td>30</td><td></td></tr>'),
+            $this->ultra_page('<tr><td>2</td><td>Someone</td></tr>'),
+            str_replace('<th>Team</th>', '<th>Bib</th>', $page),
+            str_replace('5:04:59.1', '5:60:30', $page),
+            str_replace('5:04:59.1', '5:04:59.1x', $page),
+            str_replace('>39<', '>39x<', $page),
+            str_replace('>1<', '>1.5<', $page),
+            str_replace('</table>', '', $page),
+            str_replace('id="list"', 'id="list" data-total="30"', $page),
+            str_replace('</body>', '<a href="?page=2" rel="next">Next</a></body>', $page),
+            $this->ultra_page('', 'February 29, 1998'),
+            str_replace('</body>', 'Showing 1 to 1 of 75 entries</body>', $page),
+            str_replace('</body>', '<a href="results_event.aspx?did=72&amp;page=2">Next</a></body>', $page),
+            str_replace('</body>', '<a href="/results_event.aspx?page=2">Next</a></body>', $page),
+            str_replace('</body>', '<nav><a href="?page=3">Next</a></nav>', $page),
+            str_replace('</body>', '<p>Showing 1 to 1 of 1</p><p>Showing 1 to 1 of 30</p></body>', $page),
+            str_replace('<body>', '<head><link rel="canonical" href="results_event.aspx?did=91"></head><body>', $page),
+            str_replace('</body>', 'Showing 1–1 of 75 entries</body>', $page),
+            str_replace('<body>', '<head><link rel="canonical" href="?did=91#results"></head><body>', $page),
+            str_replace('<body>', '<head><meta http-equiv="Content-Type" content="text/html; charset=windows-1252"></head><body>', $page),
+            $page . $page,
+        ] as $i => $invalid) {
+            self::assertFalse($this->ultra($invalid)['success'], "Bad response $i");
+            self::assertSame([], $GLOBALS['created']);
+        }
+        self::assertFalse($this->ultra($page, 503)['success']);
+        self::assertSame([], $GLOBALS['created']);
+        self::assertSame([], $this->imported());
+    }
+
+    public function test_ultrasignup_refuses_hidden_cells_orphan_rows_and_pagination_outside_event_details(): void {
+        $page = $this->ultra_page();
+        $summary = 'Showing 1–1 of 74 entries';
+        foreach ([
+            str_replace('<body>', '<body><nav>' . $summary . '</nav>', $page),
+            str_replace('</body>', '<footer>' . $summary . '</footer></body>', $page),
+            str_replace('id="list">', 'id="list"><caption>' . $summary . '</caption>', $page),
+            str_replace('<body>', '<body><a href="?offset=20" rel="prev">Back</a>', $page),
+            $page . "\0" . $summary,
+            str_replace('id="list"', 'id="list" hidden', $page),
+            str_replace('<table', '<template><table', str_replace('</table>', '</table></template>', $page)),
+            str_replace('5:04:59.1', '<span hidden>2</span>5:04:59.1', $page),
+            str_replace('5:04:59.1', '<span style="display: none">2</span>5:04:59.1', $page),
+            $this->ultra_page('<td>2</td><td>Another Runner</td>'),
+        ] as $index => $html) {
+            self::assertFalse($this->ultra($html)['success'], "Ambiguous page $index");
+        }
+        self::assertSame([], $GLOBALS['created']);
+        self::assertSame([], $this->imported());
+    }
+
+    public function test_ultrasignup_keeps_distances_separate_and_rejects_conflicting_cells(): void {
+        $page = '<h1>Winter 50 km</h1><table id="list"><tr><th>Name</th><th>Distance</th><th>Time</th><th>Clock</th></tr>'
+            . '<tr><td>Jo</td><td>50K</td><td>5:15:30</td><td></td></tr>'
+            . '<tr><td>Rae</td><td>50 km</td><td>5:16:00</td><td>5:16:00</td></tr></table>';
+        self::assertFalse($this->ultra(str_replace('50K', '20 km', $page))['success']);
+        self::assertFalse($this->ultra(str_replace('50K', '50 miles', $page))['success']);
+        self::assertFalse($this->ultra(str_replace('<td></td>', '<td>DNF</td>', $page))['success']);
+        $mixed = str_replace(['<th>Distance</th>', '>50K<', '>50 km<'], ['<th>Event</th>', '>Short<', '>Long<'], $page);
+        self::assertFalse($this->ultra($mixed)['success']);
+        self::assertSame([], $GLOBALS['created']);
+        self::assertTrue($this->ultra($page)['success']);
+        self::assertCount(2, $this->saved());
+    }
+
+    public function test_ultrasignup_requires_consistent_runner_identity(): void {
+        $page = '<h1>Winter Run</h1><table id="list">'
+            . '<tr><th>Name</th><th>First</th><th>Last</th><th>Bib</th><th>Bib Number</th><th>Gender</th><th>Sex</th><th>Time</th></tr>'
+            . '<tr><td>Jo Runner</td><td>Jo</td><td>Runner</td><td>0</td><td>0</td><td>F</td><td>F</td><td>22:11</td></tr></table>';
+        foreach (['Jo' => 'Rae', 'Runner' => 'Walker', '0' => '098', 'F' => 'M'] as $old => $new) {
+            $html = preg_replace("~>$old<~", ">$new<", $page, 1);
+            self::assertFalse($this->ultra($html)['success']);
+        }
+        self::assertSame([], $GLOBALS['created']);
+        self::assertTrue($this->ultra($page)['success']);
+        self::assertSame('0', $this->saved()[0]['bib']);
+        self::assertSame('F', $this->saved()[0]['sex_listed']);
+    }
+
+    public function test_ultrasignup_reads_visible_metadata_and_accessible_row_headers(): void {
+        $html = '<h1 hidden>Other race 23 km</h1><nav>February 3, 2030</nav>'
+            . '<div style="display: none"><h1>Other 5 km</h1></div><p style="visibility: hidden">October 3, 1980</p>'
+            . '<div><h1>Winter Run</h1>Location: Auburn, CA<br>'
+            . 'Feb&nbsp;1, 1999<br>100K</div><table class="results-table">'
+            . '<tr><th>Rank</th><th>Name</th><th>Runner</th><th>Time</th><th>Clock</th></tr>'
+            . '<tr><th scope="row">1</th><td></td><td>Ann Runner</td><td></td><td>31:14:05.5</td></tr>'
+            . '</table>Showing 1 to 1 of 1 entries';
+        $response = $this->ultra($html);
+        self::assertTrue($response['success']);
+        self::assertSame('Winter Run', $response['event_name']);
+        self::assertSame('1999-02-01', \PAUSATF\Results\get_post_meta(43, '_pausatf_event_date', true));
+        self::assertSame('Auburn, CA', \PAUSATF\Results\get_post_meta(43, '_pausatf_event_location', true));
+        self::assertSame('100', \PAUSATF\Results\get_post_meta(43, '_pausatf_event_distance', true));
+        self::assertSame('Ann Runner', $this->saved()[0]['athlete_name']);
+        self::assertSame(112446, $this->saved()[0]['time_seconds']);
+    }
+
+    public function test_ultrasignup_requires_stored_metadata_before_publication(): void {
+        $GLOBALS['drop_meta'] = '_pausatf_event_date';
+        self::assertFalse($this->ultra($this->ultra_page())['success']);
+        self::assertSame('draft', \PAUSATF\Results\get_post_status(43));
+        self::assertSame([], $this->saved());
+        self::assertSame([], $this->imported());
+    }
+
+    public function test_ultrasignup_checks_term_relationships_before_writing_results(): void {
+        $GLOBALS['drop_terms'] = true;
+        self::assertFalse($this->ultra($this->ultra_page())['success']);
+        self::assertSame([], $this->saved());
+        self::assertSame([], $this->imported());
+        $GLOBALS['drop_terms'] = false;
+        self::assertTrue($this->ultra($this->ultra_page())['success']);
+        self::assertCount(1, $GLOBALS['created']);
+        self::assertSame([['pausatf_results_imported', 43, 1]], $this->imported());
+    }
+
+    public function test_ultrasignup_rolls_back_and_preserves_draft_edits_on_retry(): void {
+        $page = $this->ultra_page();
+        $GLOBALS['wpdb']->fail = 'INSERT INTO `wp_pausatf_results`';
+        self::assertFalse($this->ultra($page)['success']);
+        self::assertSame('draft', \PAUSATF\Results\get_post_status(43));
+        self::assertSame([], $this->saved());
+        $GLOBALS['wpdb']->fail = '';
+        $GLOBALS['reject_publish'] = true;
+        self::assertFalse($this->ultra($page)['success']);
+        $saved = $this->saved();
+        self::assertCount(1, $saved);
+        $GLOBALS['reject_publish'] = false;
+        $GLOBALS['race_terms'][43]['pausatf_season'] = ['1999'];
+        self::assertFalse($this->ultra($page)['success']);
+        self::assertSame(['1999'], $GLOBALS['race_terms'][43]['pausatf_season']);
+        $GLOBALS['race_terms'][43]['pausatf_season'] = ['1998'];
+        \PAUSATF\Results\update_post_meta(43, '_pausatf_event_distance', '25');
+        self::assertFalse($this->ultra($page)['success']);
+        self::assertSame([], $this->imported());
+        \PAUSATF\Results\update_post_meta(43, '_pausatf_event_distance', '50');
+        self::assertTrue($this->ultra($page)['success']);
+        self::assertSame($saved, $this->saved());
+        self::assertSame([['pausatf_results_imported', 43, 1]], $this->imported());
+    }
 }

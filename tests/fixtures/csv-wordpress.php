@@ -39,7 +39,9 @@ function wp_insert_post($args, $error = false) {
     $GLOBALS['created'][] = $args;
     $GLOBALS['wpdb']->db->prepare('INSERT INTO wp_posts VALUES (43, ?, ?)')->execute([$args['post_type'], $args['post_status']]);
     foreach ($args['meta_input'] as $key => $value) {
-        update_post_meta(43, $key, $value);
+        if (($GLOBALS['drop_meta'] ?? '') !== $key) {
+            update_post_meta(43, $key, $value);
+        }
     }
     return 43;
 }
