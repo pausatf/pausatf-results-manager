@@ -1,6 +1,7 @@
 <?php
 /** Read-only review of pages recorded in the import log. */
 use PAUSATF\Results\Admin\AdminImport;
+use PAUSATF\Results\ListedSex;
 use PAUSATF\Results\Storage\ResultsRepository;
 
 if (!defined('ABSPATH')) {
@@ -18,7 +19,12 @@ $base = admin_url('admin.php?page=pausatf-results-import&review=');
 <section class="pausatf-section" aria-labelledby="pausatf-review-title" id="pausatf-source-review">
     <h2 id="pausatf-review-title"><?php esc_html_e('Review import sources', 'pausatf-results'); ?></h2>
     <p><?php esc_html_e('Each source appears once per status, with its latest log entry. Checking a page downloads and parses it without changing results or import history.', 'pausatf-results'); ?></p>
-    <p><?php esc_html_e('The comparison checks name, bib, division, place, displayed time and club against one published event. A changed performance appears once on each side. Review other fields separately.', 'pausatf-results'); ?></p>
+    <p><?php esc_html_e('The comparison checks name, bib, age, club, division, overall and division places, displayed time, scored seconds, pace, points and payout. A changed performance counts once on each side.', 'pausatf-results'); ?></p>
+    <?php if (ListedSex::schema_ready()): ?>
+        <p><?php esc_html_e('The comparison also checks sex as printed and the scoring category. Check source notes separately.', 'pausatf-results'); ?></p>
+    <?php else: ?>
+        <p><?php esc_html_e('Sex is excluded until the results table upgrade finishes. Check source notes separately.', 'pausatf-results'); ?></p>
+    <?php endif; ?>
     <nav aria-label="<?php echo esc_attr(__('Filter import sources by status', 'pausatf-results')); ?>">
         <?php foreach ($filters as $key => $label): ?>
             <a class="button" href="<?php echo esc_url($base . $key); ?>"

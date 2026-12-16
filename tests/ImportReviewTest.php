@@ -202,6 +202,78 @@ final class ImportReviewTest extends TestCase
         self::assertSame([], $GLOBALS['review_requests']);
     }
 
+    public function testReviewDetectsChangedRanksAndScoringFieldsEvenWithAnOverallPlace(): void
+    {
+        $this->db->exec("DELETE FROM wp_pausatf_results WHERE id = 1;
+            UPDATE wp_pausatf_results SET division_place = 1, athlete_age = 41, pace = '5:28',
+                points = '20.50', payout = '0.00'");
+        $row = ['athlete_name' => 'Ann Runner', 'division' => 'Open', 'place' => 1, 'division_place' => 1,
+            'time_display' => '17:00', 'time_seconds' => 1020, 'athlete_age' => 41, 'pace' => '5:28',
+            'points' => 20.5, 'payout' => 0];
+        $source = new ParsedResults();
+        $repository = new ResultsRepository();
+        $before = $this->db->query('SELECT total_changes()')->fetchColumn();
+        $source->add_result($row);
+        self::assertSame(['live_only' => 0, 'source_only' => 0], $repository->compare_source(self::SOURCE, $source));
+        foreach (['division_place' => 2, 'athlete_age' => 42, 'pace' => '5:29', 'time_seconds' => 1021,
+            'points' => 20.51, 'payout' => null] as $field => $change) {
+            $source->results[0] = [$field => $change] + $row;
+            self::assertSame(['live_only' => 1, 'source_only' => 1], $repository->compare_source(self::SOURCE, $source), $field);
+        }
+        self::assertSame($before, $this->db->query('SELECT total_changes()')->fetchColumn());
+    }
+
+    public function testComparisonKeepsCentsWithReducedPhpDisplayPrecision(): void
+    {
+        ini_set('precision', '6');
+        $this->db->exec("DELETE FROM wp_pausatf_results WHERE id = 1;
+            UPDATE wp_pausatf_results SET payout = '10000.01'");
+        $source = new ParsedResults();
+        $source->add_result(['athlete_name' => 'Ann Runner', 'division' => 'Open', 'place' => 1,
+            'time_display' => '17:00', 'time_seconds' => 1020, 'payout' => 10000.02]);
+        $repository = new ResultsRepository();
+        self::assertSame(['live_only' => 1, 'source_only' => 1], $repository->compare_source(self::SOURCE, $source));
+        $source->results[0]['payout'] = 10000.01;
+        self::assertSame(['live_only' => 0, 'source_only' => 0], $repository->compare_source(self::SOURCE, $source));
+    }
+
+    public function testReviewUsesBothSexColumnsOnlyAfterUpgrade(): void
+    {
+        $GLOBALS['review_response']['body'] = str_replace(
+            ['<th>Name</th>', '<td>Ann Runner</td>', '<td>Bea Runner</td>'],
+            ['<th>Name</th><th>Sex</th>', '<td>Ann Runner</td><td>W</td>', '<td>Bea Runner</td><td>NB</td>'],
+            $GLOBALS['review_response']['body']
+        );
+        self::assertStringContainsString('Sex is excluded', review_screen());
+        self::assertStringContainsString('Source only: 0. Live only: 0.', AdminImport::check_source('2')['message']);
+        $this->db->exec("ALTER TABLE wp_pausatf_results ADD sex TEXT;
+            ALTER TABLE wp_pausatf_results ADD sex_listed TEXT;
+            UPDATE wp_pausatf_results SET sex = 'F', sex_listed = 'W' WHERE id = 2;
+            UPDATE wp_pausatf_results SET sex_listed = 'NB' WHERE id = 1");
+        $GLOBALS['pausatf_test_options']['pausatf_results_schema'] = 1;
+        self::assertStringNotContainsString('Sex is excluded', review_screen());
+        self::assertStringContainsString('Source only: 0. Live only: 0.', AdminImport::check_source('2')['message']);
+        $this->db->exec("UPDATE wp_pausatf_results SET sex_listed = 'X' WHERE id = 1");
+        self::assertStringContainsString('Source only: 1. Live only: 1.', AdminImport::check_source('2')['message']);
+        $this->db->exec("UPDATE wp_pausatf_results SET sex = 'M' WHERE id = 2");
+        self::assertStringContainsString('Source only: 2. Live only: 2.', AdminImport::check_source('2')['message']);
+    }
+
+    public function testComparisonDistinguishesReversedDivisionRanksWithTheSameClock(): void
+    {
+        $this->db->exec("UPDATE wp_pausatf_results SET place = NULL, division = 'F 20-39',
+            time_display = '4:59', time_seconds = 299, division_place = id");
+        $source = new ParsedResults();
+        foreach (['Bea Runner', 'Ann Runner'] as $i => $name) {
+            $source->add_result(['athlete_name' => $name, 'division' => 'F 20-39',
+                'division_place' => $i + 1, 'time_display' => '4:59', 'time_seconds' => 299]);
+        }
+        $repository = new ResultsRepository();
+        self::assertSame(['live_only' => 0, 'source_only' => 0], $repository->compare_source(self::SOURCE, $source));
+        $this->db->exec('UPDATE wp_pausatf_results SET division_place = 3 - id');
+        self::assertSame(['live_only' => 2, 'source_only' => 2], $repository->compare_source(self::SOURCE, $source));
+    }
+
     public function testSingleReadSurvivesReplacementAndPreservesRepeatedTies(): void
     {
         global $wpdb;

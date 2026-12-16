@@ -1671,15 +1671,22 @@ class ResultsRepository {
         return $rows instanceof \WP_Error ? $rows : ($rows[0] ?? null);
     }
 
-    /** @return list<array<string, mixed>>|\WP_Error */
-    private function read_import_rows(string $sql): array|\WP_Error {
+    /** @return ($objects is true ? list<\stdClass>|\WP_Error : list<array<string, mixed>>|\WP_Error) */
+    private function read_import_rows(string $sql, bool $objects = false): array|\WP_Error {
         global $wpdb;
-        $rows = $wpdb->get_results($sql, ARRAY_A);
+        $rows = $wpdb->get_results($sql, $objects ? OBJECT : ARRAY_A);
         if (!is_array($rows) || $wpdb->last_error !== '') {
             return new \WP_Error('review_failed', __('Could not read the stored data. Try again.', 'pausatf-results'));
         }
         return $rows;
     }
+
+    // Select only the fields being checked. In particular, avoid loading raw_data
+    // and correction history for every athlete in a large event.
+    private const REVIEW_FIELDS = [
+        'athlete_name', 'bib', 'athlete_age', 'division', 'place', 'division_place',
+        'time_display', 'time_seconds', 'pace', 'club', 'points', 'payout',
+    ];
 
     /**
      * Count unmatched performances in both directions, preserving repeated ties.
@@ -1689,10 +1696,17 @@ class ResultsRepository {
      */
     public function compare_source(string $url, ParsedResults $source): array|null|\WP_Error {
         global $wpdb;
+        $fields = self::REVIEW_FIELDS;
+        $with_sex = ListedSex::schema_ready();
+        if ($with_sex) {
+            $fields[] = 'sex';
+            $fields[] = 'sex_listed';
+        }
+        $columns = 'r.' . implode(', r.', $fields);
         // Select the event and its rows in one statement. Separate ID pages can
         // mix two committed versions when an import replaces rows during review.
         $rows = $this->read_import_rows($wpdb->prepare(
-            "SELECT r.id, r.athlete_name, r.bib, r.division, r.place, r.time_display, r.club
+            "SELECT r.id, {$columns}
              FROM (
                  SELECT MIN(p.ID) AS event_id FROM {$wpdb->posts} p
                  JOIN {$wpdb->postmeta} m ON p.ID = m.post_id
@@ -1702,7 +1716,7 @@ class ResultsRepository {
                     AND MIN(CASE WHEN p.post_status = 'publish' AND LENGTH(p.post_password) = 0 THEN 1 ELSE 0 END) = 1
              ) matched LEFT JOIN {$this->results_table} r ON r.event_id = matched.event_id",
             $url, $url
-        ));
+        ), objects: true);
         if ($rows instanceof \WP_Error) {
             return $rows;
         }
@@ -1711,15 +1725,23 @@ class ResultsRepository {
         }
         $remaining = [];
         foreach ($source->results as $row) {
-            $key = self::performance_key($row);
+            if ($with_sex && isset($row['sex'])) {
+                // HTML parsers supply the printed value. Store the same two
+                // representations as parsed_row() without changing the preview.
+                $row['sex_listed'] = ListedSex::listed($row['sex']);
+                $row['sex'] = ListedSex::category($row['sex']);
+            }
+            $key = self::performance_key($row, $fields);
             $remaining[$key] = ($remaining[$key] ?? 0) + 1;
         }
         $live_only = 0;
+        // WordPress keeps the query result as objects. Project one row at a
+        // time instead of allocating another array for every live result.
         foreach ($rows as $row) {
-            if ($row['id'] === null) {
+            if ($row->id === null) {
                 continue; // Unique published event with no results yet.
             }
-            $key = self::performance_key($row);
+            $key = self::performance_key((array) $row, $fields);
             if (!empty($remaining[$key])) {
                 --$remaining[$key];
             } else {
@@ -1729,13 +1751,27 @@ class ResultsRepository {
         return ['live_only' => $live_only, 'source_only' => array_sum($remaining)];
     }
 
-    /** @param array<string, mixed> $row */
-    private static function performance_key(array $row): string {
-        $fields = [];
-        foreach (['athlete_name', 'bib', 'division', 'place', 'time_display', 'club'] as $field) {
-            $fields[] = (string) ($row[$field] ?? '');
+    /**
+     * @param array<string, mixed> $row
+     * @param list<string> $fields
+     */
+    private static function performance_key(array $row, array $fields): string {
+        // MySQL returns DECIMAL(10,2) as text. Compare numeric values while
+        // preserving the difference between an absent award and an explicit zero.
+        foreach (['points', 'payout'] as $decimal) {
+            if (isset($row[$decimal])) {
+                $row[$decimal] = number_format((float) $row[$decimal], 2, '.', '');
+            }
         }
-        return hash('sha256', serialize($fields));
+        $values = [];
+        // Keep the column positions, including zero values. Most printed
+        // reports omit several fields, so omit those blanks from the key.
+        foreach ($fields as $position => $field) {
+            if (isset($row[$field]) && $row[$field] !== '') {
+                $values[$position] = (string) $row[$field];
+            }
+        }
+        return serialize($values);
     }
 
     // ===== Validation/Sanitization Helpers =====

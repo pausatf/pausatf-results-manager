@@ -30,6 +30,7 @@ if (!function_exists('__')) {
 }
 
 defined('ARRAY_A') || define('ARRAY_A', 'ARRAY_A');
+defined('OBJECT') || define('OBJECT', 'OBJECT');
 
 if (!function_exists('wp_cache_delete')) {
     function wp_cache_delete($key, $group = '') {

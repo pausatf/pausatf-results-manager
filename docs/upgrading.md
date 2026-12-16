@@ -14,7 +14,7 @@ Schema changes run on `admin_init`, so they happen the first time any logged-in 
 | `pausatf_results_gp_schema` | `2` | Series columns `ruleset varchar(32)` and `series_part varchar(10)`. Event columns `team_multiplier`, `is_championship` and `distance_m`. Standings columns `athlete_key`, `entry_type`, `standing_type` and `verified`, and `gender` now allows `X`. Drops the unique index `series_athlete` on the standings table (the index only; rows stay). Set by `GrandPrix::maybe_upgrade()`, and only while the Grand Prix feature is on. |
 | `pausatf_results_version` | `2.4.0` | Installed version, written by the same upgrade. |
 
-`Plugin::maybe_upgrade()` also runs when the version option is older than the plugin version, but the plugin header still reads 2.4.0, so a version comparison alone would not trigger the new results column. The schema option does. The upgrade is safe to run twice.
+`Plugin::maybe_upgrade()` also runs when the version option is older than the plugin version, and checks the schema option independently of the plugin version. The upgrade is safe to run twice.
 
 To confirm it ran:
 
@@ -24,7 +24,7 @@ wp option get pausatf_results_gp_schema     # expect 2 when Grand Prix is enable
 wp db query "SHOW COLUMNS FROM $(wp db prefix)pausatf_results LIKE 'sex_listed'"
 ```
 
-The upgrade does not run from WP-CLI alone, because WP-CLI does not fire `admin_init`. Either load a wp-admin page, or deactivate and reactivate the plugin: activation runs the same installers and sets the schema options. Reactivation also reschedules the sync event and flushes rewrite rules. A feature that owns tables and is enabled later (`records_database`, `ranking_system`, `webhooks`) creates them on activation or through **Settings > Tools > Repair Database Tables**. That tool recreates `pausatf_results` and `pausatf_imports` from an older column list, and `dbDelta()` does not drop columns, so it does not remove `sex_listed` or the other newer columns.
+The upgrade does not run from WP-CLI alone, because WP-CLI does not fire `admin_init`. Either load a wp-admin page, or deactivate and reactivate the plugin: activation runs the same installers and sets the schema options. Reactivation also reschedules the sync event and flushes rewrite rules. A feature that owns tables and is enabled later (`records_database`, `ranking_system`, `webhooks`) creates them on activation or through **Settings > Tools > Repair Database Tables**. Repair uses the same core table definitions as activation. If an earlier repair recreated a missing table while the schema option stayed at 1, run the repair again. It checks `sex` and `sex_listed` on `pausatf_results` and `event_id`, `parser` and `updated_at` on `pausatf_imports` before reporting success. Repairing columns cannot recover missing result rows.
 
 ## Changes that alter what you see
 
