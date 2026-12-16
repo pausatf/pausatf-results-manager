@@ -78,7 +78,7 @@ Settings tabs:
 | Hy-Tek | Race Director Portal and site code | `HyTekImporter` | [Supported records and limits](reference.md#director-uploads). |
 | ChronoTrack, MYLAPS, Webscorer | Code | `ProviderRace` and `ResultsRepository` | [Feed validation and draft recovery](reference.md#timing-system-imports). |
 | RunSignup | Code | `RunSignUpIntegration` and `ProviderRace` | [Event selection and result sets](reference.md#runsignup-imports). |
-| Athlinks | Code | `AthlinksIntegration` | Placement time follows the event's stated basis. |
+| Athlinks | Code | `AthlinksIntegration` and `ProviderRace` | [Athlete history and retries](reference.md#athlinks-history). |
 | UltraSignup | Code | `UltraSignupImport` and `ProviderRace` | [Static table requirements and recovery](reference.md#ultrasignup-imports). |
 
 All of them write the legacy `_pausatf_event_date`. Which of them keep sex as listed is in [classification-and-records.md](classification-and-records.md#sex-as-listed). Every outbound request (the sync's and batch import's directory listings, the Import screen's Analyze request, and the result pages that `ResultsImporter::import_from_url()` fetches) verifies TLS certificates against WordPress's CA bundle.

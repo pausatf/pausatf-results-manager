@@ -55,6 +55,7 @@ if (!function_exists('update_meta_cache')) {
     }
 }
 
+require_once __DIR__ . '/post-queries.php';
 if (!function_exists('get_post_meta')) {
     function get_post_meta($post_id, $key = '', $single = false) {
         $value = $GLOBALS['pausatf_test_post_meta'][$post_id][$key] ?? null;
@@ -76,7 +77,12 @@ if (!function_exists('wp_specialchars_decode')) {
 if (!function_exists('get_post')) {
     function get_post($post_id) {
         $post = $GLOBALS['pausatf_test_inserted_posts'][$post_id - 100] ?? null;
-        return $post === null ? null : (object) (['ID' => $post_id, 'post_status' => get_post_status($post_id)] + $post + [
+        if ($post === null) {
+            return $post_id === 5 ? (object) [
+                'ID' => 5, 'post_title' => 'Pat Runner', 'post_type' => 'pausatf_athlete', 'post_status' => 'publish',
+            ] : null;
+        }
+        return (object) (['ID' => $post_id, 'post_status' => get_post_status($post_id)] + $post + [
             'post_author' => 17, 'post_content' => '', 'post_excerpt' => '',
         ]);
     }

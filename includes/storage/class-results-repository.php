@@ -25,6 +25,7 @@ if (!defined('ABSPATH')) {
 
 require_once __DIR__ . '/class-result-corrections.php';
 require_once dirname(__DIR__) . '/class-result-fields.php';
+require_once dirname(__DIR__) . '/class-event-date.php';
 
 /**
  * Repository for result data storage operations
@@ -343,7 +344,177 @@ class ResultsRepository {
      */
     private function provider_row(int $event_id, array $result): array {
         $sex = array_intersect_key($result, ['sex' => true, 'sex_listed' => true]);
-        return $this->parsed_row($event_id, $result, $sex, $result['raw_data']);
+        $row = $this->parsed_row($event_id, $result, $sex, $result['raw_data']);
+        if (isset($result['_local_athlete'])) {
+            $row['athlete_id'] = $result['_local_athlete'];
+        }
+        return $row;
+    }
+
+    /**
+     * Detect a reassigned result or missing race link before creating any
+     * drafts. Legacy IDs live only in JSON and can belong to another athlete
+     * in another race. Scan candidate rows once per sync in bounded pages.
+     * @internal
+     * @param array<int,int> $races Incoming result ID to race ID.
+     */
+    public function compatible_athlinks_history(int $local, int $profile, array $races): bool {
+        global $wpdb;
+        $cursor = 0;
+        $seen = [];
+        try {
+            /** @var \mysqli $db */
+            $db = $wpdb->dbh;
+            do {
+                // Page results before joining. Duplicate metadata for the last
+                // result must stay together when the cursor moves to the next ID.
+                $query = $db->execute_query(
+                    "SELECT r.id, r.athlete_id, r.raw_data, m.meta_value
+                     FROM (
+                         SELECT id, event_id, athlete_id, raw_data FROM `{$this->results_table}`
+                         WHERE id > ? AND raw_data LIKE ? ORDER BY id LIMIT 256
+                     ) r
+                     LEFT JOIN `{$wpdb->postmeta}` m ON r.athlete_id = ? AND m.post_id = r.event_id
+                         AND m.meta_key = '_pausatf_athlinks_race_id'
+                     ORDER BY r.id",
+                    [$cursor, '%"athlinks_result_id"%', $local]
+                );
+                if (!is_object($query)) {
+                    return false;
+                }
+                $page = $query->fetch_all(MYSQLI_ASSOC);
+                foreach ($page as $row) {
+                    $cursor = (int) $row['id'];
+                    $saved = json_decode((string) $row['raw_data'], true, 64);
+                    if (!is_array($saved) || !array_key_exists('athlinks_result_id', $saved)
+                        || ($saved['source'] ?? 'athlinks') !== 'athlinks') {
+                        continue;
+                    }
+                    $owner = (int) $row['athlete_id'];
+                    $candidate = $saved['athlinks_result_id'];
+                    if ($owner !== $local && ((!is_int($candidate) && !is_string($candidate)) || !isset($races[$candidate]))) {
+                        continue;
+                    }
+                    $id = self::athlinks_id($saved);
+                    if ($owner !== $local || isset($seen[$id]) || (isset($saved['athlinks_athlete_id']) && $saved['athlinks_athlete_id'] !== $profile)
+                        || (isset($races[$id]) && ((string) $races[$id] !== $row['meta_value']
+                            || (string) ($saved['athlinks_race_id'] ?? '') !== $row['meta_value']))) {
+                        return false;
+                    }
+                    $seen[$id] = true;
+                }
+            } while (count($page) >= 256);
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /** @param array<string,mixed> $saved */
+    private static function athlinks_id(array $saved): int {
+        $id = $saved['athlinks_result_id'];
+        if ((!is_string($id) && !is_int($id)) || (int) $id <= 0 || (string) (int) $id !== (string) $id
+            || ($saved['source'] ?? '') !== 'athlinks') {
+            throw new \RuntimeException();
+        }
+        return (int) $id;
+    }
+
+    /**
+     * @param \mysqli $db
+     * @param array<string,string> $event
+     */
+    private function check_athlinks_event(object $db, int $id, string $race, array $event): void {
+        global $wpdb;
+        $query = $db->execute_query(
+            "SELECT m.meta_key, m.meta_value FROM `{$this->events_table}` p JOIN `{$wpdb->postmeta}` m ON p.ID = m.post_id
+             WHERE p.ID = ? AND p.post_status = 'publish' AND m.meta_key IN (?, ?, ?, ?, ?, ?, ?) FOR UPDATE",
+            [$id, '_pausatf_athlinks_race_id', '_pausatf_import_source', '_pausatf_provider_pending',
+                EventDate::START_META, EventDate::LEGACY_META, EventDate::TIMEZONE_META, '_pausatf_event_distance']
+        );
+        if (!is_object($query)) {
+            throw new \RuntimeException();
+        }
+        $meta = [];
+        foreach ($query->fetch_all(MYSQLI_ASSOC) as $row) {
+            if (array_key_exists($row['meta_key'], $meta)) {
+                throw new \RuntimeException();
+            }
+            $meta[$row['meta_key']] = $row['meta_value'];
+        }
+        $day = EventDate::from_meta($meta[EventDate::START_META] ?? '', $meta[EventDate::LEGACY_META] ?? '',
+            $meta[EventDate::TIMEZONE_META] ?? '');
+        $distance = $meta['_pausatf_event_distance'] ?? '';
+        if (($meta['_pausatf_athlinks_race_id'] ?? '') !== $race || ($meta['_pausatf_import_source'] ?? '') !== 'athlinks'
+            || array_key_exists('_pausatf_provider_pending', $meta)
+            || ($event['date'] !== '' && $event['date'] !== $day)
+            || ($distance !== '' && $event['distance'] !== '' && $distance !== $event['distance'])) {
+            throw new \RuntimeException();
+        }
+    }
+
+    /**
+     * Add only new performances to a published Athlinks event. Compare exact
+     * decoded identifiers within the locked event, including legacy JSON.
+     * @internal
+     * @param array<string,string> $event
+     * @param list<array<string,mixed>> $results
+     */
+    public function append_athlinks(int $event_id, string $race_id, array $event, array $results): ?int {
+        $added = 0;
+        $changes = $incoming = [];
+        try {
+            foreach ($results as $result) {
+                $raw = json_decode($result['raw_data'], true, 64, JSON_THROW_ON_ERROR);
+                $id = $raw['athlinks_result_id'];
+                $incoming[$id] = ['source' => $raw, 'row' => $this->provider_row($event_id, $result)];
+            }
+            $this->transaction($event_id, function ($db) use ($event_id, $race_id, $event, $incoming, &$added, &$changes): void {
+                $this->check_athlinks_event($db, $event_id, $race_id, $event);
+                $seen = [];
+                foreach ($this->event_rows($db, $event_id, true) as $row) {
+                    $saved = json_decode((string) $row['raw_data'], true, 64, JSON_THROW_ON_ERROR);
+                    if (!is_array($saved) || !array_key_exists('athlinks_result_id', $saved)
+                        || ($saved['source'] ?? 'athlinks') !== 'athlinks') {
+                        continue;
+                    }
+                    $id = self::athlinks_id($saved);
+                    if (isset($seen[$id]) || (string) ($saved['athlinks_race_id'] ?? '') !== $race_id) {
+                        throw new \RuntimeException();
+                    }
+                    $seen[$id] = true;
+                    if (!isset($incoming[$id])) {
+                        continue;
+                    }
+                    $item = $incoming[$id];
+                    // JSON IDs may switch between strings and integers. Compare
+                    // canonical IDs without altering either archived payload.
+                    if (array_key_exists('result', $saved)) {
+                        foreach (['resultId' => $id, 'raceId' => $race_id] as $key => $expected) {
+                            if ((string) ($saved['result'][$key] ?? '') !== (string) $expected) {
+                                throw new \RuntimeException();
+                            }
+                            unset($saved['result'][$key], $item['source']['result'][$key]);
+                        }
+                    }
+                    if ((int) $row['athlete_id'] !== $item['row']['athlete_id']
+                        || (isset($saved['athlinks_athlete_id']) && $saved['athlinks_athlete_id'] !== $item['source']['athlinks_athlete_id'])
+                        || (isset($saved['result']) && ResultFields::ordered_fields($saved['result'])
+                            !== ResultFields::ordered_fields($item['source']['result']))) {
+                        throw new \RuntimeException();
+                    }
+                    unset($incoming[$id]);
+                }
+                foreach (array_chunk(array_column($incoming, 'row'), 100) as $chunk) {
+                    $added += $this->insert_chunk($db, $chunk);
+                }
+                $changes = $this->write_count($db, $event_id);
+            });
+        } catch (\Throwable) {
+            return null;
+        }
+        $this->notify_count($event_id, $changes);
+        return $added;
     }
 
     /**
@@ -575,6 +746,12 @@ class ResultsRepository {
             return $batch;
         }
 
+        $this->notify_count($event_id, $changes);
+        return $batch;
+    }
+
+    /** @param list<array{added:bool,id:int,total:int}> $changes */
+    private function notify_count(int $event_id, array $changes): void {
         wp_cache_delete($event_id, 'post_meta');
         // Keep WordPress post-write listeners outside the transaction. A listener
         // can read the committed rows or run its own database queries.
@@ -587,7 +764,6 @@ class ResultsRepository {
                 do_action('updated_postmeta', $meta_id, $event_id, '_pausatf_result_count', $change['total']);
             }
         }
-        return $batch;
     }
 
     private function record_write_failure(StorageResult $batch, \Throwable $error, int $index): void {

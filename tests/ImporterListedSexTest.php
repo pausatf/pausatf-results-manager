@@ -45,13 +45,6 @@ namespace {
             return null;
         }
     }
-    if (!function_exists('get_posts')) {
-        // Answers with the IDs a test stored for the queried post type.
-        function get_posts($args = []) {
-            $GLOBALS['pausatf_test_post_queries'][] = $args;
-            return $GLOBALS['pausatf_test_posts_by_type'][$args['post_type'] ?? ''] ?? [];
-        }
-    }
     if (!function_exists('is_wp_error')) {
         function is_wp_error($thing) {
             return $thing instanceof \WP_Error;
