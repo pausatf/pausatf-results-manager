@@ -59,14 +59,12 @@ class Shortcodes {
                 return '<p>' . esc_html__('Event not found.', 'pausatf-results') . '</p>';
             }
 
-            $results = $wpdb->get_results($wpdb->prepare(
-                "SELECT * FROM {$results_table}
-                 WHERE event_id = %d
-                 ORDER BY division, place, id
-                 LIMIT %d",
-                $atts['event_id'],
-                $atts['limit']
-            ), ARRAY_A);
+            $results = PublicResults::table_rows(
+                (int) $atts['event_id'],
+                (string) $atts['division'],
+                limit: max(0, (int) $atts['limit']),
+                sort: 'division'
+            );
 
             return $this->render_results_table($results, $event->post_title);
         }
@@ -253,7 +251,7 @@ class Shortcodes {
         ?>
         <div class="pausatf-search">
             <form method="get">
-                <?php self::search_route(); ?>
+                <?php PublicResults::route_fields(); ?>
                 <?php foreach ($fields as $key => [$param, $label, $value, $hint]):
                     $id = $key === 'name' ? $search_id : $search_id . '-club';
                     ?>
@@ -291,7 +289,7 @@ class Shortcodes {
                     <?php endif; ?>
                     <?php if ($result['page'] > 1 || $result['has_more']): ?>
                         <form method="get">
-                            <?php self::search_route(); ?>
+                            <?php PublicResults::route_fields(); ?>
                             <input type="hidden" name="athlete_search" value="<?php echo esc_attr($name ?? ''); ?>">
                             <input type="hidden" name="club_search" value="<?php echo esc_attr($club ?? ''); ?>">
                             <?php if ($result['page'] > 1): ?>
@@ -316,21 +314,6 @@ class Shortcodes {
     private static function search_field(string $key): ?string {
         $value = $_GET[$key] ?? '';
         return is_string($value) ? trim(wp_unslash($value)) : null;
-    }
-
-    /** GET submissions replace the query string, including plain WordPress permalinks. */
-    private static function search_route(): void {
-        // WordPress uses page for a split post, separately from athlete_page.
-        $page = filter_var(self::search_field('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        if ($page !== false) {
-            printf('<input type="hidden" name="page" value="%d">', $page);
-        }
-        foreach (['page_id', 'p', 'pagename', 'post_type', 'name', 'lang'] as $key) {
-            $value = self::search_field($key);
-            if ($value !== null && $value !== '') {
-                printf('<input type="hidden" name="%s" value="%s">', esc_attr($key), esc_attr($value));
-            }
-        }
     }
 
     /**
@@ -371,7 +354,7 @@ class Shortcodes {
                             <td><?php echo esc_html($result['athlete_age'] ?? '-'); ?></td>
                             <td><?php echo esc_html($result['division'] ?? '-'); ?></td>
                             <td><?php echo esc_html($result['time_display'] ?? '-'); ?></td>
-                            <td><?php echo $result['points'] ? number_format($result['points'], 1) : '-'; ?></td>
+                            <td><?php echo is_numeric($result['points'] ?? null) ? esc_html(number_format_i18n((float) $result['points'], 1)) : '-'; ?></td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>

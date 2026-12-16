@@ -163,6 +163,161 @@ class ResultsTableCest
         }
     }
 
+    public function lastFinisherRemainsReachableBeyondTheLocalLimit(AcceptanceTester $I): void
+    {
+        [$page, $event] = $this->createPage($I, '[pausatf_results_table event_id="{event}" per_page="500" exportable="false"]');
+        for ($place = 1; $place <= 501; ++$place) {
+            $I->haveInDatabase('wp_pausatf_results', [
+                'event_id' => $event, 'place' => $place, 'athlete_name' => 'Entrant ' . $place,
+                'division' => $place === 501 ? 'Masters' : 'Open',
+            ]);
+        }
+        $I->amOnPage('/?page_id=' . $page);
+        $I->waitForText('Entrant 500', 10, '.pausatf-table');
+        $I->dontSee('Entrant 501', '.pausatf-table');
+        $I->see('501', '.pausatf-total-count');
+        $I->click('.pausatf-pagination button[value="2"]');
+        $I->waitForText('Entrant 501', 10, '.pausatf-table');
+        $I->dontSee('Entrant 500', '.pausatf-table');
+        $I->see('Previous page', '.pausatf-pagination');
+        $I->dontSee('Next page', '.pausatf-pagination');
+    }
+
+    public function serverPagesPreserveFiltersAndSortAcrossTheEvent(AcceptanceTester $I): void
+    {
+        [$page, $event] = $this->createPage($I, '[pausatf_results_table event_id="{event}" per_page="2" exportable="false"]');
+        foreach (['Open', 'Masters', 'Masters', 'Masters'] as $index => $division) {
+            $I->haveInDatabase('wp_pausatf_results', [
+                'event_id' => $event,
+                'place' => $index + 1,
+                'athlete_name' => 'Runner ' . $index,
+                'club' => 'A_100%',
+                'division' => $division,
+                'points' => $index,
+                'time_display' => '1:00.' . (8 - $index),
+                'time_seconds' => 61,
+            ]);
+        }
+
+        // Native GET requests use the same path as events with more than 500 finishers.
+        $I->amOnPage('/?' . http_build_query(['page_id' => $page, 'pausatf_table_' . $event => ['page' => 1]]));
+        $I->waitForElementVisible('[data-paged="1"]', 10);
+        $I->selectOption('[data-filter="division"]', 'Masters');
+        $I->fillField('[data-filter="search"]', 'A_100%');
+        $I->click('[data-action="apply"]');
+        $I->waitForJS("return new URLSearchParams(location.search).get('pausatf_table_" . $event . "[q]') === 'A_100%'", 10);
+        $I->waitForText('Runner 2', 10, '.pausatf-table');
+        $I->dontSee('Runner 0', '.pausatf-table');
+        $I->click('[data-sort="points"] button');
+        $I->waitForElementVisible('[aria-sort="ascending"]', 10);
+        $I->click('[data-sort="points"] button');
+        $I->waitForElementVisible('[aria-sort="descending"]', 10);
+        $I->see('Runner 3', '.pausatf-table');
+        $I->dontSee('Runner 1', '.pausatf-table');
+        $I->click('[data-sort="time"] button');
+        $I->waitForElementVisible('[data-sort="time"][aria-sort="ascending"]', 10);
+        $I->see('Runner 3', '.pausatf-table');
+        $I->dontSee('Runner 1', '.pausatf-table');
+        $I->click('[data-sort="points"] button');
+        $I->waitForElementVisible('[data-sort="points"][aria-sort="ascending"]', 10);
+        $I->click('[data-sort="points"] button');
+        $I->waitForElementVisible('[data-sort="points"][aria-sort="descending"]', 10);
+        $I->click('.pausatf-pagination button[value="2"]');
+        $I->waitForText('Runner 1', 10, '.pausatf-table');
+        $I->seeInField('[data-filter="search"]', 'A_100%');
+        $I->seeElement('[aria-sort="descending"]');
+        $I->dontSee('Runner 3', '.pausatf-table');
+    }
+
+    public function filterErrorsKeepTheDivisionOnTheNextPage(AcceptanceTester $I): void
+    {
+        [$page, $event] = $this->createPage($I, '[pausatf_results_table event_id="{event}" per_page="1" exportable="false"]');
+        foreach (['Open', 'Masters', 'Open'] as $index => $label) {
+            $I->haveInDatabase('wp_pausatf_results', [
+                'event_id' => $event, 'place' => $index + 1, 'athlete_name' => 'Athlete ' . $index, 'division' => $label,
+            ]);
+        }
+        $I->amOnPage('/?' . http_build_query([
+            'page_id' => $page, 'pausatf_table_' . $event => ['q' => str_repeat('a', 256), 'division' => 'open'],
+        ]));
+        $I->see('255', '.pausatf-filter-error');
+        $I->seeElement('[data-filter="search"][aria-invalid="true"][aria-describedby]');
+        $I->seeInField('[data-filter="division"]', 'open');
+        $I->fillField('[data-filter="search"]', 'Athlete');
+        $I->click('[data-action="apply"]');
+        $I->waitForText('Athlete 0', 10, '.pausatf-table');
+        $I->seeInField('[data-filter="division"]', 'open');
+        $I->click('.pausatf-pagination button[value="2"]');
+        $I->waitForText('Athlete 2', 10, '.pausatf-table');
+        $I->dontSee('Athlete 1', '.pausatf-table');
+        $I->seeInField('[data-filter="division"]', 'open');
+    }
+
+    public function legacyAjaxRefreshRendersPrintedNamesAsText(AcceptanceTester $I): void
+    {
+        [$page, $event] = $this->createPage($I, '[pausatf_results_table event_id="{event}" per_page="1" exportable="false"]');
+        foreach (['One', 'Two <team>'] as $index => $name) {
+            $I->haveInDatabase('wp_pausatf_results', [
+                'event_id' => $event,
+                'place' => $index + 1,
+                'athlete_name' => $name,
+            ]);
+        }
+        $I->amOnPage('/?page_id=' . $page);
+        $I->waitForJS('return typeof window.pausatfAjaxFilter === "function"', 10);
+        $I->executeJS(<<<'JS'
+            const original = window.fetch;
+            const field = document.querySelector('[data-filter="search"]');
+            field.value = 'One';
+            field.dispatchEvent(new Event('input'));
+            // The queued text edit must not cancel a newer programmatic request.
+            window.fetch = async (...args) => {
+                await new Promise(resolve => setTimeout(resolve, 450));
+                return original(...args);
+            };
+            window.pausatfAjaxFilter(arguments[0], '', 'Two').finally(() => { window.fetch = original; });
+            JS, [$event]);
+        $I->waitForText('Two <team>', 10, '.pausatf-table');
+        $I->dontSeeElementInDOM('.pausatf-table team');
+        $I->dontSee('One', '.pausatf-table');
+        $I->seeInField('[data-filter="search"]', 'Two');
+        $I->pressKey('[data-filter="search"]', WebDriverKeys::END, WebDriverKeys::BACKSPACE, WebDriverKeys::BACKSPACE, WebDriverKeys::BACKSPACE);
+        $I->waitForText('One', 10, '.pausatf-table');
+        $I->click('[data-action="show-more"]');
+        $I->see('Two <team>', '.pausatf-table');
+    }
+
+    public function clockSortAndLocalFiltersSurviveARefreshFailure(AcceptanceTester $I): void
+    {
+        [$page, $event] = $this->createPage($I, '[pausatf_results_table event_id="{event}" per_page="1" exportable="false"]');
+        foreach (['1:00.7', '1:00.2', ''] as $index => $clock) {
+            $I->haveInDatabase('wp_pausatf_results', [
+                'event_id' => $event,
+                'place' => $index + 1,
+                'athlete_name' => 'Runner ' . $index,
+                'time_seconds' => 61,
+                'time_display' => $clock,
+            ]);
+        }
+        $I->amOnPage('/?page_id=' . $page);
+        $sort = '.pausatf-table th[data-sort="time"] button';
+        $I->waitForElementVisible($sort, 10);
+        $I->click($sort);
+        $I->see('Runner 1', '.pausatf-table');
+        $I->click($sort);
+        $I->see('Runner 2', '.pausatf-table');
+        $I->see('0:01:01', '.pausatf-table');
+        $I->executeJS(<<<'JS'
+            const saved = window.fetch;
+            window.fetch = async () => ({ok: false});
+            window.pausatfAjaxFilter(arguments[0], '', 'missing').finally(() => { window.fetch = saved; });
+            JS, [$event]);
+        $I->waitForElementVisible('.pausatf-filter-error:not(:empty)', 10);
+        $I->fillField('[data-filter="search"]', 'Runner 0');
+        $I->waitForText('Runner 0', 10, '.pausatf-table');
+        $I->dontSeeElementInDOM('.pausatf-interactive-results[data-remote="1"]');
+    }
+
     public function sortableResultsStayPagedAndFilterable(AcceptanceTester $I): void
     {
         [$page, $event] = $this->createPage($I, '[pausatf_results_table event_id="{event}" per_page="1" exportable="false"]');
@@ -186,7 +341,8 @@ class ResultsTableCest
         $I->seeElement($points . '[aria-sort="ascending"]');
         $I->see('Masters Runner', '.pausatf-table');
         $I->dontSee('Open Runner', '.pausatf-table');
-        $I->click($more);
+        $I->pressKey($more, WebDriverKeys::ENTER);
+        $I->seeElement(['css' => '.pausatf-table tr:focus[data-division="0"]']);
         $I->see('Open Runner', '.pausatf-table');
         $I->dontSeeElement($more);
         $I->selectOption('select[data-filter="division"]', '0');
@@ -202,6 +358,13 @@ class ResultsTableCest
             'event_id' => $event, 'athlete_name' => 'Open Runner', 'place' => 1,
         ]);
         $I->amOnPage('/?page_id=' . $page);
+        $I->seeElement('.pausatf-table-scroll[role="region"][aria-labelledby] table');
+        $I->executeJS("document.querySelector('.pausatf-table-scroll').style.width = '160px'");
+        $I->waitForElement('.pausatf-table-scroll[tabindex="0"]', 5);
+        $I->pressKey('.pausatf-table-scroll', WebDriverKeys::ARROW_RIGHT);
+        $I->waitForJS("return document.querySelector('.pausatf-table-scroll').scrollLeft > 0", 5);
+        $I->executeJS("document.querySelector('.pausatf-table-scroll').style.removeProperty('width')");
+        $I->waitForElementNotVisible('.pausatf-table-scroll[tabindex]', 5);
         $url = $I->grabAttributeFrom('a[href*="pausatf_export=pdf"]', 'href');
         $I->amOnPage('/?' . parse_url($url, PHP_URL_QUERY));
         $I->seeElement('.results-scroll[aria-labelledby="results-caption"] table');

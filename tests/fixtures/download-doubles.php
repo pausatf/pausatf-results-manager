@@ -40,6 +40,22 @@ function wp_unslash($value): string {
     return stripslashes($value);
 }
 
+function check_ajax_referer($action, $query_arg): int {
+    if (!wp_verify_nonce($_POST[$query_arg] ?? '', $action)) {
+        throw new \RuntimeException('Nonce', 403);
+    }
+    return 1;
+}
+
+function wp_send_json_success($data): never {
+    $GLOBALS['table_ajax'] = $data;
+    throw new \RuntimeException('Response', 200);
+}
+
+function wp_send_json_error($data, $status): never {
+    throw new \RuntimeException('Response', $status);
+}
+
 function wp_verify_nonce($nonce, $action): bool {
     return $nonce === 'test-' . $action;
 }

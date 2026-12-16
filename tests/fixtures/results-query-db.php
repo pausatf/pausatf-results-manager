@@ -5,6 +5,7 @@ namespace PAUSATF\Results\Tests;
 final class PublicResultsWpdb {
     public string $last_error = '';
     public int $queries = 0;
+    public ?\Closure $before_results = null;
     public string $last_query = '';
     public string $prefix = 'wp_';
     public string $posts = 'wp_posts';
@@ -29,6 +30,9 @@ final class PublicResultsWpdb {
     public function get_results(string $sql, $mode = 'OBJECT'): array {
         ++$this->queries;
         $this->last_query = $sql;
+        if ($this->before_results !== null) {
+            ($this->before_results)($sql);
+        }
         if ($this->last_error !== '') {
             return [];
         }
