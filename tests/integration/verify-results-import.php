@@ -403,6 +403,77 @@ try {
     remove_filter('pre_option_pausatf_runsignup_api_secret', $client_option);
 }
 
+// The optional integration stays disabled. Intercept its HTTP calls locally.
+require_once dirname(__DIR__, 2) . '/includes/integrations/class-athlinks-integration.php';
+$local = wp_insert_post(['post_type' => 'pausatf_athlete', 'post_status' => 'publish', 'post_title' => 'History Fixture'], true);
+check_import(is_int($local) && $local > 0, 'Could not create the athlete fixture.');
+$results = [[
+    'raceId' => 10, 'athleteId' => 77, 'resultId' => 123, 'raceName' => 'Winter History',
+    'raceDate' => '1998-02-14T23:30:00-08:00', 'distance' => '5K', 'gunTime' => 1012001,
+]];
+$history_feed = static function ($pre, $args, $url) use (&$results) {
+    if (wp_parse_url($url, PHP_URL_HOST) !== 'api.athlinks.com') {
+        return $pre;
+    }
+    check_import(wp_parse_url($url, PHP_URL_PATH) === '/v1/athletes/77/results', 'Unexpected history request.');
+    return ['response' => ['code' => 200], 'body' => wp_json_encode(['results' => $results])];
+};
+add_filter('pre_option_pausatf_athlinks_api_key', $client_option);
+add_filter('pre_http_request', $history_feed, 10, 3);
+try {
+    $history = new \PAUSATF\Results\Integrations\AthlinksIntegration();
+    $first = $history->sync_athlete_results($local, 77);
+    check_import($first['success'] && $first['imported'] === 1, 'Initial history import failed.');
+    $history_rows = static function () use ($wpdb, $local) {
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT id, event_id, raw_data FROM {$wpdb->prefix}pausatf_results WHERE athlete_id = %d ORDER BY id", $local
+        ), ARRAY_A);
+    };
+    $initial = $history_rows();
+    check_import(count($initial) === 1, 'History did not link the athlete.');
+    $event = (int) $initial[0]['event_id'];
+    $results[] = ['resultId' => 12, 'gunTime' => 1013000] + $results[0];
+    $second = $history->sync_athlete_results($local, 77);
+    check_import($second['success'] && $second['imported'] === 1 && $second['skipped'] === 1, 'History append failed.');
+    $again = $history->sync_athlete_results($local, 77);
+    check_import($again['success'] && $again['skipped'] === 2, 'History retry changed results.');
+    $after = $history_rows();
+    check_import(count($after) === 2 && $after[0] === $initial[0] && (int) $after[1]['event_id'] === $event, 'History changed.');
+    check_import(get_post_meta($event, '_pausatf_result_count', true) === '2', 'Incorrect history count.');
+    check_import(did_action('pausatf_results_imported') === $notices + 6, 'Unexpected history notices.');
+
+    $previous = '2020-01-01 00:00:00';
+    update_post_meta($local, '_pausatf_athlinks_synced', $previous);
+    $results = [
+        ['resultId' => 456, 'raceId' => 11, 'raceName' => 'Winter 5K'] + $results[0],
+        ['resultId' => 789, 'raceId' => 12, 'raceName' => 'Spring 5K'] + $results[0],
+    ];
+    // Simulate another request withdrawing the athlete while this request
+    // still has the published post in its local WordPress object cache.
+    $withdraw = static function () use ($local, $wpdb) {
+        get_post($local);
+        $wpdb->update($wpdb->posts, ['post_status' => 'draft'], ['ID' => $local]);
+    };
+    add_action('pausatf_results_imported', $withdraw);
+    try {
+        $partial = $history->sync_athlete_results($local, 77);
+    } finally {
+        remove_action('pausatf_results_imported', $withdraw);
+        clean_post_cache($local);
+        wp_update_post(['ID' => $local, 'post_status' => 'publish']);
+    }
+    check_import(!$partial['success'] && $partial['imported'] === 1, 'History continued after athlete withdrawal.');
+    check_import(count($history_rows()) === 3, 'Withdrawal changed the wrong number of results.');
+    check_import(get_post_meta($local, '_pausatf_athlinks_synced', true) === $previous, 'Partial sync moved the timestamp.');
+    $resumed = $history->sync_athlete_results($local, 77);
+    check_import($resumed['success'] && $resumed['skipped'] === 1 && $resumed['imported'] === 1, 'History resume failed.');
+    check_import(did_action('pausatf_results_imported') === $notices + 8, 'Unexpected withdrawal or resume notices.');
+    check_import(count($history_rows()) === 4 && $history_rows()[0] === $initial[0], 'Resume replaced historical results.');
+} finally {
+    remove_filter('pre_http_request', $history_feed);
+    remove_filter('pre_option_pausatf_athlinks_api_key', $client_option);
+}
+
 // The upload form supplies only a filename. A renamed retry has the same bytes.
 $upload = str_replace('Replacement', 'Undated ' . wp_generate_uuid4(), $corrected);
 $reject_existing = static fn(bool $empty, array $post): bool => $empty || !empty($post['ID']);

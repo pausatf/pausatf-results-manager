@@ -61,7 +61,12 @@ function get_post_status($id) {
     $query->execute([$id]);
     return $query->fetchColumn();
 }
-function do_action(...$args) { $GLOBALS['notifications'][] = $args; }
+function do_action(...$args) {
+    $GLOBALS['notifications'][] = $args;
+    if (isset($GLOBALS['import_listener']) && $args[0] === 'pausatf_results_imported') {
+        ($GLOBALS['import_listener'])();
+    }
+}
 
 function check_ajax_referer($action, $field) {
     if (($_POST[$field] ?? null) !== $action) {

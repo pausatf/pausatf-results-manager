@@ -11,6 +11,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 ### Fixed
 
 - Directory imports now read the selected folder literally, including brackets in its name. They distinguish missing folders from empty folders and preserve the CLI execution limit.
+- [Athlinks history](docs/reference.md#athlinks-history) checks every page and compares complete result IDs. Retrying an import preserves corrected rows and only adds new performances. A failed race leaves the sync timestamp unchanged.
 - [RunSignup imports](docs/reference.md#runsignup-imports) use the selected event date and a single public result set. They check all pages before publication and keep separate editions and distances distinct.
 - [UltraSignup imports](docs/reference.md#ultrasignup-imports) reject partial tables and invalid times, retain original cell text and verify race metadata before publication. A retry preserves existing results.
 - [Timing imports](docs/reference.md#timing-system-imports) check complete feeds and save rows before publishing. Retrying a failed publication preserves the saved results. Repeated race IDs require review.

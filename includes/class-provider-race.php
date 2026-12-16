@@ -16,13 +16,18 @@ final class ProviderRace {
      * @return array<string,mixed>
      */
     public static function import(string $source, string $race_id, array $event, array $results, callable $map): array {
-        if (!in_array($source, ['chronotrack', 'mylaps', 'webscorer', 'ultrasignup', 'runsignup'], true)
+        if (!in_array($source, ['chronotrack', 'mylaps', 'webscorer', 'ultrasignup', 'runsignup', 'athlinks'], true)
             || !self::valid_id($race_id) || !$results || !array_is_list($results)
             || sanitize_text_field($event['name'] ?? '') === '') {
             return self::failure(__('Check the race details and results.', 'pausatf-results'));
         }
 
-        $field = $source === 'runsignup' ? 'result_id' : 'resultId';
+        $history = $source === 'athlinks';
+        $field = match ($source) {
+            'runsignup' => 'result_id',
+            'athlinks' => 'athlinks_result_id',
+            default => 'resultId',
+        };
         $rows = $seen = [];
         $hash = hash_init('sha256');
         hash_update($hash, serialize([$source, $race_id, $event]));
@@ -56,6 +61,10 @@ final class ProviderRace {
                     $seen[$identity] = $index + 1;
                 }
                 hash_update($hash, $key);
+                unset($row['_local_athlete']);
+                if ($history) {
+                    $row['_local_athlete'] = (int) $event['local_athlete'];
+                }
                 $rows[] = ListedSex::columns($row['sex'] ?? null) + $row + ['raw_data' => $json];
             } catch (\InvalidArgumentException | \JsonException) {
                 return self::failure(sprintf(
@@ -74,7 +83,7 @@ final class ProviderRace {
             return self::failure(__('Check for another import of this race.', 'pausatf-results'));
         }
         try {
-            $key = '_pausatf_' . $source . '_id';
+            $key = $history ? '_pausatf_athlinks_race_id' : '_pausatf_' . $source . '_id';
             $digest = hash_final($hash);
             // Include recoverable events in the trash. Restoring an event should
             // never leave two copies of a published result set.
@@ -101,6 +110,9 @@ final class ProviderRace {
                 $meta['_pausatf_runsignup_event_id'] = $event['event_id'];
                 $meta['_pausatf_runsignup_set_id'] = $event['set_id'];
             }
+            if ($history) {
+                $meta['_pausatf_event_distance'] = $event['distance'];
+            }
             if ($source === 'ultrasignup') {
                 $meta['_pausatf_event_distance'] = $event['distance'] ?? '';
                 $meta['_pausatf_event_distance_unit'] = $event['distance_unit'] ?? '';
@@ -109,19 +121,33 @@ final class ProviderRace {
                 'post_type' => 'pausatf_event',
                 'post_title' => sanitize_text_field($event['name']),
                 'post_status' => 'draft',
-                'meta_input' => $meta + (isset($event['type']) ? ['_pausatf_imported_at' => current_time('mysql')] : []),
+                'meta_input' => $meta + (($history || isset($event['type'])) ? ['_pausatf_imported_at' => current_time('mysql')] : []),
             ]), true);
             if (is_wp_error($id) || !$id) {
                 return self::failure(__('Could not create the race draft.', 'pausatf-results'));
             }
-            if (!self::untouched_draft($id, $event, $meta)) {
+            $append = $history && $existing && get_post_status($id) === 'publish';
+            if ($append) {
+                // Recheck the date, distance and source under the event lock.
+                $meta = [$key => $race_id, '_pausatf_import_source' => $source];
+            } elseif (get_post_status($id) !== 'draft') {
                 return self::failure(__('Review the existing event before importing this race again.', 'pausatf-results'), $id);
+            }
+
+            if ($append) {
+                foreach ($meta as $field => $value) {
+                    if (get_post_meta($id, $field, false) !== [$value]) {
+                        return self::failure(__('Review the race details before retrying.', 'pausatf-results'), $id);
+                    }
+                }
+            } elseif (!self::untouched_draft($id, $event, $meta)) {
+                return self::failure(__('Review the race details before retrying.', 'pausatf-results'), $id);
             }
 
             // Placement filters need the actual event ID. Validate both source times
             // before creating the draft, then apply the stated basis once it exists.
             $basis = PlacementTime::basis($id);
-            if (in_array($source, ['chronotrack', 'runsignup'], true) && $basis !== PlacementTime::GUN) {
+            if (in_array($source, ['chronotrack', 'runsignup', 'athlinks'], true) && $basis !== PlacementTime::GUN) {
                 foreach ($results as $i => $raw) {
                     $selected = $map($raw, $basis);
                     $rows[$i]['time_seconds'] = $selected['time_seconds'];
@@ -129,6 +155,16 @@ final class ProviderRace {
                 }
             }
             $repo = new ResultsRepository();
+            if ($append) {
+                $added = $repo->append_athlinks($id, $race_id, $event, $rows);
+                if ($added === null) {
+                    return self::failure(__('Check existing Athlinks results before retrying.', 'pausatf-results'), $id);
+                }
+                if ($added) {
+                    do_action('pausatf_results_imported', $id, $added);
+                }
+                return ['success' => true, 'event_id' => $id, 'source' => $source, 'imported' => $added];
+            }
             $stored = 0;
             if ($existing) {
                 $stored = $repo->provider_draft_size($id, $rows);
@@ -136,7 +172,7 @@ final class ProviderRace {
                     return self::failure(__('The draft results have changed. Review the event before retrying.', 'pausatf-results'), $id);
                 }
             }
-            if (isset($event['type']) && !self::race_terms($id, $event, $stored > 0)) {
+            if (($history || isset($event['type'])) && !self::race_terms($id, $event, $stored > 0)) {
                 return self::failure(__('Check the draft event type and season before retrying.', 'pausatf-results'), $id);
             }
             if ($stored > 0) {
@@ -149,7 +185,7 @@ final class ProviderRace {
 
             // WordPress count listeners can edit the calendar after the rows commit.
             if (!self::untouched_draft($id, $event, $meta)
-                || (isset($event['type']) && !self::race_terms($id, $event, true))) {
+                || (($history || isset($event['type'])) && !self::race_terms($id, $event, true))) {
                 return self::failure(__('Review changes to the draft before retrying.', 'pausatf-results'), $id)
                     + ['imported' => $batch->inserted_records];
             }
@@ -184,7 +220,7 @@ final class ProviderRace {
 
     /** @param array<string,string> $event */
     private static function race_terms(int $id, array $event, bool $complete): bool {
-        $terms = ['pausatf_event_type' => $event['type']];
+        $terms = isset($event['type']) ? ['pausatf_event_type' => $event['type']] : [];
         if (!empty($event['date'])) {
             $terms['pausatf_season'] = substr($event['date'], 0, 4);
         }

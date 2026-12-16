@@ -9,13 +9,7 @@ namespace {
             return $GLOBALS['pausatf_test_options'][$name] ?? $default;
         }
     }
-    if (!function_exists('get_posts')) {
-        // Answers with the IDs a test stored for the queried post type.
-        function get_posts($args = []) {
-            $GLOBALS['pausatf_test_post_queries'][] = $args;
-            return $GLOBALS['pausatf_test_posts_by_type'][$args['post_type'] ?? ''] ?? [];
-        }
-    }
+    require_once __DIR__ . '/fixtures/post-queries.php';
     if (!function_exists('wp_verify_nonce')) {
         function wp_verify_nonce($nonce, $action = -1) {
             return 1;
