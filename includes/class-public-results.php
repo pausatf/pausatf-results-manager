@@ -100,7 +100,7 @@ final class PublicResults {
 
     private static function search_term(?string $term): ?string {
         // Match browser trimming, including non-breaking and ideographic spaces.
-        return $term === null ? null : preg_replace('/^[\s\x{FEFF}]+|[\s\x{FEFF}]+$/u', '', $term);
+        return $term === null ? null : preg_replace('/(?:\A[\s\x{FEFF}]+)|(?:[\s\x{FEFF}]+\z)/u', '', $term);
     }
 
     /** Use alias r for result rows. Apply before grouping, sorting and paging. */

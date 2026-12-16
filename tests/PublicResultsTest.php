@@ -168,6 +168,12 @@ final class PublicResultsTest extends TestCase {
         self::assertSame(1, substr_count($html, '<li>'));
     }
 
+    public function test_search_trims_only_the_edges_of_unicode_terms(): void {
+        $query = ['q' => "\u{FEFF}\u{00a0}Alex Runner\u{3000}", 'club' => "\u{3000}_100%\u{FEFF}"];
+        $data = RestAPI::instance()->search_athletes($this->request($query))->get_data();
+        self::assertSame(['Alex Runner'], array_column($data['athletes'], 'athlete_name'));
+    }
+
     public function test_repeated_search_excludes_withdrawn_events(): void {
         global $wpdb;
         $request = $this->request(['q' => 'Alex']);
