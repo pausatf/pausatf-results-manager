@@ -121,6 +121,13 @@ class FeatureManagementCest
         $I->dontSeeElement('details[data-category="analytics"][open]');
         $I->pressKey($summary, WebDriverKeys::ENTER);
         $I->seeElement('details[data-category="analytics"][open]');
+        // WebDriver can align a button above the current viewport beneath the fixed admin bar.
+        $I->waitForJS(<<<'JS'
+            const button = document.getElementById('pausatf-disable-optional');
+            button.scrollIntoView({block: 'center'});
+            const rect = button.getBoundingClientRect();
+            return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === button;
+            JS, 3);
         $I->click('#pausatf-disable-optional');
         $I->pressKey('[data-feature="age_graded_rankings"] input', WebDriverKeys::SPACE);
         $I->seeCheckboxIsChecked('[data-feature="ranking_system"] input');
