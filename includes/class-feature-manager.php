@@ -25,14 +25,14 @@ class FeatureManager {
     /**
      * All available features with their metadata
      *
-     * @var array
+     * @var array<string, array<string, mixed>>
      */
     private static array $features = [];
 
     /**
      * Cached feature states
      *
-     * @var array|null
+     * @var array<string, bool>|null
      */
     private static ?array $cached_states = null;
 
@@ -347,7 +347,7 @@ class FeatureManager {
      * Register a feature
      *
      * @param string $feature_id Unique feature identifier
-     * @param array  $args       Feature arguments
+     * @param array<string, mixed> $args Feature arguments
      */
     public static function register_feature(string $feature_id, array $args): void {
         $defaults = [
@@ -367,6 +367,7 @@ class FeatureManager {
         ];
 
         self::$features[$feature_id] = wp_parse_args($args, $defaults);
+        self::clear_cache();
     }
 
     /**
@@ -380,26 +381,44 @@ class FeatureManager {
         ]);
     }
 
-    /**
-     * Sanitize feature settings
-     *
-     * @param mixed $value The value to sanitize
-     * @return array Sanitized feature states
-     */
-    public static function sanitize_features($value): array {
-        if (!is_array($value)) {
-            return [];
-        }
-
-        $sanitized = [];
-        foreach (self::$features as $feature_id => $feature) {
-            if (!$feature['toggleable']) {
-                $sanitized[$feature_id] = true;
-            } else {
-                $sanitized[$feature_id] = isset($value[$feature_id]) && $value[$feature_id] ? true : false;
+    /** @return array<string, bool> IDs shown on the settings screen and whether they have a checkbox. */
+    public static function feature_controls(): array {
+        $controls = [];
+        foreach (self::get_features_by_category() as $category) {
+            foreach ($category['features'] as $id => $feature) {
+                $controls[$id] = $feature['toggleable'];
             }
         }
+        // A disabled checkbox can be enabled here. Hidden dependencies and missing
+        // extensions cannot, so preserve preferences for anything they block.
+        $saved = get_option(self::OPTION_KEY, []);
+        $possible = self::resolve_states(array_fill_keys(array_keys($controls), true) + (is_array($saved) ? $saved : []));
+        return array_intersect_key($controls, array_filter($possible));
+    }
 
+    /**
+     * WordPress also runs this callback on update_option, twice for a new option.
+     * Accept explicit updates to registered features outside the settings screen.
+     * Only the form handler knows which omitted keys represent unchecked boxes.
+     *
+     * @param mixed $value
+     * @return array<string, mixed>
+     */
+    public static function sanitize_features($value): array {
+        $saved = get_option(self::OPTION_KEY, []);
+        $sanitized = is_array($saved) ? $saved : [];
+        if (!is_array($value)) {
+            return $sanitized;
+        }
+
+        foreach (self::$features as $id => $feature) {
+            if (!$feature['toggleable']) {
+                $sanitized[$id] = true;
+            } elseif (array_key_exists($id, $value) && $value[$id] !== ($sanitized[$id] ?? null)) {
+                // Repeated sanitization must preserve untouched legacy scalar preferences.
+                $sanitized[$id] = (bool) $value[$id];
+            }
+        }
         return $sanitized;
     }
 
@@ -436,43 +455,56 @@ class FeatureManager {
     /**
      * Get all feature states
      *
-     * @return array Feature states
+     * @return array<string, bool> Feature states
      */
     public static function get_all_states(): array {
         $saved = get_option(self::OPTION_KEY, []);
+        return self::resolve_states(is_array($saved) ? $saved : []);
+    }
+
+    /**
+     * Evaluate a proposed save with the same rules used at plugin startup.
+     *
+     * @param array<string, mixed> $saved
+     * @return array<string, bool>
+     */
+    public static function resolve_states(array $saved): array {
         $states = [];
+        foreach (array_keys(self::$features) as $id) {
+            self::resolve_feature($id, $saved, $states);
+        }
+        return $states;
+    }
 
-        foreach (self::$features as $feature_id => $feature) {
-            if (!$feature['toggleable']) {
-                $states[$feature_id] = true;
-            } elseif (isset($saved[$feature_id])) {
-                $states[$feature_id] = (bool) $saved[$feature_id];
-            } else {
-                $states[$feature_id] = $feature['default'];
-            }
-
-            // Check dependencies
-            if ($states[$feature_id] && !empty($feature['depends_on'])) {
-                foreach ($feature['depends_on'] as $dependency) {
-                    if (!($states[$dependency] ?? false)) {
-                        $states[$feature_id] = false;
-                        break;
-                    }
-                }
-            }
-
-            // Check system requirements
-            if ($states[$feature_id] && !empty($feature['requirements'])) {
-                foreach ($feature['requirements'] as $requirement) {
-                    if (!self::check_requirement($requirement)) {
-                        $states[$feature_id] = false;
-                        break;
-                    }
-                }
+    /**
+     * Extensions can register in any order. Mark a feature unavailable while
+     * visiting its dependencies so a cycle never enables itself.
+     *
+     * @param array<string, mixed> $saved
+     * @param array<string, bool> $states
+     */
+    private static function resolve_feature(string $id, array $saved, array &$states): bool {
+        if (isset($states[$id])) {
+            return $states[$id];
+        }
+        $feature = self::get_feature($id);
+        if (!$feature) {
+            return false;
+        }
+        $states[$id] = false;
+        if ($feature['toggleable'] && !($saved[$id] ?? $feature['default'])) {
+            return false;
+        }
+        if (!self::check_requirements($id)['met']) {
+            return false;
+        }
+        foreach ($feature['depends_on'] as $dependency) {
+            if (!self::resolve_feature($dependency, $saved, $states)) {
+                return false;
             }
         }
-
-        return $states;
+        $states[$id] = true;
+        return true;
     }
 
     /**
@@ -497,7 +529,7 @@ class FeatureManager {
     /**
      * Get all features
      *
-     * @return array All registered features
+     * @return array<string, array<string, mixed>> All registered features
      */
     public static function get_all_features(): array {
         return self::$features;
@@ -506,7 +538,7 @@ class FeatureManager {
     /**
      * Get features grouped by category
      *
-     * @return array Features grouped by category
+     * @return array<string, array{label: string, description: string, features: array<string, array<string, mixed>>}>
      */
     public static function get_features_by_category(): array {
         $categories = [
@@ -571,7 +603,7 @@ class FeatureManager {
      * Get feature info
      *
      * @param string $feature_id Feature identifier
-     * @return array|null Feature info or null if not found
+     * @return array<string, mixed>|null Feature info or null if not found
      */
     public static function get_feature(string $feature_id): ?array {
         return self::$features[$feature_id] ?? null;
@@ -581,7 +613,7 @@ class FeatureManager {
      * Get features that a feature depends on
      *
      * @param string $feature_id Feature identifier
-     * @return array Dependencies
+     * @return list<string> Dependencies
      */
     public static function get_dependencies(string $feature_id): array {
         $feature = self::get_feature($feature_id);
@@ -592,7 +624,7 @@ class FeatureManager {
      * Get features that depend on a given feature
      *
      * @param string $feature_id Feature identifier
-     * @return array Dependents
+     * @return list<string> Dependents
      */
     public static function get_dependents(string $feature_id): array {
         $dependents = [];
@@ -613,54 +645,42 @@ class FeatureManager {
      * @return bool Whether feature was enabled
      */
     public static function enable_feature(string $feature_id): bool {
-        $feature = self::get_feature($feature_id);
-
-        if (!$feature || !$feature['toggleable']) {
-            return false;
-        }
-
-        $states = get_option(self::OPTION_KEY, []);
-        $states[$feature_id] = true;
-
-        // Also enable dependencies
-        foreach ($feature['depends_on'] ?? [] as $dependency) {
-            $states[$dependency] = true;
-        }
-
-        self::$cached_states = null;
-        return update_option(self::OPTION_KEY, $states);
+        return self::set_feature($feature_id, true);
     }
 
-    /**
-     * Disable a feature
-     *
-     * @param string $feature_id Feature identifier
-     * @return bool Whether feature was disabled
-     */
     public static function disable_feature(string $feature_id): bool {
-        $feature = self::get_feature($feature_id);
+        return self::set_feature($feature_id, false);
+    }
 
-        if (!$feature || !$feature['toggleable']) {
+    /** Change the full chain in one write, including dependencies shared by multiple features. */
+    private static function set_feature(string $feature_id, bool $enabled): bool {
+        if (empty(self::$features[$feature_id]['toggleable'])) {
             return false;
         }
-
-        $states = get_option(self::OPTION_KEY, []);
-        $states[$feature_id] = false;
-
-        // Also disable dependents
-        foreach (self::get_dependents($feature_id) as $dependent) {
-            $states[$dependent] = false;
+        $changes = [];
+        $pending = [$feature_id];
+        while ($pending) {
+            $id = array_pop($pending);
+            if (isset($changes[$id]) || empty(self::$features[$id]['toggleable'])) {
+                continue;
+            }
+            $changes[$id] = $enabled;
+            $related = $enabled ? self::get_dependencies($id) : self::get_dependents($id);
+            foreach ($related as $related_id) {
+                $pending[] = $related_id;
+            }
         }
-
-        self::$cached_states = null;
-        return update_option(self::OPTION_KEY, $states);
+        $saved = get_option(self::OPTION_KEY, []);
+        $written = update_option(self::OPTION_KEY, $changes + (is_array($saved) ? $saved : []));
+        self::clear_cache();
+        return $written;
     }
 
     /**
      * Check if all requirements for a feature are met
      *
      * @param string $feature_id Feature identifier
-     * @return array Array with 'met' boolean and 'missing' array of missing requirements
+     * @return array{met: bool, missing: list<string>}
      */
     public static function check_requirements(string $feature_id): array {
         $feature = self::get_feature($feature_id);

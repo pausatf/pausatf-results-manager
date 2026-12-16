@@ -16,30 +16,11 @@ if (!current_user_can('manage_options')) {
     wp_die(esc_html__('You cannot manage these settings.', 'pausatf-results'), '', ['response' => 403]);
 }
 
-$nonce = is_string($_POST['_wpnonce'] ?? null) ? $_POST['_wpnonce'] : '';
-
-// Handle feature toggles save
-if (isset($_POST['pausatf_save_features']) && wp_verify_nonce($nonce, 'pausatf_features')) {
-    $features = $_POST['features'] ?? [];
-    $sanitized = [];
-
-    foreach (FeatureManager::get_all_features() as $feature_id => $feature) {
-        if (!$feature['toggleable']) {
-            $sanitized[$feature_id] = true;
-        } else {
-            $sanitized[$feature_id] = isset($features[$feature_id]) ? true : false;
-        }
-    }
-
-    update_option('pausatf_features', $sanitized);
-    FeatureManager::clear_cache();
-
-    echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__('Feature settings saved. Some changes may require page refresh.', 'pausatf-results') . '</p></div>';
-}
-
 $notice = null;
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-    if (isset($_POST['pausatf_save_settings'])) {
+    if (isset($_POST['pausatf_save_features'])) {
+        $notice = AdminSettings::save_features($_POST);
+    } elseif (isset($_POST['pausatf_save_settings'])) {
         $notice = AdminSettings::save_general($_POST);
     } elseif (isset($_POST['pausatf_save_integrations'])) {
         $notice = AdminSettings::save_integrations($_POST);
@@ -72,7 +53,7 @@ if (!isset($tabs[$current_tab])) {
     <h1><?php esc_html_e('PAUSATF Results Settings', 'pausatf-results'); ?></h1>
 
     <?php if ($notice): ?>
-        <div id="<?php echo $current_tab === 'general' ? 'pausatf-general-notice' : 'pausatf-integration-notice'; ?>" class="notice notice-<?php echo esc_attr($notice['type']); ?>"
+        <div id="pausatf-<?php echo esc_attr($current_tab === 'integrations' ? 'integration' : $current_tab); ?>-notice" class="notice notice-<?php echo esc_attr($notice['type']); ?>"
              role="<?php echo $notice['type'] === 'error' ? 'alert' : 'status'; ?>">
             <p><?php echo esc_html($notice['message']); ?></p>
         </div>
@@ -95,9 +76,9 @@ if (!isset($tabs[$current_tab])) {
 
             <div class="pausatf-features-header">
                 <p class="description">
-                    <?php esc_html_e('Enable or disable plugin features. Disabled features will not load, reducing resource usage.', 'pausatf-results'); ?>
+                    <?php esc_html_e('Select the features to load and their requirements. Saving keeps preferences for unavailable features.', 'pausatf-results'); ?>
                 </p>
-                <div class="pausatf-bulk-actions">
+                <div class="pausatf-bulk-actions" hidden>
                     <button type="button" class="button" id="pausatf-enable-all">
                         <?php esc_html_e('Enable All', 'pausatf-results'); ?>
                     </button>
@@ -110,13 +91,20 @@ if (!isset($tabs[$current_tab])) {
                 </div>
             </div>
 
+            <?php
+            /* translators: 1: Enabled feature count. 2: Total feature count in the category. */
+            $count_format = __('%1$d of %2$d enabled', 'pausatf-results');
+            $controls = FeatureManager::feature_controls();
+            ?>
+            <p id="pausatf-feature-progress" role="status" aria-atomic="true"
+               data-format="<?php echo esc_attr($count_format); ?>"></p>
             <?php foreach ($categories as $category_id => $category): ?>
                 <?php if (empty($category['features'])) continue; ?>
 
-                <div class="pausatf-feature-category" data-category="<?php echo esc_attr($category_id); ?>">
-                    <div class="pausatf-category-header">
+                <details open class="pausatf-feature-category" data-category="<?php echo esc_attr($category_id); ?>">
+                    <summary class="pausatf-category-header">
                         <h2>
-                            <span class="pausatf-category-toggle dashicons dashicons-arrow-down-alt2"></span>
+                            <span aria-hidden="true" class="pausatf-category-toggle dashicons dashicons-arrow-down-alt2"></span>
                             <?php echo esc_html($category['label']); ?>
                             <span class="pausatf-category-count">
                                 <?php
@@ -125,15 +113,15 @@ if (!isset($tabs[$current_tab])) {
                                     if ($feature_states[$fid] ?? false) $enabled++;
                                 }
                                 printf(
-                                    esc_html__('%d of %d enabled', 'pausatf-results'),
+                                    esc_html($count_format),
                                     $enabled,
                                     count($category['features'])
                                 );
                                 ?>
                             </span>
                         </h2>
-                        <p class="description"><?php echo esc_html($category['description']); ?></p>
-                    </div>
+                    </summary>
+                    <p class="description"><?php echo esc_html($category['description']); ?></p>
 
                     <div class="pausatf-feature-grid">
                         <?php foreach ($category['features'] as $feature_id => $feature):
@@ -143,7 +131,7 @@ if (!isset($tabs[$current_tab])) {
                             $dependencies = FeatureManager::get_dependencies($feature_id);
                             $dependents = FeatureManager::get_dependents($feature_id);
                         ?>
-                            <div class="pausatf-feature-card <?php echo $is_enabled ? 'enabled' : 'disabled'; ?> <?php echo !$is_toggleable ? 'core' : ''; ?>"
+                            <div class="pausatf-feature-card <?php echo $is_enabled ? 'enabled' : 'disabled'; ?> <?php echo !$is_toggleable && isset($controls[$feature_id]) ? 'core' : ''; ?>"
                                  data-feature="<?php echo esc_attr($feature_id); ?>"
                                  data-dependencies="<?php echo esc_attr((string) json_encode($dependencies)); ?>"
                                  data-dependents="<?php echo esc_attr((string) json_encode($dependents)); ?>"
@@ -171,46 +159,46 @@ if (!isset($tabs[$current_tab])) {
                                         <?php
                                         printf(
                                             esc_html__('Missing: %s', 'pausatf-results'),
-                                            implode(', ', array_map([FeatureManager::class, 'get_requirement_name'], $requirements['missing']))
+                                            esc_html(implode(', ', array_map([FeatureManager::class, 'get_requirement_name'], $requirements['missing'])))
                                         );
                                         ?>
                                     </div>
                                 <?php endif; ?>
 
                                 <?php if (!empty($dependencies)): ?>
-                                    <div class="pausatf-feature-dependencies">
+                                    <div class="pausatf-feature-dependencies" id="requires-<?php echo esc_attr($feature_id); ?>">
                                         <span class="dashicons dashicons-admin-links"></span>
                                         <?php
                                         $dep_names = [];
                                         foreach ($dependencies as $dep) {
                                             $dep_feature = FeatureManager::get_feature($dep);
-                                            if ($dep_feature) {
-                                                $dep_names[] = $dep_feature['name'];
-                                            }
+                                            $dep_names[] = $dep_feature['name'] ?? $dep;
                                         }
                                         printf(
                                             esc_html__('Requires: %s', 'pausatf-results'),
-                                            implode(', ', $dep_names)
+                                            esc_html(implode(', ', $dep_names))
                                         );
                                         ?>
                                     </div>
                                 <?php endif; ?>
 
                                 <div class="pausatf-feature-toggle">
-                                    <?php if ($is_toggleable && $requirements['met']): ?>
+                                    <?php if (!empty($controls[$feature_id])): ?>
                                         <label class="pausatf-switch">
                                             <input type="checkbox"
                                                    name="features[<?php echo esc_attr($feature_id); ?>]"
                                                    value="1"
+                                                   <?php if ($dependencies): ?>aria-describedby="requires-<?php echo esc_attr($feature_id); ?>"<?php endif; ?>
                                                    <?php checked($is_enabled); ?>
                                                    class="pausatf-feature-checkbox">
                                             <span class="pausatf-slider"></span>
                                             <span class="screen-reader-text"><?php echo esc_html($feature['name']); ?></span>
                                         </label>
-                                        <span class="pausatf-toggle-label">
-                                            <?php echo $is_enabled ? esc_html__('Enabled', 'pausatf-results') : esc_html__('Disabled', 'pausatf-results'); ?>
+                                        <span class="pausatf-toggle-label" aria-hidden="true">
+                                            <span class="on"><?php esc_html_e('Enabled', 'pausatf-results'); ?></span>
+                                            <span class="off"><?php esc_html_e('Disabled', 'pausatf-results'); ?></span>
                                         </span>
-                                    <?php elseif (!$is_toggleable): ?>
+                                    <?php elseif (isset($controls[$feature_id])): ?>
                                         <input type="hidden" name="features[<?php echo esc_attr($feature_id); ?>]" value="1">
                                         <span class="pausatf-core-badge">
                                             <span class="dashicons dashicons-lock"></span>
@@ -226,9 +214,10 @@ if (!isset($tabs[$current_tab])) {
                             </div>
                         <?php endforeach; ?>
                     </div>
-                </div>
+                </details>
             <?php endforeach; ?>
 
+            <input type="hidden" name="feature_revision" value="<?php echo esc_attr(AdminSettings::feature_revision()); ?>">
             <p class="submit">
                 <button type="submit" name="pausatf_save_features" class="button button-primary button-large">
                     <span class="dashicons dashicons-saved"></span>
@@ -521,92 +510,6 @@ if (!isset($tabs[$current_tab])) {
 
 <script>
 jQuery(document).ready(function($) {
-    // Feature toggle functionality
-    $('.pausatf-feature-checkbox').on('change', function() {
-        var $card = $(this).closest('.pausatf-feature-card');
-        var $label = $card.find('.pausatf-toggle-label');
-        var isChecked = $(this).is(':checked');
-
-        $card.toggleClass('enabled', isChecked).toggleClass('disabled', !isChecked);
-        $label.text(isChecked ? '<?php echo esc_js(__('Enabled', 'pausatf-results')); ?>' : '<?php echo esc_js(__('Disabled', 'pausatf-results')); ?>');
-
-        // Handle dependencies
-        var dependencies = $card.data('dependencies') || [];
-        var dependents = $card.data('dependents') || [];
-        var featureId = $card.data('feature');
-
-        if (isChecked) {
-            // Enable all dependencies
-            dependencies.forEach(function(dep) {
-                var $depCard = $('[data-feature="' + dep + '"]');
-                var $depCheckbox = $depCard.find('.pausatf-feature-checkbox');
-                if (!$depCheckbox.is(':checked')) {
-                    $depCheckbox.prop('checked', true).trigger('change');
-                }
-            });
-        } else {
-            // Disable all dependents
-            dependents.forEach(function(dep) {
-                var $depCard = $('[data-feature="' + dep + '"]');
-                var $depCheckbox = $depCard.find('.pausatf-feature-checkbox');
-                if ($depCheckbox.is(':checked')) {
-                    $depCheckbox.prop('checked', false).trigger('change');
-                }
-            });
-        }
-
-        updateCategoryCounts();
-    });
-
-    // Category collapse/expand
-    $('.pausatf-category-header').on('click', function() {
-        var $category = $(this).closest('.pausatf-feature-category');
-        var $grid = $category.find('.pausatf-feature-grid');
-        var $toggle = $(this).find('.pausatf-category-toggle');
-
-        $grid.slideToggle(200);
-        $toggle.toggleClass('dashicons-arrow-down-alt2 dashicons-arrow-right-alt2');
-    });
-
-    // Bulk actions
-    $('#pausatf-enable-all').on('click', function() {
-        $('.pausatf-feature-checkbox').each(function() {
-            if (!$(this).is(':checked')) {
-                $(this).prop('checked', true).trigger('change');
-            }
-        });
-    });
-
-    $('#pausatf-disable-optional').on('click', function() {
-        $('.pausatf-feature-checkbox').each(function() {
-            var $card = $(this).closest('.pausatf-feature-card');
-            if (!$card.hasClass('core') && $(this).is(':checked')) {
-                $(this).prop('checked', false).trigger('change');
-            }
-        });
-    });
-
-    $('#pausatf-reset-defaults').on('click', function() {
-        $('.pausatf-feature-card').each(function() {
-            var $card = $(this);
-            var $checkbox = $card.find('.pausatf-feature-checkbox');
-            var defaultVal = $card.data('default') == '1';
-
-            if ($checkbox.is(':checked') !== defaultVal) {
-                $checkbox.prop('checked', defaultVal).trigger('change');
-            }
-        });
-    });
-
-    function updateCategoryCounts() {
-        $('.pausatf-feature-category').each(function() {
-            var $category = $(this);
-            var total = $category.find('.pausatf-feature-card').length;
-            var enabled = $category.find('.pausatf-feature-card.enabled').length;
-            $category.find('.pausatf-category-count').text(enabled + ' of ' + total + ' enabled');
-        });
-    }
-
     // Tools buttons
     function handleToolButton(buttonId, action, confirmMessage) {
         var $status = $('<p role="status" aria-atomic="true"></p>').appendTo($(buttonId).closest('td'));

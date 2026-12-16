@@ -113,6 +113,39 @@ class FeatureManagementCest
         }
     }
 
+    public function keyboardControlsRevealDependenciesWithoutSaving(AcceptanceTester $I): void
+    {
+        $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-settings&tab=features');
+        $summary = 'details[data-category="analytics"] > summary';
+        $I->pressKey($summary, WebDriverKeys::ENTER);
+        $I->dontSeeElement('details[data-category="analytics"][open]');
+        $I->pressKey($summary, WebDriverKeys::ENTER);
+        $I->seeElement('details[data-category="analytics"][open]');
+        $I->click('#pausatf-disable-optional');
+        $I->pressKey('[data-feature="age_graded_rankings"] input', WebDriverKeys::SPACE);
+        $I->seeCheckboxIsChecked('[data-feature="ranking_system"] input');
+        $I->seeCheckboxIsChecked('[data-feature="usatf_rules_engine"] input');
+        $I->see('5 of', '#pausatf-feature-progress[role="status"]');
+        $I->waitForJS(<<<'JS'
+            const box = document.querySelector('[data-feature="age_graded_rankings"] input');
+            const slider = box.nextElementSibling;
+            return box === document.activeElement && getComputedStyle(slider).outlineStyle !== 'none'
+                && box.offsetHeight >= 24 && box.offsetWidth >= 24;
+            JS, 3);
+        $I->pressKey('[data-feature="usatf_rules_engine"] input', WebDriverKeys::SPACE);
+        $I->dontSeeCheckboxIsChecked('[data-feature="age_graded_rankings"] input');
+        $I->see('2 of', '#pausatf-feature-progress');
+        $I->pressKey('#pausatf-reset-defaults', WebDriverKeys::ENTER);
+        $I->seeCheckboxIsChecked('[data-feature="ranking_system"] input');
+        $I->dontSeeCheckboxIsChecked('[data-feature="age_graded_rankings"] input');
+        $I->waitForJS(<<<'JS'
+            const form = document.querySelector('.pausatf-features-form');
+            form.style.maxWidth = '320px';
+            return [form, ...form.querySelectorAll('details, .pausatf-feature-card')]
+                .every(element => element.scrollWidth <= element.clientWidth + 1);
+            JS, 3);
+    }
+
     public function coreFeaturesCannotBeDisabled(AcceptanceTester $I): void
     {
         $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-settings&tab=features');

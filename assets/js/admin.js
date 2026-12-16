@@ -5,6 +5,60 @@
 (function($) {
     'use strict';
 
+    const $features = $('.pausatf-features-form');
+    if ($features.length) {
+        const $boxes = $features.find('.pausatf-feature-checkbox');
+        const $summary = $('#pausatf-feature-progress');
+        const cards = new Map();
+        $features.find('.pausatf-feature-card').each(function() {
+            cards.set(this.dataset.feature, $(this));
+        });
+
+        function countLabel($scope) {
+            return $summary.attr('data-format')
+                .replace('%1$d', $scope.find('.pausatf-feature-card.enabled').length)
+                .replace('%2$d', $scope.find('.pausatf-feature-card').length);
+        }
+
+        function refreshFeatures() {
+            $boxes.each(function() {
+                $(this).closest('.pausatf-feature-card')
+                    .toggleClass('enabled', this.checked).toggleClass('disabled', !this.checked);
+            });
+            $features.find('.pausatf-feature-category').each(function() {
+                $(this).find('.pausatf-category-count').text(countLabel($(this)));
+            });
+            $summary.text(countLabel($features));
+        }
+
+        $boxes.on('change', function() {
+            const enabled = this.checked;
+            const pending = [$(this).closest('.pausatf-feature-card')];
+            while (pending.length) {
+                const related = pending.pop().data(enabled ? 'dependencies' : 'dependents');
+                related.forEach(function(id) {
+                    const $card = cards.get(id);
+                    const box = $card && $card.find('.pausatf-feature-checkbox')[0];
+                    if (box && box.checked !== enabled) {
+                        box.checked = enabled;
+                        pending.push($card);
+                    }
+                });
+            }
+            refreshFeatures();
+        });
+
+        $features.find('.pausatf-bulk-actions').prop('hidden', false).on('click', 'button', function() {
+            const action = this.id;
+            $boxes.each(function() {
+                this.checked = action === 'pausatf-reset-defaults'
+                    ? $(this).closest('.pausatf-feature-card').attr('data-default') === '1'
+                    : action === 'pausatf-enable-all';
+            });
+            refreshFeatures();
+        });
+    }
+
     // Each request checks one logged source. Ordinary POST forms work without JavaScript.
     const $forms = $('#pausatf-source-review .pausatf-source-form');
     const $page = $('#pausatf-check-page');

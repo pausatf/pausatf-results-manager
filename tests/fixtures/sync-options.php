@@ -12,12 +12,6 @@ function wp_date($format, $timestamp = null, $timezone = null) {
     return $format === 'Y' ? '2029' : 'Site local time';
 }
 
-function checked($checked, $current = true) {
-    if ((string) $checked === (string) $current) {
-        echo 'checked';
-    }
-}
-
 function selected($selected, $current = true) {
     if ((string) $selected === (string) $current) {
         echo 'selected';
