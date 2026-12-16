@@ -536,7 +536,8 @@ final class PublicResultsTest extends TestCase {
                 'athlete_search' => 'María', 'club_search' => 'A&BC', 'pausatf_history_12' => ['3']];
             $first = $display->render_athlete($params);
             self::assertSame(2, substr_count($first, '<th scope="row">Race &lt;East&gt;'));
-            self::assertStringContainsString('tabindex="0" role="region"', $first);
+            self::assertStringContainsString('role="region" aria-label="Results history for María Runner"', $first);
+            self::assertStringNotContainsString('tabindex=', $first);
             self::assertStringContainsString('1999-02-14', $first);
             self::assertStringContainsString('15:02', $first);
             self::assertStringNotContainsString('15:03', $first);

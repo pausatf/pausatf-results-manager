@@ -382,8 +382,8 @@ class Shortcodes {
 
         ob_start();
         ?>
-        <div class="pausatf-results-table"<?php if ($history !== '') : ?>
-            tabindex="0" role="region" aria-label="<?php echo esc_attr($history); ?>"<?php endif; ?>>
+        <div class="pausatf-results-table<?php echo $history !== '' ? ' pausatf-table-scroll' : ''; ?>"<?php if ($history !== '') : ?>
+            role="region" aria-label="<?php echo esc_attr($history); ?>"<?php endif; ?>>
             <?php if ($title) : ?>
                 <h3><?php echo esc_html($title); ?></h3>
             <?php endif; ?>

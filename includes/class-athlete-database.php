@@ -74,10 +74,12 @@ class AthleteDatabase {
             return new \WP_Error('rest_invalid_param', __('Check the history page number and result limit.', 'pausatf-results'), ['status' => 400]);
         }
         $limit = min(500, $limit);
-        // A concurrent withdrawal can remove the lookahead row. Rebuild the page
-        // once rather than treating a stale selection as the end of history.
-        $read = fn() => $this->history_rows($name, $athlete_id, $limit + 1, ($page - 1) * $limit, $display_only);
-        $rows = $read() ?? $read();
+        // A withdrawal or date correction can move the lookahead row. Retry once.
+        $offset = ($page - 1) * $limit;
+        $rows = $this->history_rows($name, $athlete_id, $limit + 1, $offset, $display_only);
+        if ($rows === null) {
+            $rows = $this->history_rows($name, $athlete_id, $limit + 1, $offset, $display_only);
+        }
         if ($rows === null) {
             return new \WP_Error('pausatf_history_changed', __('Results changed. Reload this page to try again.', 'pausatf-results'), ['status' => 409]);
         }
