@@ -49,4 +49,7 @@ if [[ -n ${RM_REST_AUTH_JSON:-} ]]; then
     WP_REST_AUTH_JSON=$RM_REST_AUTH_JSON "${compose[@]}" run --rm --no-deps -T --entrypoint wp wp-cli eval-file /scripts/cleanup-rest-auth.php --path=/var/www/html
 fi
 "${compose[@]}" run --rm --no-deps -T --entrypoint wp wp-cli eval-file /scripts/seed-recovery.php
-"${compose[@]}" exec -T db bash -s < tests/e2e/scripts/verify-restore.sh
+restore_database="rm_restore_${suffix}"
+"${compose[@]}" exec -T -e RESTORE_DATABASE="$restore_database" db bash -s < tests/e2e/scripts/verify-restore.sh
+"${compose[@]}" run --rm --no-deps -T --entrypoint wp wp-cli config set DB_NAME "$restore_database" --type=constant --path=/var/www/html
+"${compose[@]}" run --rm --no-deps -T -e RESTORE_DATABASE="$restore_database" --entrypoint wp wp-cli eval-file /scripts/verify-restored-corrections.php --path=/var/www/html

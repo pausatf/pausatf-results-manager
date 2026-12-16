@@ -5,11 +5,15 @@ if [[ ${MYSQL_DATABASE:-} != wordpress_test || -z ${MYSQL_ROOT_PASSWORD:-} ]]; t
     echo "Expected the isolated wordpress_test service." >&2
     exit 1
 fi
+restore=${RESTORE_DATABASE:-}
+if [[ ! $restore =~ ^rm_restore_[a-f0-9]{16}$ ]]; then
+    echo "Expected a unique, isolated restore database name." >&2
+    exit 1
+fi
 export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
 # The official MySQL image moves the server socket from the package default.
 connection=(--no-defaults --protocol=socket --socket=/var/run/mysqld/mysqld.sock --user=root)
 client=(mysql "${connection[@]}" --batch --skip-column-names)
-restore="rm_restore_test_${RANDOM}_${RANDOM}"
 
 dump_fixture() {
     mysqldump "${connection[@]}" --single-transaction \
@@ -30,13 +34,17 @@ check_fixture() {
     counts=$("${client[@]}" "$1" -e "
         SELECT COUNT(*), COUNT(DISTINCT r.event_id), SUM(r.bib = '0001'),
                SUM(r.time_display = 'DNF' AND r.time_seconds IS NULL),
-               SUM(JSON_EXTRACT(r.raw_data, '$.source_line') IS NOT NULL)
+               SUM(JSON_EXTRACT(r.raw_data, '$.source_line') IS NOT NULL),
+               (SELECT COUNT(*) FROM wp_postmeta c
+                INNER JOIN wp_postmeta u ON u.post_id = c.post_id AND u.meta_key = '_pausatf_event_uid'
+                WHERE u.meta_value = 'restore-5k-1996' AND c.meta_key = '_pausatf_result_change'
+                  AND JSON_VALID(c.meta_value))
         FROM wp_pausatf_results r
         INNER JOIN wp_posts p ON p.ID = r.event_id AND p.post_status = 'publish'
         INNER JOIN wp_postmeta m ON m.post_id = p.ID AND m.meta_key = '_pausatf_event_uid'
         WHERE m.meta_value IN ('restore-5k-1996','restore-5k-2006','restore-5k-2026')")
-    if [[ $counts != $'360\t3\t3\t3\t360' ]]; then
-        echo "Expected three complete seasons with intact bibs, non-finishers and source rows." >&2
+    if [[ $counts != $'360\t3\t3\t3\t360\t2' ]]; then
+        echo "Expected three complete seasons, intact source rows and two valid correction history entries." >&2
         exit 1
     fi
 }
@@ -44,7 +52,6 @@ check_fixture() {
 check_fixture "$MYSQL_DATABASE"
 # Never reuse a database, even when a prior run left one with the same name.
 "${client[@]}" -e "CREATE DATABASE $restore CHARACTER SET utf8mb4"
-trap '"${client[@]}" -e "DROP DATABASE $restore"' EXIT
 # This small synthetic fixture fits in memory. Use one snapshot because WP-Cron
 # can change the live database between exports. Keep SQL out of logs and artifacts.
 snapshot=$(dump_fixture "$MYSQL_DATABASE")
