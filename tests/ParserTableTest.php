@@ -36,6 +36,39 @@ class ParserTableTest extends TestCase
         $this->assertFalse($this->parser->can_parse($html));
     }
 
+    public function testTableParsingPreservesTheCallersXmlErrorModeAndDiagnostics(): void
+    {
+        $original = libxml_use_internal_errors(false);
+        try {
+            $table = '<table><tr><th>Name</th><th>Time</th></tr><tr><td>Lee</td><td>18:12</td></tr></table>';
+            $this->parser->parse('<nav>Results</nav>' . $table);
+            self::assertFalse(libxml_use_internal_errors());
+
+            libxml_use_internal_errors(true);
+            (new \DOMDocument())->loadXML('<unfinished>');
+            $previous = libxml_get_last_error();
+            self::assertInstanceOf(\LibXMLError::class, $previous);
+            $this->parser->parse('<nav>Results</nav>' . $table);
+            self::assertTrue(libxml_use_internal_errors());
+            self::assertEquals($previous, libxml_get_errors()[0]);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($original);
+        }
+    }
+
+    public function testIncompleteMarkupCannotReturnOnlyTheFirstTable(): void
+    {
+        $one = '<table><tr><th>Name</th><th>Time</th></tr><tr><td>Lee</td><td>18:12</td></tr></table>';
+        $two = str_replace('Lee', 'Alex', $one);
+        self::assertCount(2, $this->parser->parse($one . '<!--break-->' . $two)->results);
+        foreach (['<!--', '<script>', str_repeat('<div>', 300)] as $broken) {
+            $parsed = $this->parser->parse($one . $broken . $two);
+            self::assertTrue($parsed->has_errors());
+            self::assertSame([], $parsed->results);
+        }
+    }
+
     public function testParseSimpleResultsTable(): void
     {
         $html = <<<HTML

@@ -1399,6 +1399,18 @@ namespace PAUSATF\Results\Tests {
             self::assertSame([], $this->fired('pausatf_results_imported'));
         }
 
+        public function test_incomplete_dom_read_cannot_replace_an_event(): void {
+            $original = $this->existing_results();
+            $html = str_replace('<tr><td>2', "\0<tr><td>2", $this->table_html());
+            foreach (['', '<meta name=ProgId content=Word>'] as $prefix) {
+                $result = (new ResultsImporter())->import_from_html($prefix . $html, ['source_url' => 'https://example.test/a.html']);
+                self::assertFalse($result['success']);
+                self::assertSame($original, $this->db->results);
+                self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+                self::assertSame([], $this->fired('pausatf_results_imported'));
+            }
+        }
+
         public function test_incomplete_html_table_cannot_replace_an_event(): void {
             $original = $this->existing_results();
             $html = str_replace('Bea Runner', '', $this->table_html());

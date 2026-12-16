@@ -69,7 +69,13 @@ class ParserTable implements ParserInterface {
         $this->parse_event_metadata($html, $results, !empty($context['background']));
 
         // Parse division sections and results
-        $this->parse_divisions_and_results($html, $results, $context);
+        try {
+            $this->parse_divisions_and_results($html, $results, $context);
+        } catch (\UnexpectedValueException) {
+            // Never expose a partial list if a later part of the source could not be read.
+            $results = new ParsedResults();
+            $results->add_error(__('Could not read the complete results table. Check the original file and export it as HTML again.', 'pausatf-results'));
+        }
 
         return $results;
     }
@@ -120,10 +126,7 @@ class ParserTable implements ParserInterface {
      */
     private function report_lines(DOMXPath $xpath, ?\DOMNode $boundary): \Generator {
         $axis = $boundary ? 'preceding::node()' : '//node()';
-        $nodes = $xpath->query($axis . '[self::text() or self::br or self::a]', $boundary);
-        if (!$nodes) {
-            return;
-        }
+        $nodes = self::nodes($xpath, $axis . '[self::text() or self::br or self::a]', $boundary);
 
         $block = null;
         $text = '';
@@ -205,18 +208,29 @@ class ParserTable implements ParserInterface {
     /**
      * Parse division headers and result tables
      */
+    /** @param array<string,mixed> $context */
     private function parse_divisions_and_results(string $html, ParsedResults $results, array $context): void {
-        // Suppress libxml errors
-        libxml_use_internal_errors(true);
-
         $dom = new DOMDocument();
-        $dom->loadHTML('<?xml encoding="UTF-8">' . $html, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+        // Suppress only this parse's diagnostics without changing the caller's libxml state.
+        $flags = LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD | LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET;
+        // libxml can return success after truncating a deep document or an unfinished comment.
+        try {
+            $end = bin2hex(random_bytes(12));
+        } catch (\Random\RandomException $error) {
+            throw new \UnexpectedValueException('Could not create the results read marker.', previous: $error);
+        }
+        if (str_contains($html, "\0") || !$dom->loadHTML('<?xml encoding="UTF-8">' . $html . "<!--{$end}-->", $flags)) {
+            throw new \UnexpectedValueException();
+        }
         $xpath = new DOMXPath($dom);
+        if ($xpath->evaluate('string((//comment())[last()])') !== $end) {
+            throw new \UnexpectedValueException();
+        }
 
         $first_result_header = null;
 
         // Find all tables
-        $tables = $xpath->query('//table');
+        $tables = self::nodes($xpath, '//table');
 
         $current_division = 'Open';
         $current_sex = null;
@@ -251,7 +265,7 @@ class ParserTable implements ParserInterface {
             }
 
             // Parse table rows
-            $rows = $xpath->query('.//tr', $table);
+            $rows = self::nodes($xpath, './/tr', $table);
             $headers = [];
             $labels = [];
             $is_first_row = true;
@@ -260,7 +274,7 @@ class ParserTable implements ParserInterface {
             $event_column = null;
             $group_column = null;
             foreach ($rows as $row_number => $row) {
-                $cells = $xpath->query('.//td|.//th', $row);
+                $cells = self::nodes($xpath, './/td|.//th', $row);
                 $cell_values = [];
                 $group = null;
                 $check_labels = !$labels || $row_number < 2;
@@ -374,7 +388,15 @@ class ParserTable implements ParserInterface {
         // Extract unique divisions
         $results->divisions = array_unique(array_column($results->results, 'division'));
 
-        libxml_clear_errors();
+    }
+
+    /** @return \DOMNodeList<\DOMNode> */
+    private static function nodes(DOMXPath $xpath, string $query, ?\DOMNode $context = null): \DOMNodeList {
+        $nodes = $xpath->query($query, $context);
+        if ($nodes === false) {
+            throw new \UnexpectedValueException();
+        }
+        return $nodes;
     }
 
     /**
