@@ -306,6 +306,10 @@ HTML;
         self::assertSame([], $parsed->errors);
         self::assertSame(['Ann West', 'Ana Runner'], array_column($parsed->results, 'athlete_name'));
         self::assertSame('Club One', $parsed->results[1]['club']);
+        $tabbed = $this->parser->parse(str_replace('Runner   Club', "Runner\tClub", $html));
+        self::assertSame([], $tabbed->errors);
+        self::assertSame('Ana Runner', $tabbed->results[1]['athlete_name']);
+        self::assertSame('Club One', $tabbed->results[1]['club']);
     }
 
     public function testDistanceChangesAcrossSectionsRequireReview(): void

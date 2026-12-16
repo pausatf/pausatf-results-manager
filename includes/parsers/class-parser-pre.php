@@ -473,7 +473,7 @@ class ParserPre implements ParserInterface {
         if ($columns['split_name']) {
             $row['athlete_name'] = (string) preg_replace('/\s+/', ' ', $prefix);
         } else {
-            $parts = preg_split('/\s{2,}|\t/', $prefix, 2);
+            $parts = preg_split('/ {2,}|\t/', $prefix, 2);
             $row['athlete_name'] = trim($parts[0] ?? '', " \t,");
             if (isset($parts[1]) && preg_match('/\b(?:club|team|affiliation)\b/', $header)
                 && !preg_match('/\b(?:city|state)\b/', $header)) {
