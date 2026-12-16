@@ -39,6 +39,20 @@ final class IntegrationSettingsTest extends TestCase
         return $post;
     }
 
+    public function testTabLinksAndRefererKeepTheSettingsPage(): void
+    {
+        $_SERVER['REQUEST_URI'] = '/wp-admin/admin.php?page=pausatf-results-settings&tab=integrations';
+        $doc = HTMLDocument::createFromString('<!doctype html>' . render_integration_settings(), LIBXML_NOERROR);
+        $tabs = $doc->querySelectorAll('nav a');
+        self::assertCount(4, $tabs);
+        foreach ($tabs as $link) {
+            parse_str(parse_url($link->getAttribute('href'), PHP_URL_QUERY), $args);
+            self::assertSame('pausatf-results-settings', $args['page'] ?? null);
+            self::assertSame(strtolower(trim($link->textContent)), $args['tab']);
+        }
+        self::assertSame($_SERVER['REQUEST_URI'], $this->form()['_wp_http_referer']);
+    }
+
     public function testEachProviderRendersAndUpdatesOnlyItsOwnSettings(): void
     {
         foreach (self::PROVIDERS as $id => $fields) {
