@@ -96,7 +96,7 @@ Canonical imports reject malformed dates, missing athlete names, invalid field t
 HTML and canonical replacements require InnoDB and a writable, idle MySQLi connection. They leave the archive tables alone. After a failed import, check the event and the original source before retrying.
 
 - If a row write fails, the importer requests a rollback. A new event can remain in draft. Check the saved rows if the connection failed during commit.
-- If WordPress rejects the event update after the rows commit, the error includes the event ID. The new rows are already stored. Check the title, dates, source and publication status. The private post meta `_pausatf_pending_result_update` records the count, requested status and UTC time. Correct the event and repeat the full import against the same ID or source. A successful replacement clears the marker and notifies listeners.
+- If WordPress rejects the event update after the rows commit, the error includes the event ID. The new rows are already stored. Check the title, dates, source and publication status. The private post meta `_pausatf_pending_result_update` records the count, requested status and UTC time. Correct the event and retry with the same event ID or original URL. For a file upload, use the existing event ID. Uploading identical bytes without a target stops while the update is pending, even after a rename. A successful replacement clears the marker and notifies listeners.
 - A failed URL fetch or parse remains eligible for scheduled sync. A successful replacement changes the live result rows. For historical corrections, retain the original evidence and use the [reviewed archive workflow](archive-context.md) provided by the active archive owner.
 
 ### Other endpoints

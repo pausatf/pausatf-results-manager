@@ -104,4 +104,25 @@ $retry = (new ResultsImporter())->import_from_html($corrected, ['event_id' => $i
 check_import(!metadata_exists('post', $id, '_pausatf_pending_result_update'), 'Successful retry left a pending update.');
 check_import($retry['success'] && array_column($rows(), 'club') === ['Club A', 'Club B'], 'Corrected retry failed.');
 check_import(did_action('pausatf_results_imported') === $before_actions + 1, 'Retry must notify listeners once.');
+
+// The upload form supplies only a filename. A renamed retry has the same bytes.
+$upload = str_replace('Replacement', 'Undated ' . wp_generate_uuid4(), $corrected);
+$reject_existing = static fn(bool $empty, array $post): bool => $empty || !empty($post['ID']);
+add_filter('wp_insert_post_empty_content', $reject_existing, 10, 2);
+try {
+    $failed_upload = (new ResultsImporter())->import_from_html($upload, ['source_file' => 'results.html']);
+} finally {
+    remove_filter('wp_insert_post_empty_content', $reject_existing);
+}
+check_import(!$failed_upload['success'], 'Expected the upload publication to fail.');
+$draft = (int) $wpdb->get_var("SELECT MAX(ID) FROM {$wpdb->posts} WHERE post_type = 'pausatf_event'");
+check_import(get_post_status($draft) === 'draft' && get_post_meta($draft, '_pausatf_pending_result_update', true)['rows'] === 2,
+    'Failed upload did not preserve its draft.');
+$again = (new ResultsImporter())->import_from_html($upload, ['source_file' => 'renamed.html']);
+check_import(!$again['success'] && str_contains($again['error'], (string) $draft), 'Upload retry did not identify the pending event.');
+check_import($draft === (int) $wpdb->get_var("SELECT MAX(ID) FROM {$wpdb->posts} WHERE post_type = 'pausatf_event'"),
+    'Upload retry created a second event.');
+$resolved = (new ResultsImporter())->import_from_html($upload, ['event_id' => $draft]);
+check_import($resolved['success'] && $resolved['event_id'] === $draft && !metadata_exists('post', $draft, '_pausatf_pending_html_sha256'),
+    'Explicit upload recovery did not clear the pending digest.');
 echo "WordPress import and rollback checks passed.\n";

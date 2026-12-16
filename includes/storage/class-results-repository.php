@@ -134,6 +134,9 @@ class ResultsRepository {
                 'requested_status' => $post['post_status'],
                 'time' => current_time('mysql', true),
             ]);
+            if ($source instanceof ParsedResults && isset($source->metadata['html_sha256'])) {
+                update_post_meta($event_id, '_pausatf_pending_html_sha256', $source->metadata['html_sha256']);
+            }
             return new \WP_Error('event_update_failed', sprintf(
                 /* translators: %d is the WordPress event ID. */
                 __('Results were saved, but event %d could not be updated. Check its status and retry the import.', 'pausatf-results'),
@@ -142,6 +145,7 @@ class ResultsRepository {
         }
         $set_terms($event_id);
         delete_post_meta($event_id, '_pausatf_pending_result_update');
+        delete_post_meta($event_id, '_pausatf_pending_html_sha256');
         $this->notify_import($batch, $parsed);
         return $event_id;
     }

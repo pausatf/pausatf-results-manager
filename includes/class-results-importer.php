@@ -117,6 +117,28 @@ class ResultsImporter {
             return ['success' => false, 'error' => __('No result rows were found.', 'pausatf-results')];
         }
 
+        $parsed->metadata['html_sha256'] = hash('sha256', $html);
+        if (empty($options['event_id']) && empty($options['source_url'])) {
+            // The upload form has no event selector. A filename alone cannot
+            // distinguish two races, and a failed update can leave a draft.
+            global $wpdb;
+            $pending = $wpdb->get_var($wpdb->prepare(
+                "SELECT post_id FROM {$wpdb->postmeta}
+                 WHERE meta_key = '_pausatf_pending_html_sha256' AND meta_value = %s LIMIT 1",
+                $parsed->metadata['html_sha256']
+            ));
+            if (!empty($wpdb->last_error)) {
+                return ['success' => false, 'error' => __('Could not check for a pending upload.', 'pausatf-results')];
+            }
+            if ($pending) {
+                return ['success' => false, 'error' => sprintf(
+                    /* translators: %d is the WordPress event ID. */
+                    __('This upload has a pending update. Check event %d and retry with its event ID.', 'pausatf-results'),
+                    (int) $pending
+                )];
+            }
+        }
+
         // Create or update event post
         $event_id = $this->create_or_update_event($parsed, $options);
 
