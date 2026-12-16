@@ -6,6 +6,7 @@ use PAUSATF\Results\ResultsImporter;
 use PAUSATF\Results\AthleteClaim;
 use PAUSATF\Results\AthleteDashboard;
 use PAUSATF\Results\PublicResults;
+use PAUSATF\Results\EventSummaryCache;
 use PAUSATF\Results\CSVImporter;
 use PAUSATF\Results\Integrations\HyTekImporter;
 use PAUSATF\Results\Storage\ResultCorrections;
@@ -187,12 +188,37 @@ try {
         $source .= sprintf("%d,Zoë Runner,%d,%05d,W,18:30\n", $i, $i - 2, $i);
     }
     file_put_contents($csv, $source);
+    $event_post = PublicResults::post($id);
+    check_import($event_post !== null, 'Event is unavailable before append.');
+    $summary = EventSummaryCache::for_event($event_post, '');
+    check_import($summary['total'] === 2, 'Incorrect initial summary.');
+    $queries = $wpdb->num_queries;
+    check_import(EventSummaryCache::for_event($event_post, '') === $summary && $queries === $wpdb->num_queries,
+        'Repeated table summary missed the WordPress object cache.');
     $added = $csv_importer->import_from_file($csv, ['event_id' => $id]);
     $all = $rows();
     check_import($added['success'] && $added['imported'] === 303 && count($all) === 305, 'CSV append failed.');
     check_import(array_slice($all, 0, 2) === $existing && $all[2]['bib'] === '00003', 'CSV changed original IDs or bib.');
     check_import((int) $all[2]['place'] === 3 && (int) $all[2]['division_place'] === 1, 'CSV lost division place.');
     check_import((int) get_post_meta($id, '_pausatf_result_count', true) === 305, 'CSV count cache stale.');
+    check_import(EventSummaryCache::for_event($event_post, '')['total'] === 305, 'CSV summary cache stale.');
+
+    // The reader still has the published post in its local WordPress object cache.
+    $writer = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+    $previous_query = $_GET;
+    try {
+        check_import($writer->update($wpdb->posts, ['post_status' => 'draft'], ['ID' => $id]) === 1,
+            'Could not withdraw the event.');
+        $_GET = ['pausatf_table_' . $id => ['page' => '2']];
+        $withdrawn = do_shortcode('[pausatf_results_table event_id="' . $id . '"]');
+        check_import(str_contains($withdrawn, 'Event not found') && !str_contains($withdrawn, 'pausatf-total-count'),
+            'A withdrawn event still disclosed a cached summary.');
+    } finally {
+        $_GET = $previous_query;
+        $writer->update($wpdb->posts, ['post_status' => 'publish'], ['ID' => $id]);
+        $writer->close();
+        clean_post_cache($id);
+    }
     file_put_contents($csv, "Name,Bib,Place,Time,Sex,Division Place\nZoë Runner,00305,305,18:30,W,303\n");
     check_import(!$csv_importer->import_from_file($csv, ['event_id' => $id])['success'], 'Duplicate past first page accepted.');
     check_import($rows() === $all && did_action('pausatf_results_imported') === $before_actions + 2, 'Failed replay changed rows or notified listeners.');

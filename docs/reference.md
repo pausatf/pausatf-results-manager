@@ -229,6 +229,10 @@ Use `[pausatf_results_table event_id="123" division="Open" per_page="50"]` to re
 
 Up to 500 finishers in the selected scope, JavaScript filters and sorts the loaded rows and enables Show More. Larger fields use GET requests for filters, sorting and paging. The Apply filters button also works without JavaScript. Use the column buttons to change the order. Apply new filters before paging. Search matches text in the name or club, including literal `%` and `_` characters.
 
+The interactive table checks that the event is public on every request. Results Manager caches the whole-event count and up to 128 division labels in the WordPress object cache for 60 seconds. Fixed-division summaries and result rows always query the database. When a write invalidates the summary during a paged read, the table retries once. If it changes again, reload the page. There is no new persistent cache dependency. With the default WordPress object cache, only repeated renders in the same request reuse the summary.
+
+A committed import, correction, reversal or result deletion invalidates that event's summary, including replacements that keep the same count. If an external tool writes rows directly, call `PAUSATF\Results\EventSummaryCache::invalidate($event_id)` after commit. After restoring a database, clear Results Manager caches. Full-page caches and CDNs operate separately. Exclude live standings and result pages from those caches or purge them when the underlying content changes. The event results, leaderboard, athlete search and athlete history REST handlers send `Cache-Control: private, no-store`.
+
 ## Shortcodes
 
 | Shortcode | Attributes (defaults) | Source |

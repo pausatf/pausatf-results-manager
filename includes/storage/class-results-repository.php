@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace PAUSATF\Results\Storage;
 
 use PAUSATF\Results\EventDate;
+use PAUSATF\Results\EventSummaryCache;
 use PAUSATF\Results\ListedSex;
 use PAUSATF\Results\ResultFields;
 use PAUSATF\Results\Parsers\ParsedResults;
@@ -760,6 +761,8 @@ class ResultsRepository {
 
     /** @param list<array{added:bool,id:int,total:int}> $changes */
     private function notify_count(int $event_id, array $changes): void {
+        // Replacements can change the divisions without changing the total.
+        EventSummaryCache::invalidate($event_id);
         wp_cache_delete($event_id, 'post_meta');
         // Keep WordPress post-write listeners outside the transaction. A listener
         // can read the committed rows or run its own database queries.
@@ -1160,14 +1163,17 @@ class ResultsRepository {
 
     public function delete_results(int $event_id): int {
         $deleted = 0;
+        $changes = [];
         try {
-            $this->transaction($event_id, function ($connection) use ($event_id, &$deleted): void {
+            $this->transaction($event_id, function ($connection) use ($event_id, &$deleted, &$changes): void {
                 $deleted = $this->remove_rows($connection, $event_id);
+                $changes = $this->write_count($connection, $event_id);
             });
         } catch (\Throwable) {
             return 0;
         }
 
+        $this->notify_count($event_id, $changes);
         /**
          * Fires after results are deleted
          *

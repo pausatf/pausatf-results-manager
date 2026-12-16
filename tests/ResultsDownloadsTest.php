@@ -5,6 +5,7 @@ namespace PAUSATF\Results\Tests;
 use PAUSATF\Results\Certificates;
 use PAUSATF\Results\DataExporter;
 use PAUSATF\Results\FrontendDisplay;
+use PAUSATF\Results\EventSummaryCache;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 use PHPUnit\Framework\TestCase;
@@ -19,6 +20,7 @@ final class ResultsDownloadsTest extends TestCase {
         require_once __DIR__ . '/fixtures/results-query-db.php';
         require_once __DIR__ . '/fixtures/results-rest-doubles.php';
         require_once __DIR__ . '/fixtures/download-doubles.php';
+        require_once __DIR__ . '/fixtures/event-cache.php';
         require_once __DIR__ . '/../includes/class-public-results.php';
         require_once __DIR__ . '/../includes/class-event-date.php';
         $db = new \Pdo\Sqlite('sqlite::memory:');
@@ -85,6 +87,204 @@ final class ResultsDownloadsTest extends TestCase {
         self::assertStringContainsString('pausatf_export=pdf', $table);
     }
 
+    public function test_warm_summary_keeps_performances_live_and_rechecks_event_visibility(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $display = FrontendDisplay::instance();
+        $attrs = ['event_id' => 1];
+        $wpdb->db->exec("UPDATE wp_pausatf_results SET division='Masters' WHERE event_id=1");
+        $first = $display->render_interactive_table($attrs);
+        self::assertStringContainsString('Masters', $first);
+        self::assertSame(3, $wpdb->queries);
+        $wpdb->db->exec("UPDATE wp_pausatf_results SET club='New Club' WHERE event_id=1");
+        $_GET = ['pausatf_table_1' => ['q' => 'New Club']];
+        $warm = $display->render_interactive_table($attrs);
+        self::assertStringContainsString('New Club', $warm);
+        self::assertSame(5, $wpdb->queries);
+        $cached = json_encode($GLOBALS['event_cache'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        self::assertStringContainsString('Masters', $cached);
+        foreach (['New Club', 'María', 'Runner', 'athlete_name'] as $term) {
+            self::assertStringNotContainsString($term, $cached);
+        }
+        foreach (["post_password='set'", "post_password='', post_status='private'", "post_status='draft'"] as $change) {
+            $wpdb->db->exec("UPDATE wp_posts SET $change WHERE ID=1");
+            self::assertStringContainsString('Event not found', $display->render_interactive_table($attrs));
+        }
+        self::assertSame(8, $wpdb->queries);
+    }
+
+    public function test_late_cache_fill_is_unreachable_after_a_concurrent_commit(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $display = FrontendDisplay::instance();
+        $attrs = ['event_id' => 1];
+        $wpdb->db->exec("UPDATE wp_pausatf_results SET division='Before' WHERE event_id=1");
+        $GLOBALS['before_summary_store'] = static function () use ($wpdb): void {
+            $wpdb->db->exec("UPDATE wp_pausatf_results SET division='After' WHERE event_id=1");
+            EventSummaryCache::invalidate(1);
+        };
+        $first = $display->render_interactive_table($attrs);
+        self::assertStringNotContainsString('Before', $first);
+        self::assertStringContainsString('value="After"', $first);
+        $current = $display->render_interactive_table($attrs);
+        self::assertStringNotContainsString('Before', $current);
+        self::assertStringContainsString('value="After"', $current);
+        self::assertSame(7, $wpdb->queries);
+        self::assertSame($current, $display->render_interactive_table($attrs));
+        self::assertSame(9, $wpdb->queries);
+    }
+
+    public function test_local_filters_match_rows_between_commit_and_invalidation(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $display = FrontendDisplay::instance();
+        $wpdb->db->exec("UPDATE wp_pausatf_results SET division='Before' WHERE event_id=1");
+        $GLOBALS['before_summary_store'] = static function () use ($wpdb): void {
+            $wpdb->db->exec("UPDATE wp_pausatf_results SET division='After' WHERE event_id=1");
+        };
+        $html = $display->render_interactive_table(['event_id' => 1]);
+        self::assertStringNotContainsString('Before', $html);
+        self::assertSame(1, substr_count($html, 'value="After"'));
+        self::assertSame(2, substr_count($html, 'data-division="After"'));
+        $wpdb->db->exec("UPDATE wp_pausatf_results SET division='0' WHERE id=1");
+        $wpdb->db->exec("DELETE FROM wp_pausatf_results WHERE id=2");
+        $html = $display->render_interactive_table(['event_id' => 1]);
+        self::assertStringContainsString('class="pausatf-total-count">1<', $html);
+        self::assertStringContainsString('value="0"', $html);
+        self::assertStringNotContainsString('Before', $html);
+    }
+
+    public function test_append_during_summary_fill_does_not_strand_runner_501(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $display = FrontendDisplay::instance();
+        $attrs = ['event_id' => 1, 'per_page' => 50];
+        $wpdb->db->exec("WITH RECURSIVE field(n) AS (SELECT 3 UNION ALL SELECT n+1 FROM field WHERE n < 500)
+            INSERT INTO wp_pausatf_results (event_id, place, athlete_name) SELECT 1, n, 'Runner ' || n FROM field");
+        $GLOBALS['before_summary_store'] = static function () use ($wpdb): void {
+            $wpdb->db->exec("INSERT INTO wp_pausatf_results (event_id, place, athlete_name, division)
+                VALUES (1,501,'Late runner','New division')");
+            // The reader observes committed rows just before writer invalidation.
+        };
+        $first = $display->render_interactive_table($attrs);
+        self::assertStringContainsString('data-paged="1"', $first);
+        self::assertStringContainsString('class="pausatf-total-count">501', $first);
+        self::assertStringContainsString('value="New division"', $first);
+        self::assertSame(50, substr_count($first, '<tr data-division='));
+        self::assertStringContainsString('Next page', $first);
+        $_GET = ['pausatf_table_1' => ['page' => '11']];
+        $last = $display->render_interactive_table($attrs);
+        self::assertStringContainsString('Late runner', $last);
+        self::assertStringNotContainsString('Next page', $last);
+    }
+
+    public function test_paged_summary_matches_a_replacement_during_the_row_read(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $wpdb->db->exec("UPDATE wp_pausatf_results SET division = 'Old';
+            WITH RECURSIVE field(n) AS (SELECT 3 UNION ALL SELECT n+1 FROM field WHERE n < 501)
+            INSERT INTO wp_pausatf_results (event_id, place, athlete_name, division)
+            SELECT 1, n, 'Runner ' || n, 'Old' FROM field");
+        $display = FrontendDisplay::instance();
+        $attrs = ['event_id' => 1];
+        self::assertStringContainsString('value="Old"', $display->render_interactive_table($attrs));
+        $wpdb->before_results = static function (string $sql) use ($wpdb): void {
+            if (str_contains($sql, 'SELECT r.place,')) {
+                $wpdb->before_results = null;
+                $wpdb->db->exec("UPDATE wp_pausatf_results SET division = 'Revised' WHERE event_id = 1");
+                EventSummaryCache::invalidate(1);
+            }
+        };
+        $html = $display->render_interactive_table($attrs);
+        self::assertStringContainsString('value="Revised"', $html);
+        self::assertStringNotContainsString('value="Old"', $html);
+        self::assertSame(50, substr_count($html, 'data-division="Revised"'));
+    }
+
+    public function test_a_second_commit_during_a_late_fill_does_not_mix_versions(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $_GET = ['pausatf_table_1' => ['page' => '1']];
+        $GLOBALS['before_summary_store'] = static function () use ($wpdb): void {
+            $wpdb->db->exec("UPDATE wp_pausatf_results SET division = 'First' WHERE event_id = 1");
+            EventSummaryCache::invalidate(1);
+        };
+        $wpdb->before_results = static function (string $sql) use ($wpdb): void {
+            if (str_contains($sql, 'SELECT r.place,')) {
+                $wpdb->before_results = null;
+                $wpdb->db->exec("UPDATE wp_pausatf_results SET division = 'Latest' WHERE event_id = 1");
+                EventSummaryCache::invalidate(1);
+            }
+        };
+        $html = FrontendDisplay::instance()->render_interactive_table(['event_id' => 1]);
+        self::assertStringContainsString('value="Latest"', $html);
+        self::assertStringNotContainsString('value="First"', $html);
+        self::assertSame(2, substr_count($html, 'data-division="Latest"'));
+    }
+
+    public function test_repeated_invalidation_stops_after_one_table_retry(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $_GET = ['pausatf_table_1' => ['page' => '1']];
+        $reads = 0;
+        $wpdb->before_results = static function (string $sql) use (&$reads): void {
+            if (str_contains($sql, 'SELECT r.place,')) {
+                ++$reads;
+                EventSummaryCache::invalidate(1);
+            }
+        };
+        $html = FrontendDisplay::instance()->render_interactive_table(['event_id' => 1]);
+        self::assertSame(2, $reads);
+        self::assertStringContainsString('Results changed.', $html);
+        self::assertStringNotContainsString('pausatf-total-count', $html);
+    }
+
+    public function test_a_withdrawal_during_paging_hides_the_cached_summary(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $display = FrontendDisplay::instance();
+        $attrs = ['event_id' => 1];
+        $wpdb->db->exec("UPDATE wp_pausatf_results SET division = 'Masters'");
+        $_GET = ['pausatf_table_1' => ['page' => '1']];
+        self::assertStringContainsString('value="Masters"', $display->render_interactive_table($attrs));
+        $wpdb->before_results = static function (string $sql) use ($wpdb): void {
+            if (str_contains($sql, 'SELECT r.place,')) {
+                $wpdb->db->exec("UPDATE wp_posts SET post_status = 'draft' WHERE ID = 1");
+            }
+        };
+        $html = $display->render_interactive_table($attrs);
+        self::assertStringContainsString('Event not found', $html);
+        self::assertStringNotContainsString('Masters', $html);
+        self::assertStringNotContainsString('pausatf-total-count', $html);
+    }
+
+    public function test_event_eviction_group_reset_and_unavailable_cache_fall_back_to_sql(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $display = FrontendDisplay::instance();
+        $attrs = ['event_id' => 1];
+        $first = $display->render_interactive_table($attrs);
+        EventSummaryCache::invalidate(2);
+        self::assertSame($first, $display->render_interactive_table($attrs));
+        self::assertSame(5, $wpdb->queries);
+        // A fixed division has its own SQL scope and must not poison the whole event.
+        $display->render_interactive_table($attrs + ['division' => 'Open']);
+        self::assertSame(9, $wpdb->queries); // Empty division also confirms event visibility.
+        $GLOBALS['cache_clock'] = 61;
+        self::assertSame($first, $display->render_interactive_table($attrs));
+        self::assertSame(12, $wpdb->queries);
+        EventSummaryCache::clear();
+        self::assertSame($first, $display->render_interactive_table($attrs));
+        self::assertSame(15, $wpdb->queries);
+        $GLOBALS['cache_groups'] = true;
+        EventSummaryCache::clear();
+        self::assertSame([], $GLOBALS['cache_flushes'] ?? []);
+        $GLOBALS['cache_add_disabled'] = true;
+        self::assertSame($first, $display->render_interactive_table($attrs));
+        self::assertSame($first, $display->render_interactive_table($attrs));
+        self::assertSame(21, $wpdb->queries);
+    }
+
     public function test_table_pages_and_sorts_all_finishers_before_slicing(): void {
         global $wpdb;
         require __DIR__ . '/../public/class-frontend-display.php';
@@ -126,7 +326,7 @@ final class ResultsDownloadsTest extends TestCase {
         self::assertSame(1, substr_count($club, '<tr data-division='));
         self::assertStringContainsString('Runner 505', $club);
         self::assertStringNotContainsString('Next page', $club);
-        self::assertSame(21, $wpdb->queries); // Post, summary and bounded page per request.
+        self::assertSame(15, $wpdb->queries); // Seven post checks, one summary, seven bounded pages.
         $external = $display->render_interactive_table($atts + ['filterable' => 'false']);
         self::assertStringContainsString('type="hidden" name="pausatf_table_1[division]" value="0"', $external);
         self::assertStringContainsString('type="hidden" name="pausatf_table_1[q]" value="_100%"', $external);

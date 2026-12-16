@@ -10,6 +10,8 @@ if (!defined('ABSPATH')) {
 }
 
 final class PublicResults {
+    private const PUBLIC_EVENT = "p.post_type = 'pausatf_event' AND p.post_status = 'publish' AND LENGTH(p.post_password) = 0";
+
     // Older installations may not have sex or sex_listed until the next admin visit.
     private const FIELDS = [
         'id', 'event_id', 'athlete_id', 'athlete_name', 'sex', 'sex_listed', 'athlete_age',
@@ -132,8 +134,16 @@ final class PublicResults {
     /** Use alias r for result rows. Apply before grouping, sorting and paging. */
     public static function event_join(): string {
         global $wpdb;
-        return "INNER JOIN {$wpdb->posts} p ON p.ID = r.event_id
-            AND p.post_type = 'pausatf_event' AND p.post_status = 'publish' AND LENGTH(p.post_password) = 0";
+        return "INNER JOIN {$wpdb->posts} p ON p.ID = r.event_id AND " . self::PUBLIC_EVENT;
+    }
+
+    /** An empty page has no joined post to confirm visibility. Bypass stale post objects. */
+    public static function event_is_public(int $id): bool {
+        global $wpdb;
+        return (bool) $wpdb->get_var($wpdb->prepare(
+            "SELECT 1 FROM {$wpdb->posts} p WHERE p.ID = %d AND " . self::PUBLIC_EVENT,
+            $id
+        ));
     }
 
     /** @return list<\WP_Post> */

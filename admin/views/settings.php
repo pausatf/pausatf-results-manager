@@ -580,11 +580,11 @@ $tabs = [
                     <th><?php esc_html_e('Cache', 'pausatf-results'); ?></th>
                     <td>
                         <button type="button" class="button" id="pausatf-clear-cache">
-                            <?php esc_html_e('Clear All Caches', 'pausatf-results'); ?>
+                            <?php esc_html_e('Clear Results Manager caches', 'pausatf-results'); ?>
                         </button>
                         <span class="spinner" style="float: none;"></span>
                         <p class="description">
-                            <?php esc_html_e('Clears the cached USATF membership lookups and certificate rate limits. Transients from PAUSATF Site are left alone.', 'pausatf-results'); ?>
+                            <?php esc_html_e('Clears event summaries and database-backed membership lookups and certificate rate limits. Entries in shared transient caches expire separately.', 'pausatf-results'); ?>
                         </p>
                     </td>
                 </tr>

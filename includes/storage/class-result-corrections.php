@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace PAUSATF\Results\Storage;
 
+use PAUSATF\Results\EventSummaryCache;
+
 if (!defined('ABSPATH')) {
     exit;
 }
+
+require_once dirname(__DIR__) . '/class-event-summary-cache.php';
 
 final class ActiveResultCorrection extends \RuntimeException {}
 
@@ -278,6 +282,7 @@ final class ResultCorrections {
         } catch (\Throwable) {
             return 'failed';
         }
+        EventSummaryCache::invalidate($event);
         wp_cache_delete($event, 'post_meta');
         do_action('pausatf_result_corrected', $event, $id);
         return 'saved';
