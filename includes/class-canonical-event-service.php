@@ -47,6 +47,11 @@ class CanonicalEventService {
                 return new \WP_Error('invalid_date', __('Check the event dates before importing.', 'pausatf-results'));
             }
         }
+        $confidence = $record['import_confidence'] ?? 1;
+        if (!is_numeric($confidence) || !is_finite((float) $confidence) || $confidence < 0 || $confidence > 1) {
+            return new \WP_Error('invalid_confidence', __('Import confidence must be a number from 0 to 1.', 'pausatf-results'));
+        }
+
         $encoded = wp_json_encode($record);
         if ($encoded === false) {
             return new \WP_Error('invalid_event', __('Could not encode the source event.', 'pausatf-results'));
@@ -88,13 +93,40 @@ class CanonicalEventService {
             return $event_id;
         }
         $new_event = !$event_id;
+        if ($new_event) {
+            $meta += [
+                '_pausatf_event_status' => 'scheduled',
+                '_pausatf_attendance_mode' => 'offline',
+                '_pausatf_country' => 'US',
+                '_pausatf_import_confidence' => '1',
+            ];
+        } else {
+            $meta = $this->update_meta($event_id, $meta);
+            if (is_wp_error($meta)) {
+                return $meta;
+            }
+        }
+        // A newly projected Site calendar entry needs a state, even for a legacy event.
+        if (isset($meta[EventDate::START_META]) && defined('PAUSATF_EVENT_STATE_META')
+            && function_exists('pausatf_events_sanitize_state') && !isset($meta[PAUSATF_EVENT_STATE_META])
+            && (!$event_id || get_post_meta($event_id, PAUSATF_EVENT_STATE_META, true) === '')) {
+            $status = $event_id ? get_post_meta($event_id, '_pausatf_event_status', true) : '';
+            $meta[PAUSATF_EVENT_STATE_META] = pausatf_events_sanitize_state(self::event_state($status ?: 'scheduled'));
+        }
+        $meta = $this->with_finish((int) $event_id, $meta);
+        if (is_wp_error($meta)) {
+            return $meta;
+        }
         $post = [
             'post_type' => 'pausatf_event',
             'post_title' => $name,
-            'post_content' => wp_kses_post((string) ($record['description'] ?? '')),
             'post_status' => $publish ? 'publish' : 'draft',
             'meta_input' => $meta,
         ];
+
+        if (isset($record['description']) && is_string($record['description'])) {
+            $post['post_content'] = wp_kses_post($record['description']);
+        }
 
         if (!$locks->owned()) {
             return Storage\ImportLocks::busy();
@@ -125,6 +157,145 @@ class CanonicalEventService {
     }
 
     /**
+     * @param array<string, string> $meta
+     * @return array<string, string>|\WP_Error
+     */
+    private function update_meta(int $event_id, array $meta): array|\WP_Error {
+        if ($this->link_conflicts($event_id, $meta, 'organizer_url', ['organizer_name'])) {
+            return new \WP_Error('organizer_conflict', __(
+                'The organizer changed. Supply the new organizer URL or review the saved link before importing.',
+                'pausatf-results'
+            ));
+        }
+
+        $venue = ['venue_name', 'event_location', 'address_locality', 'address_region', 'postal_code', 'country'];
+        if ($this->link_conflicts($event_id, $meta, 'map_url', $venue)) {
+            return new \WP_Error('map_conflict', __(
+                'The venue changed. Supply the new map URL or review the saved map before importing.',
+                'pausatf-results'
+            ));
+        }
+
+        $start = $meta['_pausatf_start_datetime'] ?? '';
+        $day = $meta[EventDate::LEGACY_META] ?? '';
+        if ($day === '') {
+            return $meta;
+        }
+        // A date-only repeat must use the competition day, even when the UTC date differs.
+        $same = $start === '' ? $day === EventDate::get($event_id)
+            : $this->same_start($event_id, $start, $meta[EventDate::TIMEZONE_META] ?? 'UTC');
+        if (!$same) {
+            // A new start replaces the schedule. Drop stale times from the old one.
+            return $meta + ['_pausatf_start_datetime' => '', '_pausatf_end_datetime' => ''];
+        }
+        if (defined('PAUSATF_EVENT_ALL_DAY_META') && defined('PAUSATF_EVENT_END_META')
+            && get_post_meta($event_id, EventDate::START_META, true) !== '') {
+            // The stored event may use a different timezone from the current site.
+            // Preserve both endpoints unless a finish was explicitly supplied.
+            unset($meta[EventDate::LEGACY_META], $meta['_pausatf_start_datetime'], $meta[EventDate::START_META],
+                $meta[PAUSATF_EVENT_ALL_DAY_META], $meta[EventDate::TIMEZONE_META], $meta[PAUSATF_EVENT_END_META]);
+        } elseif ($start === '' && !isset($meta[EventDate::START_META])) {
+            unset($meta[EventDate::LEGACY_META]);
+        }
+        return $meta;
+    }
+
+    private function same_start(int $event_id, string $start, string $timezone): bool {
+        $saved = (string) get_post_meta($event_id, '_pausatf_start_datetime', true);
+        if ($saved === '') {
+            return false;
+        }
+        try {
+            $previous_zone = get_post_meta($event_id, EventDate::TIMEZONE_META, true) ?: $timezone;
+            return new \DateTimeImmutable($saved, new \DateTimeZone($previous_zone))
+                == new \DateTimeImmutable($start, new \DateTimeZone($timezone));
+        } catch (\Exception) {
+            return $saved === $start;
+        }
+    }
+
+    /**
+     * Validate the finish against the effective start. For an end-only edit,
+     * use the event's saved timezone, which may differ from the current site.
+     *
+     * @param array<string, string> $meta
+     * @return array<string, string>|\WP_Error
+     */
+    private function with_finish(int $event_id, array $meta): array|\WP_Error {
+        $end = $meta['_pausatf_end_datetime'] ?? '';
+        if ($end === '') {
+            return $meta;
+        }
+        // Prefer offset-bearing times. A local clock repeats an hour when daylight saving ends.
+        $start = $meta['_pausatf_start_datetime'] ?? $meta[EventDate::START_META] ?? '';
+        $timezone = $meta[EventDate::TIMEZONE_META] ?? '';
+        $local = isset($meta[EventDate::START_META]);
+        if ($start === '' && !isset($meta[EventDate::LEGACY_META]) && $event_id) {
+            $site_start = (string) get_post_meta($event_id, EventDate::START_META, true);
+            $local = $site_start !== '';
+            $timezone = (string) get_post_meta($event_id, EventDate::TIMEZONE_META, true);
+            $start = (string) (get_post_meta($event_id, '_pausatf_start_datetime', true)
+                ?: $site_start ?: get_post_meta($event_id, EventDate::LEGACY_META, true));
+        }
+        $start = $start !== '' ? $start : ($meta[EventDate::LEGACY_META] ?? '');
+        try {
+            $zone = new \DateTimeZone($timezone ?: 'UTC');
+            $finish = new \DateTimeImmutable($end, $zone);
+            if ($start === '' || $finish >= new \DateTimeImmutable($start, $zone)) {
+                if ($local && defined('PAUSATF_EVENT_END_META')) {
+                    $meta[PAUSATF_EVENT_END_META] = $finish->setTimezone($zone)->format('Y-m-d H:i:s');
+                }
+                return $meta;
+            }
+        } catch (\Exception) {
+            // Invalid saved dates and timezones require an explicit schedule.
+        }
+        return new \WP_Error('invalid_date', __('Check the event dates before importing.', 'pausatf-results'));
+    }
+
+    /**
+     * @param array<string, string> $meta
+     * @param list<string> $fields
+     */
+    private function link_conflicts(int $event_id, array $meta, string $link, array $fields): bool {
+        $link = '_pausatf_' . $link;
+        if (isset($meta[$link]) || get_post_meta($event_id, $link, true) === '') {
+            return false;
+        }
+        foreach ($fields as $field) {
+            $key = '_pausatf_' . $field;
+            if (isset($meta[$key])) {
+                $previous = get_post_meta($event_id, $key, true);
+                if ($previous !== '' && $previous !== $meta[$key]) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Calendar cells can contain labels. WordPress would prefix those with http://. */
+    public static function public_link(mixed $value, bool $allow_relative = true): string {
+        if (!is_string($value)) {
+            return '';
+        }
+        $value = trim($value);
+        if (!preg_match('~^https?://~i', $value) && !($allow_relative && str_starts_with($value, '/'))) {
+            return '';
+        }
+        $url = esc_url_raw($value, ['http', 'https']);
+        if ($allow_relative && str_starts_with($url, '/') && !str_starts_with($url, '//')) {
+            return $url;
+        }
+        $parts = parse_url($url);
+        if (empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])
+            || preg_match('/[\s%\\\\]/', $parts['host'])) {
+            return '';
+        }
+        return $url;
+    }
+
+    /**
      * @param array<string, mixed> $record
      * @return array<string, string>
      */
@@ -136,22 +307,19 @@ class CanonicalEventService {
             '_pausatf_event_uid' => $uid,
             '_pausatf_start_datetime' => $record['startDate'] ?? $record['start_datetime'] ?? '',
             '_pausatf_end_datetime' => $record['endDate'] ?? $record['end_datetime'] ?? '',
-            '_pausatf_event_status' => $record['eventStatus'] ?? $record['event_status'] ?? 'scheduled',
-            '_pausatf_attendance_mode' => $record['eventAttendanceMode'] ?? $record['attendance_mode'] ?? 'offline',
+            '_pausatf_event_status' => $record['eventStatus'] ?? $record['event_status'] ?? '',
+            '_pausatf_attendance_mode' => $record['eventAttendanceMode'] ?? $record['attendance_mode'] ?? '',
             '_pausatf_venue_name' => $location['name'] ?? $record['venue_name'] ?? '',
             '_pausatf_event_location' => $location['name'] ?? $record['location_text'] ?? '',
             '_pausatf_address_locality' => $address['addressLocality'] ?? $address['locality'] ?? '',
             '_pausatf_address_region' => $address['addressRegion'] ?? $address['region'] ?? '',
             '_pausatf_postal_code' => $address['postalCode'] ?? $address['postal_code'] ?? '',
-            '_pausatf_country' => $address['addressCountry'] ?? $address['country'] ?? 'US',
-            '_pausatf_map_url' => $location['hasMap'] ?? $record['map_url'] ?? '',
-            '_pausatf_registration_url' => $record['registration_url'] ?? '',
+            '_pausatf_country' => $address['addressCountry'] ?? $address['country'] ?? '',
             '_pausatf_registration_status' => $record['registration_status'] ?? '',
             '_pausatf_organizer_name' => is_array($record['organizer'] ?? null) ? ($record['organizer']['name'] ?? '') : ($record['organizer'] ?? ''),
-            '_pausatf_organizer_url' => is_array($record['organizer'] ?? null) ? ($record['organizer']['url'] ?? '') : '',
             '_pausatf_source_site' => $source['site'] ?? $record['source_site'] ?? '',
             '_pausatf_source_hash' => $record['source_hash'] ?? hash('sha256', $encoded),
-            '_pausatf_import_confidence' => (float) ($record['import_confidence'] ?? 1),
+            '_pausatf_import_confidence' => isset($record['import_confidence']) ? (float) $record['import_confidence'] : '',
             '_pausatf_review_status' => $record['review_status'] ?? 'needs_review',
         ];
 
@@ -166,14 +334,35 @@ class CanonicalEventService {
 
         $fields = array_map(static fn($value) => is_scalar($value) ? sanitize_text_field((string) $value) : '', $fields);
 
-        $url = $source['url'] ?? $record['source_url'] ?? null;
-        if (is_string($url) && preg_match('~^https?://~i', $url) && parse_url($url, PHP_URL_HOST)) {
-            $clean_url = esc_url_raw($url, ['http', 'https']);
-            if ($clean_url !== '') {
-                $fields['_pausatf_source_url'] = $clean_url;
+        // Some calendar exports put the registration state in the link column.
+        if ($fields['_pausatf_registration_status'] === '' && is_string($record['registration_url'] ?? null)) {
+            $label = strtolower(trim($record['registration_url']));
+            if (in_array($label, ['closed', 'sold out', 'sold-out', 'full', 'waitlist', 'unavailable'], true)) {
+                $fields['_pausatf_registration_status'] = $label;
             }
         }
-        return $fields + $this->site_event_meta($fields);
+
+        // Keep URLs out of sanitize_text_field(), which removes encoded characters.
+        $links = [
+            '_pausatf_map_url' => $location['hasMap'] ?? $record['map_url'] ?? '',
+            '_pausatf_registration_url' => $record['registration_url'] ?? '',
+            '_pausatf_organizer_url' => is_array($record['organizer'] ?? null) ? ($record['organizer']['url'] ?? '') : '',
+        ];
+        foreach ($links as $key => $link) {
+            $clean = self::public_link($link);
+            if ($clean !== '') {
+                $fields[$key] = $clean;
+            }
+        }
+
+        $url = self::public_link($source['url'] ?? $record['source_url'] ?? null, false);
+        if ($url !== '') {
+            $fields['_pausatf_source_url'] = $url;
+        }
+        // A partial update must not replace saved details with insert defaults or blank calendar cells.
+        $site = $this->site_event_meta($fields);
+        $fields = array_filter($fields, static fn(string $value): bool => $value !== '');
+        return $fields + $site;
     }
 
     /**
@@ -182,10 +371,8 @@ class CanonicalEventService {
      * PAUSATF Site refuses to publish a pausatf_event without its own start
      * and timezone meta, and its calendar reads those keys. It stores local
      * times as 'Y-m-d H:i:s' with an IANA timezone name; a date-only record
-     * becomes an all-day event. Returns no keys when the module is absent, the
-     * site timezone is a non-zero UTC offset, or the start cannot be parsed.
-     * The event state is always written: on an update the site validates the
-     * stored value, and a missing one fails.
+     * becomes an all-day event. A status-only import can change the calendar
+     * state without replacing the stored local times.
      *
      * @param array<string, string> $fields Sanitized Results Manager meta.
      * @return array<string, string>
@@ -199,10 +386,13 @@ class CanonicalEventService {
         ) {
             return [];
         }
+        $state = $fields['_pausatf_event_status'] === '' ? [] : [
+            PAUSATF_EVENT_STATE_META => pausatf_events_sanitize_state(self::event_state($fields['_pausatf_event_status'])),
+        ];
         $timezone = pausatf_events_site_timezone();
         $start_raw = $fields['_pausatf_start_datetime'] !== '' ? $fields['_pausatf_start_datetime'] : ($fields['_pausatf_event_date'] ?? '');
         if ($timezone === '' || $start_raw === '') {
-            return [];
+            return $state;
         }
         $zone = new \DateTimeZone($timezone);
         $all_day = (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $start_raw);
@@ -217,18 +407,18 @@ class CanonicalEventService {
         if ($start === '') {
             return [];
         }
-        $end = $fields['_pausatf_end_datetime'] !== '' ? $local($fields['_pausatf_end_datetime']) : '';
 
         return [
             PAUSATF_EVENT_START_META => $start,
-            PAUSATF_EVENT_END_META => $end !== '' && $end >= $start ? $end : '',
+            PAUSATF_EVENT_END_META => '',
             PAUSATF_EVENT_ALL_DAY_META => $all_day ? '1' : '0',
             PAUSATF_EVENT_TIMEZONE_META => $timezone,
-            // schema.org EventCancelled / EventPostponed, or a bare state name.
-            PAUSATF_EVENT_STATE_META => pausatf_events_sanitize_state(
-                preg_replace('/^event/', '', strtolower((string) preg_replace('#^.*/#', '', $fields['_pausatf_event_status'])))
-            ),
-        ];
+        ] + $state;
+    }
+
+    /** Accept a bare state, a schema.org name or a full schema.org URL. */
+    public static function event_state(string $status): string {
+        return (string) preg_replace('/^event/', '', strtolower(basename(rtrim(trim($status), '/'))));
     }
 
     /** @param array<string, mixed> $record */

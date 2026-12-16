@@ -47,6 +47,42 @@ final class LinkedDataTest extends TestCase {
         ];
     }
 
+    public function test_public_event_markup_only_offers_open_registration_links(): void {
+        require_once __DIR__ . '/../includes/class-canonical-event-service.php';
+        require_once __DIR__ . '/../public/class-event-jsonld.php';
+        $render = static function (int $id): string {
+            $GLOBALS['linked_event_id'] = $id;
+            ob_start();
+            (new \PAUSATF\Results\EventJsonLd())->render();
+            return (string) ob_get_clean();
+        };
+        foreach ([2, 3, 4, 5] as $id) {
+            self::assertSame('', $render($id));
+        }
+        $meta = &$GLOBALS['linked_meta'][1];
+        $meta['_pausatf_registration_url'] = 'Closed';
+        self::assertStringNotContainsString('"offers"', $render(1));
+        $meta['_pausatf_registration_url'] = 'https://example.test/Winter%205K';
+        foreach (['Closed', 'Sold Out', 'Waitlist'] as $state) {
+            $meta['_pausatf_registration_status'] = $state;
+            self::assertStringNotContainsString('"offers"', $render(1));
+        }
+        $meta['_pausatf_registration_status'] = 'Open';
+        foreach (['cancelled', 'Canceled', 'https://schema.org/EventCancelled'] as $state) {
+            $meta['_pausatf_event_status'] = $state;
+            self::assertStringContainsString('https://schema.org/EventCancelled', $render(1));
+            self::assertStringNotContainsString('"offers"', $render(1));
+        }
+        $meta['_pausatf_event_status'] = 'EventRescheduled';
+        $meta['_pausatf_organizer_name'] = 'Local </script> Club';
+        $html = $render(1);
+        self::assertSame(1, substr_count($html, '</script>'));
+        self::assertSame(1, preg_match('~<script[^>]*>(.*)</script>~s', $html, $matches));
+        $data = json_decode($matches[1], true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame($meta['_pausatf_registration_url'], $data['offers']['url']);
+        self::assertSame($meta['_pausatf_organizer_name'], $data['organizer']['name']);
+    }
+
     public function test_live_event_counts_survive_stale_migration_metadata_without_per_event_reads(): void {
         global $wpdb;
         require_once __DIR__ . '/fixtures/search-doubles.php';

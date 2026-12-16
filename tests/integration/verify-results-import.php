@@ -43,6 +43,14 @@ function import_event(array $record): WP_REST_Response {
 $record = [
     'event_uid' => 'fixture-' . wp_generate_uuid4(),
     'name' => 'Winter 5K',
+    'description' => 'Original race description',
+    'startDate' => '1996-12-01T09:00:00-08:00',
+    'endDate' => '1996-12-01T11:00:00-08:00',
+    'eventStatus' => 'cancelled',
+    'location' => ['name' => 'North Park', 'address' => ['addressLocality' => 'Auburn'], 'hasMap' => 'https://example.invalid/map?q=Winter%205K&ref=1%2B2'],
+    'organizer' => ['name' => 'Local Club', 'url' => 'https://example.invalid/Local%20Club'],
+    'registration_url' => 'https://example.invalid/register%2F5K',
+    'import_confidence' => 0.875,
     'date' => '1996-12-01',
     'publish' => true,
     'results' => [
@@ -56,6 +64,35 @@ wp_set_current_user(get_user_by('login', 'archive-producer')->ID);
 $response = import_event($record);
 check_import($response->get_status() === 200 && $response->get_data()['results_imported'] === 2, 'Initial import failed.');
 $id = (int) $response->get_data()['event_id'];
+$partial = array_intersect_key($record, array_flip(['name', 'event_uid', 'publish']));
+$partial['registration_url'] = 'Closed';
+$updated = import_event($partial);
+check_import($updated->get_status() === 200 && (int) $updated->get_data()['event_id'] === $id, 'Partial reimport failed.');
+check_import(sanitize_meta('_pausatf_registration_url', 'Closed', 'post', 'pausatf_event') === '', 'Label became a URL.');
+check_import(get_post_field('post_content', $id) === $record['description'], 'Partial update cleared description.');
+foreach ([
+    'start_datetime' => $record['startDate'],
+    'end_datetime' => $record['endDate'],
+    'event_status' => 'cancelled',
+    'venue_name' => 'North Park',
+    'address_locality' => 'Auburn',
+    'registration_status' => 'closed',
+    'organizer_name' => 'Local Club',
+    'map_url' => $record['location']['hasMap'],
+    'organizer_url' => $record['organizer']['url'],
+    'registration_url' => $record['registration_url'],
+    'import_confidence' => '0.875',
+] as $key => $expected) {
+    check_import(get_post_meta($id, '_pausatf_' . $key, true) === $expected, "Changed event field $key.");
+}
+$producer = get_current_user_id();
+$subscriber = get_user_by('login', 'archive-subscriber')->ID;
+wp_set_current_user($subscriber);
+check_import(user_can($producer, 'edit_post_meta', $id, '_pausatf_map_url'), 'Delegated producer check failed.');
+check_import(!current_user_can('edit_post_meta', $id, '_pausatf_map_url'), 'Subscriber can edit metadata.');
+wp_set_current_user($producer);
+check_import(import_event(array_replace($record, ['import_confidence' => 1.5]))->get_status() === 400, 'Invalid confidence accepted.');
+check_import(get_post_meta($id, '_pausatf_import_confidence', true) === '0.875', 'Rejected confidence was stored.');
 $rows = static function () use ($wpdb, $id): array {
     return $wpdb->get_results($wpdb->prepare(
         "SELECT * FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d ORDER BY id", $id

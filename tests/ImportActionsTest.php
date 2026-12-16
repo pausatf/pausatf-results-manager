@@ -25,7 +25,10 @@ namespace {
     }
     if (!function_exists('esc_url_raw')) {
         function esc_url_raw($url, $allowed = ['http', 'https']) {
-            // WordPress URL sanitization alone also permits relative paths.
+            // Core adds a scheme to labels unless the importer checks the input first.
+            if ($url !== '' && !str_contains($url, ':') && $url[0] !== '/') {
+                $url = 'http://' . $url;
+            }
             return str_starts_with($url, '/') || in_array(parse_url($url, PHP_URL_SCHEME), $allowed, true) ? $url : '';
         }
     }
@@ -927,6 +930,154 @@ namespace PAUSATF\Results\Tests {
             }
             self::assertSame(42, $service->import($record + ['source_url' => $url])['event_id']);
             self::assertSame($url, $GLOBALS['pausatf_test_updated_posts'][count($omitted)]['meta_input']['_pausatf_source_url']);
+        }
+
+        public function test_partial_reimport_does_not_replace_public_links_with_labels_or_empty_values(): void {
+            $this->existing_results();
+            $service = new CanonicalEventService();
+            $record = ['event_uid' => 'spring', 'name' => 'Spring'];
+            $links = ['_pausatf_map_url', '_pausatf_registration_url', '_pausatf_organizer_url'];
+            foreach ([[], ['location' => ['hasMap' => []], 'registration_url' => 'Closed', 'organizer' => ['url' => 'https:/bad']]] as $i => $extra) {
+                self::assertSame(42, $service->import($record + $extra)['event_id']);
+                foreach ($links as $key) {
+                    self::assertArrayNotHasKey($key, $GLOBALS['pausatf_test_updated_posts'][$i]['meta_input']);
+                }
+            }
+            self::assertSame('closed', $GLOBALS['pausatf_test_updated_posts'][1]['meta_input']['_pausatf_registration_status']);
+            $url = '/Winter%205K?entry=1%2B2';
+            self::assertSame(42, $service->import($record + ['registration_url' => $url])['event_id']);
+            self::assertSame($url, $GLOBALS['pausatf_test_updated_posts'][2]['meta_input']['_pausatf_registration_url']);
+        }
+
+        public function test_changed_venue_needs_a_replacement_for_a_saved_map(): void {
+            $before = $this->existing_results();
+            $GLOBALS['pausatf_test_post_meta'][42] += [
+                '_pausatf_venue_name' => 'North Park',
+                '_pausatf_map_url' => '/north',
+            ];
+            $record = ['event_uid' => 'spring', 'name' => 'Spring', 'location' => ['name' => 'South Park']];
+            $service = new CanonicalEventService();
+            self::assertSame('map_conflict', $service->import($record)->get_error_code());
+            self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+            self::assertSame($before, $this->db->results);
+            $record['location']['hasMap'] = '/south';
+            self::assertSame(42, $service->import($record)['event_id']);
+            self::assertSame('/south', $GLOBALS['pausatf_test_updated_posts'][0]['meta_input']['_pausatf_map_url']);
+        }
+
+        #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
+        #[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
+        public function test_partial_calendar_updates_keep_local_times_until_the_race_moves(): void {
+            require __DIR__ . '/fixtures/import-site-date.php';
+            $this->existing_results();
+            $GLOBALS['pausatf_test_post_meta'][42] += [
+                '_pausatf_event_date' => '2026-04-06',
+                '_pausatf_start_datetime' => '2026-04-06T01:00:00Z',
+                '_pausatf_end_datetime' => '2026-04-06T02:00:00Z',
+                '_pausatf_event_start' => '2026-04-05 18:00:00',
+                '_pausatf_event_end' => '2026-04-05 19:00:00',
+                '_pausatf_event_timezone' => 'America/Los_Angeles',
+            ];
+            $record = ['event_uid' => 'spring', 'name' => 'Spring', 'registration_url' => 'Sold Out'];
+            $service = new CanonicalEventService();
+            self::assertSame(42, $service->import($record + ['date' => '2026-04-05'])['event_id']);
+            $meta = $GLOBALS['pausatf_test_updated_posts'][0]['meta_input'];
+            foreach (['_pausatf_event_start', '_pausatf_event_end', '_pausatf_event_state', '_pausatf_event_all_day'] as $key) {
+                self::assertArrayNotHasKey($key, $meta);
+            }
+            self::assertSame('sold out', $meta['_pausatf_registration_status']);
+            $service->import($record + ['eventStatus' => 'https://schema.org/EventCancelled']);
+            self::assertSame('cancelled', $GLOBALS['pausatf_test_updated_posts'][1]['meta_input']['_pausatf_event_state']);
+            $service->import($record + ['date' => '2026-04-06']);
+            $moved = $GLOBALS['pausatf_test_updated_posts'][2]['meta_input'];
+            self::assertSame('', $moved['_pausatf_start_datetime']);
+            self::assertSame('', $moved['_pausatf_end_datetime']);
+            self::assertSame('2026-04-06 00:00:00', $moved['_pausatf_event_start']);
+            $service->import($record + ['startDate' => '2026-04-06T03:00:00Z']);
+            $later = $GLOBALS['pausatf_test_updated_posts'][3]['meta_input'];
+            self::assertSame('', $later['_pausatf_end_datetime']);
+            self::assertSame('', $later['_pausatf_event_end']);
+            $service->import($record + ['endDate' => '2026-04-06T03:00:00Z']);
+            self::assertSame('2026-04-05 20:00:00', $GLOBALS['pausatf_test_updated_posts'][4]['meta_input']['_pausatf_event_end']);
+            $bad = $service->import($record + ['endDate' => '2026-04-06T00:59:00Z']);
+            self::assertSame('invalid_date', $bad->get_error_code());
+            self::assertCount(5, $GLOBALS['pausatf_test_updated_posts']);
+            $service->import($record + ['startDate' => '2026-04-06T01:00:00Z', 'endDate' => '2026-04-06T04:00:00Z']);
+            self::assertSame('2026-04-05 21:00:00', $GLOBALS['pausatf_test_updated_posts'][5]['meta_input']['_pausatf_event_end']);
+            $service->import($record + ['startDate' => '2026-04-05T18:00:00-07:00']);
+            $repeat = $GLOBALS['pausatf_test_updated_posts'][6]['meta_input'];
+            self::assertArrayNotHasKey('_pausatf_end_datetime', $repeat);
+            self::assertArrayNotHasKey('_pausatf_event_end', $repeat);
+            $GLOBALS['pausatf_test_post_meta'][42]['_pausatf_event_timezone'] = 'America/New_York';
+            $GLOBALS['pausatf_test_post_meta'][42]['_pausatf_event_start'] = '2026-04-05 21:00:00';
+            $GLOBALS['pausatf_test_post_meta'][42]['_pausatf_event_end'] = '2026-04-05 22:00:00';
+            $service->import($record + ['startDate' => '2026-04-05T21:00:00-04:00', 'endDate' => '2026-04-06T03:00:00Z']);
+            $east = $GLOBALS['pausatf_test_updated_posts'][7]['meta_input'];
+            self::assertArrayNotHasKey('_pausatf_event_timezone', $east);
+            self::assertArrayNotHasKey('_pausatf_event_start', $east);
+            self::assertSame('2026-04-05 23:00:00', $east['_pausatf_event_end']);
+        }
+
+        #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
+        #[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
+        public function test_finish_validation_uses_the_offset_during_the_repeated_hour(): void {
+            require __DIR__ . '/fixtures/import-site-date.php';
+            $this->existing_results();
+            $GLOBALS['pausatf_test_post_meta'][42] += [
+                '_pausatf_start_datetime' => '2026-11-01T09:30:00Z',
+                '_pausatf_event_start' => '2026-11-01 01:30:00',
+                '_pausatf_event_timezone' => 'America/Los_Angeles',
+            ];
+            $service = new CanonicalEventService();
+            $record = ['event_uid' => 'fall', 'name' => 'Fall', 'endDate' => '2026-11-01T09:10:00Z'];
+            self::assertSame('invalid_date', $service->import($record)->get_error_code());
+            self::assertSame('invalid_date', $service->import($record + ['startDate' => '2026-11-01T09:30:00Z'])->get_error_code());
+            self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+        }
+
+        public function test_organizer_change_cannot_reuse_the_previous_clubs_link(): void {
+            $this->existing_results();
+            $GLOBALS['pausatf_test_post_meta'][42] += [
+                '_pausatf_organizer_name' => 'Spring Club',
+                '_pausatf_organizer_url' => 'https://example.test/spring',
+            ];
+            $record = ['event_uid' => 'spring', 'name' => 'Spring'];
+            $service = new CanonicalEventService();
+            $error = $service->import($record + ['organizer' => 'Autumn Club']);
+            self::assertInstanceOf(\WP_Error::class, $error);
+            self::assertSame('organizer_conflict', $error->get_error_code());
+            self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+            self::assertSame(42, $service->import($record + ['organizer' => 'Spring Club'])['event_id']);
+            $organizer = ['name' => 'Autumn Club', 'url' => 'https://example.test/autumn'];
+            self::assertSame(42, $service->import($record + ['organizer' => $organizer])['event_id']);
+            self::assertSame($organizer['url'], $GLOBALS['pausatf_test_updated_posts'][1]['meta_input']['_pausatf_organizer_url']);
+        }
+
+        public function test_event_links_do_not_publish_user_information(): void {
+            $url = 'https://runner@example.test/path';
+            $service = new CanonicalEventService();
+            $service->import(['event_uid' => 'spring', 'name' => 'Spring', 'source_url' => $url,
+                'registration_url' => $url, 'map_url' => '//runner@example.test/path']);
+            $meta = $GLOBALS['pausatf_test_inserted_posts'][0]['meta_input'];
+            foreach (['_pausatf_source_url', '_pausatf_map_url', '_pausatf_registration_url'] as $key) {
+                self::assertArrayNotHasKey($key, $meta);
+            }
+        }
+
+        public function test_canonical_confidence_is_checked_before_writes(): void {
+            $service = new CanonicalEventService();
+            $record = ['event_uid' => 'spring', 'name' => 'Spring'];
+            foreach ([-0.1, 1.1, 'bad', '1e500', INF, NAN, false, [], ''] as $value) {
+                $error = $service->import($record + ['import_confidence' => $value]);
+                self::assertInstanceOf(\WP_Error::class, $error);
+                self::assertSame('invalid_confidence', $error->get_error_code());
+            }
+            self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+            self::assertSame([], $this->fired('pausatf_results_imported'));
+            foreach ([0, 1, '0.875'] as $i => $value) {
+                $service->import(['event_uid' => "spring-$i", 'name' => 'Spring', 'import_confidence' => $value]);
+                self::assertSame((string) $value, $GLOBALS['pausatf_test_inserted_posts'][$i]['meta_input']['_pausatf_import_confidence']);
+            }
         }
 
         public function test_canonical_import_fingerprints_only_records_without_a_source_hash(): void {
