@@ -103,6 +103,17 @@ HTML, CSV and canonical imports require InnoDB for posts, post meta and results,
 - If WordPress rejects the event update after the rows commit, the error includes the event ID. The new rows are already stored. Check the title, dates, source and publication status. The private post meta `_pausatf_pending_result_update` records the count, requested status and UTC time. Correct the event and retry with the same event ID or original URL. For a file upload, use the existing event ID. Uploading identical bytes without a target stops while the update is pending, even after a rename. A successful replacement clears the marker and notifies listeners.
 - A failed URL fetch or parse remains eligible for scheduled sync. A successful replacement changes the live result rows. For historical corrections, retain the original evidence and use the [reviewed archive workflow](archive-context.md) provided by the active archive owner.
 
+### Fixed-width HTML results
+
+Use one race per document. The importer reads individual finishers from `<pre>` sections. It accepts UTF-8 and can convert a declared Windows-1252 or ISO-8859-1 source. Keep the original file separately. Each accepted row stores its decoded text in `raw_data.source_line`. HTML tags and original file bytes are not stored there.
+
+- Keep each numbered performance on one line. Use explicit headings for bib, age, division, finish and pace. A separate pace is not a substitute for a missing finish. Displayed fractions remain in the result. Scoring rounds up to a whole second. A numbered `DNF` or `DNS` has no elapsed seconds.
+- Check all pages, section totals and headings before replacing an event. Separate team standings, simultaneous races, side-by-side tables and multiple timing bases for review. The importer cannot verify a missing page against the printed total.
+- If a section fails, check the section and line numbers in the message. Line counts start at one within each `<pre>` block and include blank lines and HTML line breaks. Resolve split or ambiguous rows against the original before retrying. The importer discards the parsed batch on error.
+- Reformatting a row with the same bib, place and displayed mark does not make a new result. When the older parser lost a finish entirely, a matching name, place and bib also block an append. Check results without bibs manually before appending.
+
+Run `php tests/performance/fixed-width.php` from the plugin directory to compare 5,000 synthetic rows. The script verifies seven ordered fields and reports peak memory and parsing times. It does not write to WordPress.
+
 ### CSV imports
 
 Use UTF-8 text with a header and one record per performance. The delimiter can be a comma, tab, semicolon or vertical bar. Use doubled quotes inside a quoted field. Existing backslash-escaped quotes also work. Avoid mixing escape styles. A record including its line endings can occupy up to 65,535 bytes and its stored source must fit a MySQL `TEXT` column. The importer accepts up to 100,000 results per file. Uploaded files must also fit the smaller of 10 MB and the server upload limit.

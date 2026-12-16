@@ -69,6 +69,23 @@ final class PlacementTime {
         return $gun !== null ? [$gun, self::GUN] : [$net, $net !== null ? self::NET : null];
     }
 
+    /** Parse elapsed race time without dropping fractions before placement. */
+    public static function duration(string $value): ?float {
+        $value = trim($value);
+        if ($value === '' || preg_match('/^(DNF|DNS|DQ|DSQ|DNP|NT)$/iD', $value)) {
+            return null;
+        }
+        if (strlen($value) > 20 || !preg_match('/^(\d+):(?:([0-5]\d):)?([0-5]\d(?:\.\d+)?)$/D', $value, $m)) {
+            throw new \InvalidArgumentException();
+        }
+        $seconds = $m[2] === '' ? (float) $m[1] * 60 : (float) $m[1] * 3600 + (int) $m[2] * 60;
+        $seconds += (float) $m[3];
+        if ($seconds > 4294967295) {
+            throw new \InvalidArgumentException();
+        }
+        return $seconds;
+    }
+
     /**
      * The official time: the raw time converted to the next longer whole second
      * (Rule 165.11(c)). Places are ranked on raw times, so equal raw times tie and

@@ -208,6 +208,10 @@ class ResultsRepository {
                 $identified[$key] = $i + 1;
                 // Older rows predate upload markers. Hy-Tek stored just the D3 result.
                 $identified[self::legacy_fingerprint($result)] = $i + 1;
+                if ($format === 'html' && isset($result['source_line'], $result['bib'], $result['place'])) {
+                    $identified[ResultFields::pre_identity($result)] = $i + 1;
+                    $identified[ResultFields::pre_identity($result, missing_mark: true)] = $i + 1;
+                }
             }
         }
         $digest = ResultFields::batch_digest($keys);
@@ -588,6 +592,10 @@ class ResultsRepository {
             }
             $source = $raw['_csv'] ?? $raw['_upload'] ?? null;
             $key = $source['row'] ?? null;
+            if (isset($raw['bib'], $raw['place']) && is_scalar($raw['bib']) && is_scalar($raw['place'])
+                && isset($identified[ResultFields::pre_identity($raw)])) {
+                throw new RepeatedUploadResult();
+            }
             if ($source === null && is_array($raw) && (($raw['bib'] ?? '') !== '' || isset($raw['event_code'], $raw['athlete_id']))) {
                 unset($raw['strava_activity_id']);
                 if (isset($identified[self::legacy_fingerprint($raw)])) {

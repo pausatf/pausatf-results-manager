@@ -583,6 +583,59 @@ namespace PAUSATF\Results\Tests {
             }
         }
 
+        public function test_late_fixed_width_errors_leave_the_entire_event_intact(): void {
+            $original = $this->existing_results();
+            $html = "<pre>Winter 5K\nPlace Name Bib Time\n1. Ana Runner    001   15:00</pre>"
+                . "<pre>Place Name Bib Time\n2. 李 明    002   15:72</pre>";
+            foreach ([['source_url' => 'https://example.test/a.html'], ['event_id' => 42, 'results_only' => true, 'replace' => true]] as $options) {
+                $answer = (new ResultsImporter())->import_from_html($html, $options);
+                self::assertFalse($answer['success']);
+                self::assertSame('pre', $answer['parser']);
+                self::assertStringContainsString('2', $answer['error']);
+                self::assertSame($original, $this->db->results);
+                self::assertSame(1, get_post_meta(42, '_pausatf_result_count', true));
+                self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+                self::assertSame([], $this->fired('pausatf_results_imported'));
+            }
+            $answer = (new ResultsImporter())->import_from_html(str_replace('15:72', '15:42', $html), $options);
+            self::assertTrue($answer['success']);
+            self::assertSame(2, $answer['records_imported']);
+            $saved = $this->db->results[42];
+            self::assertSame(['Ana Runner', '李 明'], array_column($saved, 'athlete_name'));
+            self::assertSame([900, 942], array_column($saved, 'time_seconds'));
+            self::assertSame('2. 李 明    002   15:42', json_decode($saved[1]['raw_data'], true)['source_line']);
+            self::assertSame([[42, 2]], $this->fired('pausatf_results_imported'));
+        }
+
+        public function test_append_checks_legacy_fixed_width_mark_before_writing(): void {
+            $this->existing_results();
+            $this->db->results[42][0]['raw_data'] = json_encode([
+                'athlete_name' => 'Ana Runner', 'place' => 1, 'bib' => '003', 'pace' => '14:13', 'time_display' => null,
+            ]);
+            $original = $this->db->results;
+            $options = ['event_id' => 42, 'results_only' => true, 'replace' => false];
+            $html = "<pre>Place Name Bib Time\n1. Ana Runner    003  14:13\n2. Bea Runner   004   14:14</pre>";
+            $importer = new ResultsImporter();
+            self::assertFalse($importer->import_from_html($html, $options)['success']);
+            self::assertSame($original, $this->db->results);
+            self::assertSame([], $this->fired('pausatf_results_imported'));
+            $this->db->results[42][0]['raw_data'] = json_encode([
+                'athlete_name' => 'Ana Runner', 'place' => 1, 'bib' => '003', 'pace' => null, 'time_display' => null,
+            ]);
+            self::assertFalse($importer->import_from_html(str_replace('14:13', '1:02:03', $html), $options)['success']);
+            foreach (['Ana Runner, CA', 'Ana Runner, Oakland'] as $name) {
+                $replay = "<pre>Place Name # Time\n1. $name  003  1:02:03</pre>";
+                self::assertFalse($importer->import_from_html($replay, $options)['success'], $name);
+                self::assertSame([], $this->fired('pausatf_results_imported'));
+            }
+            self::assertCount(1, $this->db->results[42]);
+            $one = "<pre>Place Name Bib Time\n2. Bea Runner   004   14:14</pre>";
+            self::assertTrue($importer->import_from_html($one, $options)['success']);
+            self::assertFalse($importer->import_from_html(str_replace('   004', '      004', $one), $options)['success']);
+            self::assertCount(2, $this->db->results[42]);
+            self::assertSame([[42, 1]], $this->fired('pausatf_results_imported'));
+        }
+
         public function test_incomplete_html_table_cannot_replace_an_event(): void {
             $original = $this->existing_results();
             $html = str_replace('Bea Runner', '', $this->table_html());
