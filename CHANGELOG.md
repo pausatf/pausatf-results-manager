@@ -4,6 +4,10 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 
 ## Unreleased
 
+### Added
+
+- Administrators can [correct and undo a live result](docs/reference.md#correct-a-live-result) with a reason and history. Active corrections block event replacement until reviewed and reversed. The results, posts and post meta tables must use InnoDB.
+
 ### Fixed
 
 - Directory imports now read the selected folder literally, including brackets in its name. They distinguish missing folders from empty folders and preserve the CLI execution limit.

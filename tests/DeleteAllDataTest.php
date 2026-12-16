@@ -22,7 +22,7 @@ namespace {
         }
     }
     if (!function_exists('current_user_can')) {
-        function current_user_can($capability) {
+        function current_user_can($capability, ...$args) {
             return true;
         }
     }
@@ -43,6 +43,7 @@ namespace PAUSATF\Results\Tests {
     use PAUSATF\Results\Admin\AdminSettings;
     use PHPUnit\Framework\TestCase;
 
+    require_once dirname(__DIR__) . '/includes/storage/class-result-corrections.php';
     require_once dirname(__DIR__) . '/admin/class-admin-settings.php';
 
     final class DeleteAllDataTest extends TestCase {
@@ -53,6 +54,9 @@ namespace PAUSATF\Results\Tests {
             // Every table exists, so the list alone decides what is emptied.
             $GLOBALS['wpdb'] = new class {
                 public string $prefix = 'wp_';
+                public string $postmeta = 'wp_postmeta';
+                public string $last_error = '';
+                public function get_col(string $sql): array { return []; }
                 public string $options = 'wp_options';
                 /** @var list<string> */
                 public array $queries = [];

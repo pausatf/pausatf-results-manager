@@ -148,7 +148,14 @@ namespace PAUSATF\Results\Tests {
                 public function __construct() {
                     $this->dbh = $this;
                 }
-                public function execute_query(string $sql, ?array $params = null): bool {
+                public function execute_query(string $sql, ?array $params = null): bool|object {
+                    if (str_starts_with($sql, 'SELECT')) {
+                        return new class($params[0]) {
+                            public function __construct(private int $event) {}
+                            public function fetch_assoc(): array { return ['ID' => $this->event]; }
+                            public function fetch_all(int $mode): array { return []; }
+                        };
+                    }
                     if (preg_match('/^INSERT INTO `wp_pausatf_results` \((.*?)\) VALUES/', $sql, $matches)) {
                         $this->rows[] = array_combine(explode(', ', str_replace('`', '', $matches[1])), $params);
                     }

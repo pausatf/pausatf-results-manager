@@ -501,6 +501,8 @@ final class Plugin {
         if (is_admin()) {
             require_once PAUSATF_RESULTS_DIR . 'admin/class-admin-settings.php';
             require_once PAUSATF_RESULTS_DIR . 'admin/class-admin-import.php';
+            require_once PAUSATF_RESULTS_DIR . 'admin/class-corrections-page.php';
+            add_action('admin_post_pausatf_correct_result', [Admin\CorrectionsPage::class, 'save']);
         }
 
         // Public
@@ -544,6 +546,15 @@ final class Plugin {
             'manage_options',
             'pausatf-results-settings',
             [$this, 'render_settings_page']
+        );
+
+        add_submenu_page(
+            'pausatf-results',
+            __('Result Corrections', 'pausatf-results'),
+            __('Corrections', 'pausatf-results'),
+            'manage_options',
+            'pausatf-results-corrections',
+            [Admin\CorrectionsPage::class, 'render']
         );
 
         // Conditionally add Semantic Web page

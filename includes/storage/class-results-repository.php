@@ -22,6 +22,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-result-corrections.php';
+
 /**
  * Repository for result data storage operations
  */
@@ -122,7 +124,7 @@ class ResultsRepository {
         $parsed = $source instanceof ParsedResults;
         $batch = $this->write_batch($event_id, $parsed ? $source->results : $source, true, $parsed);
         if (!$batch->is_success()) {
-            return new \WP_Error('results_storage_failed', __('Could not save the complete results. Check the event before retrying.', 'pausatf-results'));
+            return new \WP_Error('results_storage_failed', $batch->errors[0]['message']);
         }
 
         $post['ID'] = $event_id;
@@ -176,8 +178,6 @@ class ResultsRepository {
 
     /** @param array<int, mixed> $results */
     private function write_batch(int $event_id, array $results, bool $replace, bool $parsed): StorageResult {
-        global $wpdb;
-
         $batch = new StorageResult();
         $batch->event_id = $event_id;
         $batch->total_records = count($results);
@@ -204,66 +204,34 @@ class ResultsRepository {
             $results[$index] = $row;
         }
 
-        $engine = $wpdb->get_var($wpdb->prepare(
-            'SELECT ENGINE FROM information_schema.tables
-             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND @@session.autocommit = 1',
-            $this->results_table
-        ));
-        // wpdb::query() can replay a failed DELETE on a new autocommit connection.
-        // Bind all writes, including COMMIT and ROLLBACK, to the original handle.
-        /** @var \mysqli|null $connection */
-        $connection = $wpdb->dbh;
-        if ($engine !== 'InnoDB' || !is_object($connection) || !is_callable([$connection, 'execute_query'])
-            || !preg_match('/^[a-zA-Z0-9_]+$/D', $this->results_table)) {
-            $batch->add_error(-1, __('Results require a writable InnoDB table.', 'pausatf-results'));
-            return $batch;
-        }
-
-        $owned = false;
         $index = -1;
         try {
-            // SET TRANSACTION fails inside a caller's transaction, which START would commit.
-            if (!$connection->query('SET TRANSACTION READ WRITE') || !$connection->query('START TRANSACTION')) {
-                throw new \RuntimeException();
-            }
-            $owned = true;
-            if ($replace) {
-                if (!$connection->execute_query("DELETE FROM `{$this->results_table}` WHERE event_id = ?", [$event_id])) {
-                    throw new \RuntimeException();
+            $this->transaction($event_id, function ($connection) use ($event_id, $replace, $batch, $results, &$index): void {
+                if ($replace) {
+                    $batch->deleted_records = $this->remove_rows($connection, $event_id);
                 }
-                $batch->deleted_records = (int) $connection->affected_rows;
-            }
 
-            // Both row builders use fixed column names. Source keys stay in raw_data.
-            $first = reset($results);
-            $columns = implode('`, `', array_keys($first));
-            $values = implode(', ', array_fill(0, count($first), '?'));
-            $sql = "INSERT INTO `{$this->results_table}` (`{$columns}`) VALUES ({$values})";
-            foreach ($results as $index => $row) {
-                if (!$connection->execute_query($sql, array_values($row)) || $connection->warning_count > 0) {
-                    throw new \RuntimeException();
+                // Both row builders use fixed column names. Source keys stay in raw_data.
+                $first = reset($results);
+                $columns = implode('`, `', array_keys($first));
+                $values = implode(', ', array_fill(0, count($first), '?'));
+                $sql = "INSERT INTO `{$this->results_table}` (`{$columns}`) VALUES ({$values})";
+                foreach ($results as $index => $row) {
+                    if (!$connection->execute_query($sql, array_values($row)) || $connection->warning_count > 0) {
+                        throw new \RuntimeException();
+                    }
+                    $batch->result_ids[] = $connection->insert_id;
                 }
-                $batch->result_ids[] = $connection->insert_id;
-            }
-            $index = -1;
-            if (!$connection->query('COMMIT')) {
-                throw new \RuntimeException();
-            }
+                $index = -1;
+            });
             $batch->inserted_records = count($results);
-        } catch (\Throwable) {
+        } catch (\Throwable $error) {
             $batch->deleted_records = 0;
             $batch->result_ids = [];
             $batch->failed_records = $index === -1 ? 0 : 1;
-            $batch->add_error((int) $index, __('Could not save results.', 'pausatf-results'));
-            if ($owned) {
-                try {
-                    if (!$connection->query('ROLLBACK')) {
-                        throw new \RuntimeException();
-                    }
-                } catch (\Throwable) {
-                    $batch->add_error(-1, __('Could not confirm rollback. Check the stored results.', 'pausatf-results'));
-                }
-            }
+            $batch->add_error((int) $index, $error instanceof ActiveResultCorrection
+                ? __('Review active corrections before replacing results.', 'pausatf-results')
+                : __('Could not confirm the results were saved. Check the event before retrying.', 'pausatf-results'));
             return $batch;
         }
 
@@ -561,12 +529,68 @@ class ResultsRepository {
     }
 
     /**
-     * Delete results for an event
+     * Serialize imports, deletes and corrections for one event. The callback must
+     * only use the captured handle. wpdb can reconnect and replay on autocommit.
+     *
+     * @internal
+     * @param callable(\mysqli):void $write
      */
-    public function delete_results(int $event_id): int {
+    public function transaction(int $event_id, callable $write): void {
         global $wpdb;
 
-        $deleted = $wpdb->delete($this->results_table, ['event_id' => $event_id]);
+        foreach ([$this->results_table, $this->events_table, $wpdb->postmeta] as $table) {
+            if (!preg_match('/^[a-zA-Z0-9_]+$/D', $table) || $wpdb->get_var($wpdb->prepare(
+                'SELECT ENGINE FROM information_schema.tables
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND @@session.autocommit = 1',
+                $table
+            )) !== 'InnoDB') {
+                throw new \RuntimeException();
+            }
+        }
+        /** @var \mysqli $connection */
+        $connection = $wpdb->dbh;
+        // SET TRANSACTION fails in a caller's transaction, which START would commit.
+        if (!$connection->query('SET TRANSACTION READ WRITE') || !$connection->query('START TRANSACTION')) {
+            throw new \RuntimeException();
+        }
+        try {
+            $post = $connection->execute_query(
+                "SELECT ID FROM `{$this->events_table}` WHERE ID = ? AND post_type = 'pausatf_event'
+                 AND post_status NOT IN ('trash', 'auto-draft') FOR UPDATE", [$event_id]
+            );
+            if (!is_object($post) || !$post->fetch_assoc()) {
+                throw new \RuntimeException();
+            }
+            $write($connection);
+            if (!$connection->query('COMMIT')) {
+                throw new \RuntimeException();
+            }
+        } catch (\Throwable $error) {
+            if (!$connection->query('ROLLBACK')) {
+                throw new \RuntimeException();
+            }
+            throw $error;
+        }
+    }
+
+    /** @param \mysqli $connection */
+    private function remove_rows(object $connection, int $event_id): int {
+        ResultCorrections::check_replacement($connection, $event_id);
+        if (!$connection->execute_query("DELETE FROM `{$this->results_table}` WHERE event_id = ?", [$event_id])) {
+            throw new \RuntimeException();
+        }
+        return (int) $connection->affected_rows;
+    }
+
+    public function delete_results(int $event_id): int {
+        $deleted = 0;
+        try {
+            $this->transaction($event_id, function ($connection) use ($event_id, &$deleted): void {
+                $deleted = $this->remove_rows($connection, $event_id);
+            });
+        } catch (\Throwable) {
+            return 0;
+        }
 
         /**
          * Fires after results are deleted

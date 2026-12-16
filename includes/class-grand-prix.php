@@ -52,6 +52,7 @@ class GrandPrix {
         add_shortcode('pausatf_grand_prix', [$this, 'shortcode_standings']);
         // Importers fire pausatf_results_imported; pausatf_result_imported stays for sites that fire it themselves.
         add_action('pausatf_results_imported', [$this, 'update_standings_for_event'], 10, 2);
+        add_action('pausatf_result_corrected', [$this, 'update_standings_for_event'], 10, 2);
         add_action('pausatf_result_imported', [$this, 'update_standings_for_event'], 10, 2);
         add_action('admin_init', [self::class, 'maybe_upgrade']);
     }
@@ -331,7 +332,7 @@ class GrandPrix {
             }
 
             $multiplier = $event_multipliers[$result['event_id']] ?? 1.0;
-            $points = $this->calculate_place_points($result['place'], $series) * $multiplier;
+            $points = $this->calculate_place_points($result['place'] ?? 0, $series) * $multiplier;
 
             // Add bonus points
             $bonus = 0;

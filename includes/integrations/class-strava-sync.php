@@ -9,6 +9,9 @@
 
 namespace PAUSATF\Results\Integrations;
 
+use PAUSATF\Results\Storage\ResultCorrections;
+use PAUSATF\Results\Storage\ResultsRepository;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -278,23 +281,37 @@ class StravaSync {
         global $wpdb;
         $table = $wpdb->prefix . 'pausatf_results';
 
-        $result = $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM {$table} WHERE id = %d",
-            $result_id
-        ), ARRAY_A);
-
-        if (!$result) {
+        $event = (int) $wpdb->get_var($wpdb->prepare("SELECT event_id FROM {$table} WHERE id = %d", $result_id));
+        if (!$event || $activity_id < 1) {
             return false;
         }
 
-        $raw_data = json_decode($result['raw_data'] ?? '{}', true);
-        $raw_data['strava_activity_id'] = $activity_id;
-
-        return (bool) $wpdb->update(
-            $table,
-            ['raw_data' => json_encode($raw_data)],
-            ['id' => $result_id]
-        );
+        // The original data is part of the correction's undo check. Serialize both writers.
+        try {
+            (new ResultsRepository())->transaction($event, static function ($db) use ($table, $event, $result_id, $activity_id): void {
+                ResultCorrections::check_replacement($db, $event, $result_id);
+                $row = $db->execute_query(
+                    "SELECT raw_data FROM {$table} WHERE event_id = ? AND id = ? FOR UPDATE", [$event, $result_id]
+                )->fetch_assoc();
+                if (!$row) {
+                    throw new \RuntimeException();
+                }
+                $source = json_decode($row['raw_data'] ?? '{}', false, flags: JSON_THROW_ON_ERROR);
+                if (!$source instanceof \stdClass) {
+                    throw new \RuntimeException();
+                }
+                $source->strava_activity_id = $activity_id;
+                if (!$db->execute_query(
+                    "UPDATE {$table} SET raw_data = ? WHERE event_id = ? AND id = ?",
+                    [json_encode($source, JSON_THROW_ON_ERROR), $event, $result_id]
+                ) || $db->affected_rows !== 1 || $db->warning_count > 0) {
+                    throw new \RuntimeException();
+                }
+            });
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**

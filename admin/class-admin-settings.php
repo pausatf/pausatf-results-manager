@@ -10,6 +10,7 @@
 namespace PAUSATF\Results\Admin;
 
 use PAUSATF\Results\FeatureManager;
+use PAUSATF\Results\Storage\ResultCorrections;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -341,7 +342,11 @@ class AdminSettings {
             return;
         }
 
-        self::delete_all_data();
+        $deleted = self::delete_all_data();
+        if (!empty($deleted['blocked'])) {
+            wp_send_json_error(__('Review active corrections and verify correction history before deleting results.', 'pausatf-results'));
+            return;
+        }
 
         wp_send_json_success([
             'message' => __('All results data has been deleted.', 'pausatf-results'),
@@ -355,10 +360,14 @@ class AdminSettings {
      * Site's Events module owns it (see Plugin::register_post_types()), the events are
      * the site's and are left alone, as is an install that has not recorded an owner.
      *
-     * @return array{tables: list<string>, post_types: list<string>} What was emptied.
+     * @return array{tables: list<string>, post_types: list<string>, blocked?: bool} What was emptied.
      */
     public static function delete_all_data(): array {
         global $wpdb;
+
+        if (ResultCorrections::deletion_blocked()) {
+            return ['tables' => [], 'post_types' => [], 'blocked' => true];
+        }
 
         $tables = [];
         foreach (self::DATA_TABLES as $table) {
