@@ -67,7 +67,7 @@ function wp_unslash($value) {
     return stripslashes($value);
 }
 
-function current_user_can($permission) {
+function current_user_can($permission, ...$args) {
     return $GLOBALS['settings_admin'] && $permission === 'manage_options';
 }
 

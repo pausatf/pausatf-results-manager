@@ -1120,7 +1120,7 @@ class ResultsRepository {
     /** @internal One reset per database and WordPress site. */
     public static function reset_lock(): string {
         global $wpdb;
-        return 'pausatf-reset-' . md5((defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->prefix);
+        return 'pausatf-reset-' . substr(hash('sha256', (defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->prefix), 0, 48);
     }
 
     /** Check before creating import logs or posts, then again under the event lock. */

@@ -45,8 +45,8 @@ if (!function_exists('term_exists')) {
     }
 }
 if (!function_exists('get_post_stati')) {
-    function get_post_stati() {
-        return ['draft', 'publish', 'trash'];
+    function get_post_stati($args = []) {
+        return !empty($args['exclude_from_search']) ? ['trash'] : ['draft', 'publish', 'trash'];
     }
 }
 if (!function_exists('update_meta_cache')) {
