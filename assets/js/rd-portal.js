@@ -63,7 +63,7 @@
                     render();
                     // A short last page can leave its only row under the admin bar.
                     // Keep the focused control visible when returning to a long page.
-                    const margin = parseFloat(getComputedStyle(region).scrollMarginTop);
+                    const margin = Number.parseFloat(getComputedStyle(region).scrollMarginTop);
                     if (region.offsetHeight + pages.offsetHeight + margin <= window.innerHeight) {
                         region.scrollIntoView({ block: 'nearest' });
                     }

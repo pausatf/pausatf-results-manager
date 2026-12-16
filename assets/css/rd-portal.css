@@ -41,6 +41,7 @@
 }
 .pausatf-rd-portal button[aria-disabled="true"] { cursor: default; color: #42576a; background: #edf2f7; }
 .pausatf-rd-portal button:not([aria-disabled="true"]):hover { background: #102f50; }
+.pausatf-rd-portal [data-filters]:not([hidden]) + .rd-table-link { display: none; }
 .pausatf-rd-portal .rd-scroll { scroll-margin-top: 5rem; overflow-x: auto; padding: .375rem; }
 .pausatf-rd-portal table { width: 100%; border-collapse: collapse; min-width: 42rem; }
 .pausatf-rd-portal :is(caption, td, th) { padding: .5rem; text-align: start; }

@@ -72,7 +72,8 @@ $endpoint = admin_url('admin-post.php');
                 </select>
             </label>
         </div>
-        <div class="rd-scroll" tabindex="0" role="region" aria-labelledby="<?php echo esc_attr($uid); ?>-events">
+        <a class="rd-table-link" href="#<?php echo esc_attr($uid); ?>-table"><?php esc_html_e('Focus the event table to scroll with the arrow keys', 'pausatf-results'); ?></a>
+        <div id="<?php echo esc_attr($uid); ?>-table" class="rd-scroll" tabindex="-1" role="region" aria-labelledby="<?php echo esc_attr($uid); ?>-events">
             <table class="events-table">
                 <caption><?php esc_html_e('Events by competition date, newest first', 'pausatf-results'); ?></caption>
                 <thead><tr>

@@ -65,6 +65,9 @@ final class DirectorPortalTest extends TestCase {
             '<dt>Results</dt><dd>3</dd>', 'multipart/form-data', 'name="update_nonce"', 'method="post"'] as $expected) {
             self::assertStringContainsString($expected, $html);
         }
+        // Without JS, the link must move keyboard focus to the scroll region.
+        self::assertSame(1, preg_match('/class="rd-table-link" href="#([^"]+)"/', $html, $target));
+        self::assertStringContainsString('id="' . $target[1] . '" class="rd-scroll" tabindex="-1" role="region"', $html);
         foreach (['Other director', 'Other post', 'Removed', 'wrong-owner', 'wrong-type', 'trashed', 'ambiguous',
             'finished', '<td>56</td>', '.hy3', '.csv', 'Hy-Tek'] as $unexpected) {
             self::assertStringNotContainsString($unexpected, $html);

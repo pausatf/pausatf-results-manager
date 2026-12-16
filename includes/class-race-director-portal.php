@@ -41,7 +41,7 @@ class RaceDirectorPortal {
         add_shortcode('pausatf_rd_portal', [$this, 'render_portal']);
         add_action('admin_menu', [$this, 'add_admin_menu']);
         add_action('wp_enqueue_scripts', function (): void {
-            $post = get_post();
+            $post = get_post(null);
             if (is_object($post) && has_shortcode($post->post_content, 'pausatf_rd_portal') && $this->is_race_director()) {
                 $this->enqueue_assets();
             }
