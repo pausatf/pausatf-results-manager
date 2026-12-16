@@ -40,6 +40,19 @@ class ParserTable implements ParserInterface {
     public function parse(string $html, array $context = []): ParsedResults {
         $results = new ParsedResults();
 
+        // The table parser cannot also account for a fixed-width division report.
+        if (stripos($html, '<pre') !== false) {
+            $blocks = preg_split('~</?pre\b[^>]*>~i', $html) ?: [];
+            for ($i = 1; $i < count($blocks); $i += 2) {
+                $text = strip_tags((string) preg_replace('~<br\b[^>]*>~i', "\n", $blocks[$i]));
+                $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5 | ENT_SUBSTITUTE, 'UTF-8');
+                if (preg_match('~\b(?:DIV\h+PL\h+PACE|PLACE\h+/TOTAL|PLACE\h+NAME\h+AGE\h+CLUB\h+HOMETOWN\h+ST\h+TIME)\b~iu', $text) !== 0) {
+                    $results->add_error(__('Separate the printed division report from the HTML tables before importing.', 'pausatf-results'));
+                    return $results;
+                }
+            }
+        }
+
         // Extract event metadata
         $this->parse_event_metadata($html, $results, !empty($context['background']));
 

@@ -142,6 +142,269 @@ HTML;
         self::assertSame(explode("\n", rtrim($text, "\n")), array_column($results->results, 'source_line'));
     }
 
+    private static function ageTables(): string
+    {
+        $heading = "PLACE NAME                AGE CLUB                           HOMETOWN           ST TIME\n"
+            . "===== =================== === ============================== ================== == =====\n";
+        $overall = "%5d %-19s %3d %-30s %-18s %2s %7s\n";
+        $summary = "%5d %5d %-19s %3d %-18s %2s %7s\n";
+        return "<pre>\nWOMEN AGE-GROUP RESULTS\nMEN AGE-GROUP RESULTS\nWOMEN\n" . $heading
+            . sprintf($overall, 1, 'Sam Runner', 42, 'River Road', 'Bay Town', 'CA', '22:03')
+            . sprintf($overall, 2, 'Avery North', 39, '', '', '', '22:15')
+            . sprintf($overall, 3, 'Devon Hill', 40, 'Track Club', 'East Bay', 'CA', '25:00')
+            . "</pre><pre>MEN\n" . $heading
+            . sprintf($overall, 1, 'Sam Runner', 42, 'Mountain', 'Bay Town', 'CA', '22:03')
+            . "</pre><pre>WOMEN AGE-GROUP RESULTS\nFEMALE AGE GROUP: 39 AND UNDER ****\n"
+            . sprintf($summary, 1, 2, 'Avery North', 39, '', '', '22:15')
+            . "FEMALE AGE GROUP: 40 - 49 ****\n"
+            . sprintf($summary, 1, 1, 'Sam Runner', 42, 'Bay Town', 'CA', '22:03')
+            . sprintf($summary, 2, 3, 'Devon Hill', 40, 'East Bay', 'CA', '25:00')
+            . "FEMALE AGE GROUP: 70 AND OVER ****\n"
+            . "</pre><pre>MEN AGE-GROUP RESULTS\n MALE AGE GROUP: 40 - 49 ****\n"
+            . sprintf($summary, 1, 1, 'Sam Runner', 42, 'Bay Town', 'CA', '22:03')
+            . '</pre>';
+    }
+
+    public function testAgeTablesMatchOverallPlacesWithoutDuplicatingFinishers(): void
+    {
+        $html = self::ageTables();
+        $parsed = $this->parser->parse($html);
+        self::assertSame([], $parsed->errors);
+        self::assertCount(4, $parsed->results);
+        self::assertSame(['F', 'F', 'F', 'M'], array_column($parsed->results, 'sex'));
+        self::assertSame([1, 2, 3, 1], array_column($parsed->results, 'place'));
+        self::assertSame([1, 1, 2, 1], array_column($parsed->results, 'division_place'));
+        self::assertSame(['Masters 40+', 'Open', 'Masters 40+', 'Masters 40+'], array_column($parsed->results, 'division'));
+        self::assertSame(['River Road', null, 'Track Club', 'Mountain'], array_column($parsed->results, 'club'));
+        self::assertSame([1323, 1335, 1500, 1323], array_column($parsed->results, 'time_seconds'));
+        self::assertStringContainsString('Track Club', $parsed->results[2]['source_line']);
+        self::assertStringStartsWith('    2     3 Devon Hill', $parsed->results[2]['division_source_line']);
+        self::assertStringContainsString($parsed->results[2]['division_source_line'], $html);
+    }
+
+    public function testOrdinaryAgeGroupCaptionsDoNotRequireAdditionalTables(): void
+    {
+        foreach (['WOMEN AGE-GROUP RESULTS', "WOMEN AGE-GROUP RESULTS\nMEN AGE-GROUP RESULTS"] as $title) {
+            $parsed = $this->parser->parse("<pre>$title\nWOMEN\nPlace  Name          Time\n1. Alex Runner     18:00</pre>");
+            self::assertSame([], $parsed->errors);
+            self::assertSame('Alex Runner', $parsed->results[0]['athlete_name']);
+        }
+    }
+
+    public function testAgeTablesRecognizePrintedSpacesAndUseThePrintedAgeBracket(): void
+    {
+        $html = str_replace(["\n MALE AGE GROUP: 40 - 49", 'WOMEN AGE-GROUP', 'MEN AGE-GROUP'],
+            ["\n MALE AGE GROUP: 70 AND OVER", 'WOMEN&nbsp;AGE-GROUP', 'MEN&nbsp;AGE-GROUP'], self::ageTables());
+        $html = str_replace([' 42 Mountain', '  22:03'], [' 82 Mountain', '1:02:03'], $html);
+        $offset = (int) strrpos($html, ' 42 ');
+        $html = substr_replace($html, ' 82 ', $offset, 4);
+        $parsed = $this->parser->parse($html);
+        self::assertSame([], $parsed->errors);
+        self::assertSame(82, $parsed->results[3]['athlete_age']);
+        self::assertSame('Veterans 70+', $parsed->results[3]['division']);
+        self::assertSame(3723, $parsed->results[3]['time_seconds']);
+    }
+
+    public function testAgeTablesDetectLegacyLineEndingsBeforeCheckingCompleteness(): void
+    {
+        foreach (["\r", "\r\n"] as $separator) {
+            $html = str_replace("\n", $separator, self::ageTables());
+            $overall = explode('</pre><pre>WOMEN AGE-GROUP RESULTS', $html)[0] . '</pre>';
+            $partial = $this->parser->parse($overall);
+            self::assertTrue($partial->has_errors());
+            self::assertSame([], $partial->results);
+            self::assertSame('Track Club', $this->parser->parse($html)->results[2]['club']);
+        }
+    }
+
+    public function testMissingNavigationCannotHideMissingAgeTables(): void
+    {
+        $overall = explode('</pre><pre>WOMEN AGE-GROUP RESULTS', self::ageTables())[0] . '</pre>';
+        foreach (['WOMEN', 'MEN'] as $caption) {
+            $parsed = $this->parser->parse(str_replace("\n$caption AGE-GROUP RESULTS", '', $overall));
+            self::assertTrue($parsed->has_errors());
+            self::assertSame([], $parsed->results);
+        }
+    }
+
+    public function testDamagedLinksCannotTurnAnAgeReportIntoStandaloneRows(): void
+    {
+        $club = explode('</pre><pre>WOMEN AGE-GROUP RESULTS', self::ageTables())[0] . '</pre>';
+        $pace = explode('</pre><pre>WOMEN AGE GROUP RESULTS', self::linkedPaceTables())[0] . '</pre>';
+        foreach ([
+            str_replace("WOMEN AGE-GROUP RESULTS\nMEN AGE-GROUP RESULTS\n", '', $club),
+            '<pre>Race Overview</pre>' . $club,
+            str_replace("WOMEN OVERALL RESULTS\nMEN OVERALL RESULTS\n", '', $pace),
+            str_replace("WOMEN AGE GROUP RESULTS\nMEN AGE GROUP RESULTS", '', $pace),
+        ] as $incomplete) {
+            $parsed = $this->parser->parse($incomplete);
+            self::assertTrue($parsed->has_errors());
+            self::assertSame([], $parsed->results);
+        }
+        $ordinary = "<pre>OVERALL RESULTS\nPLACE NAME TIME\n1 SAM RUNNER 23:04\nSee age group results here.</pre>";
+        self::assertSame('SAM RUNNER', $this->parser->parse($ordinary)->results[0]['athlete_name']);
+    }
+
+    public function testAgeTableDisagreementsStopReplacement(): void
+    {
+        $html = self::ageTables();
+        $last = '    2     3 Devon Hill';
+        foreach ([
+            [$last, '    2     1 Devon Hill'], [$last, '    1     3 Devon Hill'], [$last, '    2     3 Davon Hill'],
+            ['FEMALE AGE GROUP: 40 - 49', 'MALE AGE GROUP: 40 - 49'], ['39 AND UNDER', '38 AND UNDER'],
+            ['FEMALE AGE GROUP: 70 AND OVER', 'FEMALE AGE GROUP: 40 - 49'],
+            ['    3 Devon Hill         ', '    4 Devon Hill         '],
+            ['    3 Devon Hill           40 Track Club', '    2 Devon Hill           40 Track Club'],
+            [' 40 Track Club', ' xx Track Club'], ['FEMALE AGE GROUP: 40 - 49', 'FEMALE AGE GROUP: 40 - 59'],
+            ['25:00', '25:77'],
+            ['FEMALE AGE GROUP: 70 AND OVER', 'FEMALE AGE GROUP: 70 AND OVER' . "\n5K RESULTS"],
+        ] as [$from, $to]) {
+            $changed = str_replace($from, $to, $html);
+            self::assertNotSame($html, $changed);
+            $parsed = $this->parser->parse($changed);
+            self::assertTrue($parsed->has_errors(), $to);
+            self::assertSame([], $parsed->results);
+        }
+        $start = (int) strpos($html, $last);
+        $row = substr($html, $start, (int) strpos($html, "\n", $start) - $start + 1);
+        foreach (['', $row . $row, str_replace('25:00', '25:01', $row), str_replace('East Bay', 'West Bay', $row),
+            str_replace(' 40 ', ' 41 ', $row), str_replace(' CA ', ' NV ', $row)] as $replacement) {
+            self::assertNotSame($row, $replacement);
+            $parsed = $this->parser->parse(str_replace($row, $replacement, $html));
+            self::assertTrue($parsed->has_errors());
+            self::assertSame([], $parsed->results);
+        }
+        self::assertTrue($this->parser->parse(substr($html, 0, (int) strrpos($html, '<pre>')))->has_errors());
+    }
+
+    private const SPLIT_HEADER = "      DIV PL                                                     PACE\n"
+        . "PLACE /TOTAL   NAME                AGE S TOWN            TIME    /MILE\n"
+        . "===== ======== =================== === = =============== ======= =====\n";
+
+    private static function linkedPaceTables(): string
+    {
+        $summary = "%5d %5d %-19s %3d %-18s %2s %7s\n";
+        $first = '    1   1/1    Avery  North         37 F Bay Town          23:04  5:46 ';
+        return "<pre>WOMEN OVERALL RESULTS\nMEN OVERALL RESULTS\nWOMEN AGE GROUP RESULTS\nMEN AGE GROUP RESULTS</pre>"
+            . "<pre>Womens' Results\n" . self::SPLIT_HEADER . $first . "\n</pre>"
+            . "<pre>Mens' Results\n" . self::SPLIT_HEADER . str_replace(' F ', ' M ', $first) . "\n"
+            . "    2          Alex Runner             m                   40:12 10:03 \n</pre>"
+            . "<pre>WOMEN AGE GROUP RESULTS\nFEMALE AGE GROUP: 39 AND UNDER ****\n"
+            . sprintf($summary, 1, 1, 'Avery  North', 37, 'Bay Town', 'CA', '23:04') . '</pre>'
+            . "<pre>MEN AGE GROUP RESULTS\nMALE AGE GROUP: 39 AND UNDER ****\n"
+            . sprintf($summary, 1, 1, 'Avery  North', 37, 'Bay Town', 'CA', '23:04') . '</pre>';
+    }
+
+    public function testPaceTablesWithLinkedAgeGroupsKeepTheUnrankedFinisher(): void
+    {
+        $html = self::linkedPaceTables();
+        $parsed = $this->parser->parse($html);
+        self::assertSame([], $parsed->errors);
+        self::assertSame([1, 1, 2], array_column($parsed->results, 'place'));
+        self::assertSame(['F', 'M', 'm'], array_column($parsed->results, 'sex'));
+        self::assertSame([1, 1, null], array_column($parsed->results, 'division_place'));
+        self::assertSame(['Open', 'Open', null], array_column($parsed->results, 'division'));
+        self::assertSame([1, 1, null], array_column($parsed->results, 'division_total'));
+        self::assertCount(2, array_column($parsed->results, 'division_source_line'));
+        self::assertStringContainsString('CA   23:04', $parsed->results[0]['division_source_line']);
+        self::assertStringContainsString('23:04  5:46 ', $parsed->results[0]['source_line']);
+        foreach ([
+            ['1/1 ', '1/2 '], ['    1     1 Avery', '    1     2 Avery'], ['1/1 ', '0/1 '],
+            ['CA   23:04', 'CA   24:04'], ['Bay Town           CA', 'Hill Bay           CA'],
+            ['WOMEN OVERALL RESULTS', ''], ["Mens' Results", "Womens' Results"],
+            ['39 AND UNDER', '40 - 49'], ['37 F', '37 M'],
+        ] as [$from, $to]) {
+            $changed = str_replace($from, $to, $html);
+            self::assertNotSame($html, $changed);
+            $failed = $this->parser->parse($changed);
+            self::assertTrue($failed->has_errors(), $from);
+            self::assertSame([], $failed->results);
+        }
+        self::assertTrue($this->parser->parse(substr($html, 0, (int) strrpos($html, '<pre>')))->has_errors());
+    }
+
+    public function testDamagedOrReRankedContinuationCannotReplaceTheFirstPage(): void
+    {
+        $row = '    1   1/42   Avery  North         37 F Bay Town          23:04  5:46 ';
+        $blank = '    2          Alex Runner             m                   40:12 10:03 ';
+        $prefix = "<pre>April 1, 1997\n" . self::SPLIT_HEADER;
+        foreach ([
+            $blank . "</pre><pre>\n" . $blank,
+            $row . "\n" . str_replace(['    2 ', '40:12', '10:03'], ['      ', '     ', '     '], $blank),
+            $row . "\nApril 1, 2000\n" . self::SPLIT_HEADER . $blank,
+            str_replace('    1 ', '    8 ', $row) . "\nFEMALE AGE GROUP: 30 - 39\n" . self::SPLIT_HEADER . $row,
+            str_replace('1/42', '2/42', $row),
+            $row . "\n" . str_replace('  1/42 ', ' 1/42  ', $row),
+            $row . "\nWOMEN",
+            $row . "\n" . str_replace(' F ', ' f ', $row),
+            str_replace('    1 ', '    8 ', $row) . "\n" . self::SPLIT_HEADER . $row,
+        ] as $tail) {
+            $failed = $this->parser->parse($prefix . $tail . '</pre>');
+            self::assertTrue($failed->has_errors(), $tail);
+            self::assertSame([], $failed->results);
+        }
+    }
+
+    public function testDivisionTotalAndPaceSpanTwoHeaderLines(): void
+    {
+        $first = '    1   1/42   Avery  North         37 F Bay Town          23:04  5:46 ';
+        $second = '    2          Alex Runner             m                   40:12 10:03 ';
+        $html = "<pre>WOMEN\n" . self::SPLIT_HEADER . $first . "\n" . $second
+            . "\nMEN\n" . self::SPLIT_HEADER . str_replace(' F ', ' M ', $first) . '</pre>';
+        $parsed = $this->parser->parse($html);
+        self::assertSame([], $parsed->errors);
+        self::assertSame([1, 2, 1], array_column($parsed->results, 'place'));
+        self::assertSame([1, null, 1], array_column($parsed->results, 'division_place'));
+        self::assertSame([37, null, 37], array_column($parsed->results, 'athlete_age'));
+        self::assertSame(['Avery  North', 'Alex Runner', 'Avery  North'], array_column($parsed->results, 'athlete_name'));
+        self::assertSame(['F', 'm', 'M'], array_column($parsed->results, 'sex'));
+        self::assertCount(1, $parsed->warnings);
+        self::assertSame(['23:04', '40:12', '23:04'], array_column($parsed->results, 'time_display'));
+        self::assertSame([1384, 2412, 1384], array_column($parsed->results, 'time_seconds'));
+        self::assertSame(['5:46', '10:03', '5:46'], array_column($parsed->results, 'pace'));
+        self::assertSame([null, null, null], array_column($parsed->results, 'bib'));
+        self::assertSame([null, null, null], array_column($parsed->results, 'club'));
+        self::assertSame($first, $parsed->results[0]['source_line']);
+        self::assertSame($second, $parsed->results[1]['source_line']);
+    }
+
+    public function testDivisionPrintoutKeepsSpacingAndDistinguishesTiesFromRepeatedLines(): void
+    {
+        $row = '    1   1/42   Avery  North         37 F Bay Town          23:04  5:46 ';
+        $header = str_replace(' ', '&nbsp;', self::SPLIT_HEADER);
+        $encoded = str_replace(' ', '&nbsp;', $row);
+        $prefix = "<pre>$header$encoded\n";
+        $parsed = $this->parser->parse($prefix . str_replace('Bay Town', 'Hill Bay', $row) . '</pre>');
+        self::assertSame([], $parsed->errors);
+        self::assertCount(2, $parsed->results);
+        self::assertSame(str_replace(' ', "\u{00a0}", $row), $parsed->results[0]['source_line']);
+        $repeat = $this->parser->parse($prefix . rtrim($row) . '</pre>');
+        self::assertTrue($repeat->has_errors());
+        self::assertSame([], $repeat->results);
+    }
+
+    public function testMalformedDivisionPrintoutCannotReplaceTheFirstSection(): void
+    {
+        $row = '    1   1/42   Avery  North         37 F Bay Town          23:04  5:46 ';
+        $prefix = '<pre>' . self::SPLIT_HEADER . str_replace('Bay Town', 'Hill Bay', $row) . "\n";
+        self::assertCount(2, $this->parser->parse($prefix . self::SPLIT_HEADER . $row . '</pre>')->results);
+        foreach ([
+            ['1/42', '0/42'], ['1/42', '2/01'], ['1/42', '1/00'], ['1/42', '  /5'],
+            ['1/42', '    '], ['37 F', '   F'], ['37 F', '37  '], ['37 F', '3x F'],
+            ['Avery  North', '            '], ['Bay Town', '22:13   '],
+            ['23:04', '     '], ['23:04', '22:61'], ['23:04', '  DNF'],
+            ['5:46', '    '], ['5:46', '0:00'], ['5:46', '5:60'], ['Bay Town', 'Bay'],
+        ] as [$from, $to]) {
+            $parsed = $this->parser->parse($prefix . self::SPLIT_HEADER . str_replace($from, $to, $row) . '</pre>');
+            self::assertTrue($parsed->has_errors(), "$from to $to");
+            self::assertSame([], $parsed->results);
+        }
+        foreach (["      DIV PL                                                     PACE\n",
+            self::SPLIT_HEADER, str_replace('PACE', 'GUN', self::SPLIT_HEADER) . $row] as $tail) {
+            self::assertTrue($this->parser->parse($prefix . $tail . '</pre>')->has_errors());
+        }
+    }
+
     public function testTabbedColumnsDoNotShiftPlaceIntoBibOrAgeIntoTime(): void
     {
         $html = "<pre>Overall\tDiv.\tBib #\tName\t\t\tAge Div.State\tTime\nPlace\tPlace\n"

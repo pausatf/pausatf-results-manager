@@ -541,6 +541,46 @@ check_import(count($print_rows) === 2 && $print_rows[0]['bib'] === '003' && (int
 check_import($print_rows[1]['athlete_name'] === '李 明'
     && json_decode($print_rows[1]['raw_data'], true)['source_line'] === '2. 李 明   004  14:14', 'Printed row changed.');
 check_import(did_action('pausatf_results_imported') === $print_notices + 1, 'Wrong number of printout notices.');
+
+// The division printout has no bib. Compare the original row on partial
+// appends and reject a damaged later page before replacing any stored data.
+$pace_heading = "      DIV PL                                                     PACE\n"
+    . "PLACE /TOTAL   NAME                AGE S TOWN            TIME    /MILE\n";
+$pace_first = '    1   1/42   Avery  North         37 F Bay Town          23:04  5:46 ';
+$pace_next = '    2          Alex Runner             m                   40:12 10:03 ';
+$pace_html = "<pre>$pace_heading$pace_first\n$pace_next</pre>";
+$pace_importer = new ResultsImporter();
+$pace_upload = ['event_id' => $fixed_id, 'results_only' => true, 'replace' => true];
+$pace_import = $pace_importer->import_from_html($pace_html, $pace_upload);
+check_import($pace_import['success'] && $pace_import['records_imported'] === 2, 'Division report was not stored.');
+$pace_rows = static fn() => $wpdb->get_results($wpdb->prepare(
+    "SELECT * FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d ORDER BY id", $fixed_id
+), ARRAY_A);
+$saved_pace = $pace_rows();
+check_import(count($saved_pace) === 2 && (int) $saved_pace[0]['time_seconds'] === 1384
+    && $saved_pace[0]['pace'] === '5:46' && (int) $saved_pace[0]['division_place'] === 1
+    && $saved_pace[1]['athlete_age'] === null && $saved_pace[1]['division_place'] === null
+    && $saved_pace[1]['sex_listed'] === 'm'
+    && json_decode($saved_pace[0]['raw_data'], true, flags: JSON_THROW_ON_ERROR)['source_line'] === $pace_first,
+    'Division source, times or blank fields changed.');
+$pace_notices = did_action('pausatf_results_imported');
+$partial = '<pre>' . $pace_heading . rtrim($pace_first) . '</pre>';
+$mixed = '<table><tr><th>Place</th><th>Name</th><th>Time</th></tr>'
+    . '<tr><td>1</td><td>Ada Runner</td><td>12:34</td></tr></table>' . $pace_html;
+foreach ([
+    [$partial, $upload],
+    [$pace_html . '<pre>' . $pace_next . '</pre>', $pace_upload],
+    [str_replace('40:12', '40:75', $pace_html), $pace_upload],
+    [$mixed, $pace_upload],
+    [str_replace("\n", '<br>', $mixed), $pace_upload],
+    ['<meta charset="windows-1252">' . str_replace('Avery', "Andr\xe9", $mixed), $pace_upload],
+    [str_replace(' F ', ' f ', $partial), $upload],
+] as [$input, $settings]) {
+    $attempt = $pace_importer->import_from_html($input, $settings);
+    check_import(!$attempt['success'] && $pace_rows() === $saved_pace && get_permalink($fixed_id) === $fixed_url
+        && did_action('pausatf_results_imported') === $pace_notices, 'Partial printout mutated the event.');
+}
+
 // Use the same isolated WordPress installation to check actual post capabilities,
 // named locks, object caches and claim ownership without delivering any mail.
 add_filter('pre_wp_mail', static fn(): bool => true);
