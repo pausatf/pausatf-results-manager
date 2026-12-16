@@ -5,6 +5,17 @@
  */
 
 namespace {
+    if (!class_exists('WP_Error')) {
+        class WP_Error {
+            public function __construct(private string $code = '', private string $message = '', $data = '') {}
+            public function get_error_code(): string {
+                return $this->code;
+            }
+            public function get_error_message($code = ''): string {
+                return $this->message;
+            }
+        }
+    }
     if (!defined('OBJECT')) {
         define('OBJECT', 'OBJECT');
     }
@@ -31,6 +42,12 @@ namespace {
     if (!function_exists('update_post_meta')) {
         function update_post_meta($post_id, $key, $value) {
             $GLOBALS['pausatf_test_post_meta'][$post_id][$key] = $value;
+            return true;
+        }
+    }
+    if (!function_exists('delete_post_meta')) {
+        function delete_post_meta($post_id, $key, $value = '') {
+            unset($GLOBALS['pausatf_test_post_meta'][$post_id][$key]);
             return true;
         }
     }
@@ -64,6 +81,10 @@ namespace {
     if (!function_exists('wp_update_post')) {
         function wp_update_post($args, $wp_error = false) {
             $GLOBALS['pausatf_test_updated_posts'][] = $args;
+            if (!empty($GLOBALS['pausatf_test_update_failed'])) {
+                return new WP_Error('update_failed', 'Failed to update');
+            }
+            $GLOBALS['pausatf_test_post_status'][$args['ID']] = $GLOBALS['pausatf_test_forced_status'] ?? $args['post_status'] ?? 'publish';
             return (int) ($args['ID'] ?? 0);
         }
     }
@@ -74,7 +95,7 @@ namespace {
     }
     if (!function_exists('get_post_status')) {
         function get_post_status($post = null) {
-            return 'publish';
+            return $GLOBALS['pausatf_test_post_status'][$post] ?? 'publish';
         }
     }
     if (!function_exists('get_posts')) {
@@ -127,6 +148,7 @@ namespace PAUSATF\Results\Tests {
     use PAUSATF\Results\RankingSystem;
     use PAUSATF\Results\ResultsImporter;
     use PAUSATF\Results\Webhooks;
+    use PAUSATF\Results\Storage\ResultsRepository;
     use PHPUnit\Framework\TestCase;
 
     /** wpdb double: stores result rows per event and answers the Grand Prix recompute from them. */
@@ -143,6 +165,34 @@ namespace PAUSATF\Results\Tests {
         /** @var list<int> Series containing every event, for update_standings_for_event(). */
         public array $series_ids = [];
         public array $event_ids = [];
+        public ?int $existing_event = null;
+        public ?string $fail_on = null;
+        public string $engine = 'InnoDB';
+        public array $queries = [];
+        public object $dbh;
+        public int $warning_count = 0;
+        public int $affected_rows = 0;
+        private array $before = [];
+
+        public function __construct() {
+            $this->dbh = $this;
+        }
+
+        public function execute_query(string $sql, ?array $params = null): bool {
+            if (str_starts_with($sql, 'DELETE FROM `wp_pausatf_results` WHERE event_id = ?')) {
+                $this->affected_rows = count($this->results[$params[0]] ?? []);
+                return $this->delete('wp_pausatf_results', ['event_id' => $params[0]]) !== false;
+            }
+            if (!preg_match('/^INSERT INTO `wp_pausatf_results` \((.*?)\) VALUES/', $sql, $matches)) {
+                return false;
+            }
+            $data = array_combine(explode(', ', str_replace('`', '', $matches[1])), $params);
+            if ($this->fail_on === 'disconnect' && $data['athlete_name'] === 'Bea Runner') {
+                $this->dbh = new self();
+                throw new \RuntimeException('Lost connection');
+            }
+            return $this->insert('wp_pausatf_results', $data) !== false;
+        }
 
         public function prepare(string $sql, ...$args): string {
             if (str_contains($sql, "meta_key = '_pausatf_event_uid'")) {
@@ -151,13 +201,26 @@ namespace PAUSATF\Results\Tests {
             return $sql;
         }
         public function query(string $sql) {
+            $this->queries[] = $sql;
+            if ($sql === $this->fail_on) {
+                return false;
+            }
+            if ($sql === 'START TRANSACTION') {
+                $this->before = $this->results;
+            } elseif ($sql === 'ROLLBACK') {
+                $this->results = $this->before;
+            }
             return true;
         }
         public function get_var(string $sql) {
             if (str_starts_with($sql, 'event_uid:')) {
-                return $this->event_ids[substr($sql, 10)] ?? null;
+                return $this->event_ids[substr($sql, 10)] ?? $this->existing_event;
             }
-            return null;
+            if (str_contains($sql, 'information_schema.tables')) {
+                return $this->engine;
+            }
+            return str_contains($sql, '_pausatf_event_uid') || str_contains($sql, '_pausatf_source_url')
+                ? $this->existing_event : null;
         }
         public function get_col(string $sql): array {
             return str_contains($sql, 'grand_prix_events') ? $this->series_ids : [];
@@ -185,13 +248,19 @@ namespace PAUSATF\Results\Tests {
             }
             return [];
         }
-        public function delete(string $table, array $where): int {
+        public function delete(string $table, array $where): int|false {
+            if ($this->fail_on === 'DELETE') {
+                return false;
+            }
             if ($table === 'wp_pausatf_results' && isset($where['event_id'])) {
                 unset($this->results[(int) $where['event_id']]);
             }
             return 0;
         }
-        public function insert(string $table, array $data, $formats = null): int {
+        public function insert(string $table, array $data, $formats = null): int|false {
+            if ($this->fail_on === 'INSERT' && ($data['athlete_name'] ?? '') === 'Bea Runner') {
+                return false;
+            }
             if ($table === 'wp_pausatf_results') {
                 $this->results[(int) $data['event_id']][] = $data;
             } elseif ($table === 'wp_pausatf_grand_prix_standings') {
@@ -241,7 +310,8 @@ namespace PAUSATF\Results\Tests {
 
         protected function tearDown(): void {
             $GLOBALS['wpdb'] = $this->previous_wpdb;
-            unset($GLOBALS['pausatf_test_actions'], $GLOBALS['pausatf_test_hooks'], $GLOBALS['pausatf_test_inserted_posts'], $GLOBALS['pausatf_test_updated_posts'],
+            unset($GLOBALS['pausatf_test_update_failed'], $GLOBALS['pausatf_test_forced_status'], $GLOBALS['pausatf_test_post_status']);
+            unset($GLOBALS['pausatf_test_updated_posts'], $GLOBALS['pausatf_test_actions'], $GLOBALS['pausatf_test_hooks'], $GLOBALS['pausatf_test_inserted_posts'],
                 $GLOBALS['pausatf_test_post_meta'], $GLOBALS['pausatf_test_options']);
         }
 
@@ -354,15 +424,192 @@ namespace PAUSATF\Results\Tests {
             self::assertSame([[$result['event_id'], 2]], $this->fired('pausatf_results_imported'));
         }
 
+        private function existing_results(): array {
+            $this->db->existing_event = 42;
+            $this->db->results[42] = [['id' => 7, 'athlete_name' => 'Original Runner', 'raw_data' => '{"place":1}']];
+            $GLOBALS['pausatf_test_post_meta'][42]['_pausatf_result_count'] = 1;
+            return $this->db->results;
+        }
+
+        public function test_replacement_preserves_original_rows_on_database_failure(): void {
+            $original = $this->existing_results();
+            foreach (['SET TRANSACTION READ WRITE', 'START TRANSACTION', 'DELETE', 'INSERT', 'COMMIT', 'disconnect'] as $failure) {
+                $this->db->fail_on = $failure;
+                $stored = (new ResultsRepository())->store_results(42, [
+                    ['athlete_name' => 'Ann Runner'], ['athlete_name' => 'Bea Runner'],
+                ]);
+
+                self::assertFalse($stored->is_success(), $failure);
+                self::assertTrue($stored->has_errors());
+                self::assertSame(0, $stored->inserted_records);
+                self::assertSame(0, $stored->deleted_records);
+                self::assertSame([], $stored->result_ids);
+                self::assertSame($original, $this->db->results);
+                self::assertSame(1, get_post_meta(42, '_pausatf_result_count', true));
+                self::assertSame([], $this->fired('pausatf_results_imported'));
+                self::assertSame([], $this->fired('pausatf_results_stored'));
+            }
+        }
+
+        public function test_nontransactional_table_cannot_be_replaced(): void {
+            $original = $this->existing_results();
+            $this->db->engine = 'MyISAM';
+            $stored = (new ResultsRepository())->store_results(42, [['athlete_name' => 'Ann Runner']]);
+
+            self::assertTrue($stored->has_errors());
+            self::assertSame($original, $this->db->results);
+            self::assertSame([], $this->db->queries);
+        }
+
+        public function test_html_import_rolls_back_incomplete_batch(): void {
+            $original = $this->existing_results();
+            $this->db->fail_on = 'INSERT';
+            $result = (new ResultsImporter())->import_from_html($this->table_html(), ['source_url' => 'https://example.test/a.html']);
+
+            self::assertFalse($result['success']);
+            self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+            self::assertSame($original, $this->db->results);
+            self::assertSame(1, get_post_meta(42, '_pausatf_result_count', true));
+            self::assertSame([], $this->fired('pausatf_results_imported'));
+        }
+
+        public function test_empty_html_table_does_not_create_an_event(): void {
+            $result = (new ResultsImporter())->import_from_html('<table><tr><th>Name</th><th>Time</th></tr><tr><td></td><td></td></tr></table>');
+
+            self::assertFalse($result['success']);
+            self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+            self::assertSame([], $this->fired('pausatf_results_imported'));
+        }
+
+        public function test_invalid_dates_never_become_epoch_or_roll_over_to_next_month(): void {
+            $record = ['event_uid' => 'pa-spring', 'name' => 'Spring'];
+            foreach ([['date' => '2025-02-29'], ['startDate' => 'invalid'], ['endDate' => ['2024-10-13']]] as $invalid) {
+                $error = (new CanonicalEventService())->import($record + $invalid);
+                self::assertInstanceOf(\WP_Error::class, $error);
+                self::assertSame('invalid_date', $error->get_error_code());
+            }
+            self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+            $ok = (new CanonicalEventService())->import($record + ['startDate' => '2024-02-29T10:30:00-08:00']);
+            self::assertSame(100, $ok['event_id']);
+        }
+
+        public function test_invalid_canonical_batch_is_rejected_before_post_creation(): void {
+            $row = ['athlete_name' => 'Ann Runner', 'bib' => '013', 'place' => 1];
+            $athlete = ['name' => 'Ann Runner', 'uid' => 'aa013'];
+            foreach ([[['athlete' => $athlete], ['athlete' => array_reverse($athlete, true)]],
+                [$row + ['source' => str_repeat('a', 65536)]], null, 'invalid', ['not a row'], [$row, ['athlete_name' => '  ']], [$row, array_reverse($row, true)],
+                [['athlete_name' => 'Ann Runner', 'place' => []]], [['athlete_name' => 'Ann Runner', 'place' => 65536]]] as $results) {
+                $result = (new CanonicalEventService())->import(['event_uid' => 'pa-spring', 'name' => 'Spring', 'results' => $results]);
+
+                self::assertInstanceOf(\WP_Error::class, $result);
+                self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+                self::assertSame([], $this->db->queries);
+                self::assertSame([], $this->fired('pausatf_results_imported'));
+            }
+        }
+
+        public function test_incomplete_html_table_cannot_replace_an_event(): void {
+            $original = $this->existing_results();
+            $html = str_replace('Bea Runner', '', $this->table_html());
+            $result = (new ResultsImporter())->import_from_html($html, ['source_url' => 'https://example.test/a.html']);
+
+            self::assertFalse($result['success']);
+            self::assertSame($original, $this->db->results);
+            self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+        }
+
+        public function test_failed_post_update_is_reported_until_a_successful_retry(): void {
+            $this->existing_results();
+            $service = new CanonicalEventService();
+            $record = ['event_uid' => 'pa-spring', 'name' => 'Spring', 'results' => [['athlete_name' => 'Ann Runner']]];
+
+            foreach (['pausatf_test_update_failed' => true, 'pausatf_test_forced_status' => 'draft'] as $key => $value) {
+                $GLOBALS[$key] = $value;
+                $error = $service->import($record, true);
+                unset($GLOBALS[$key]);
+
+                self::assertInstanceOf(\WP_Error::class, $error);
+                self::assertSame('event_update_failed', $error->get_error_code());
+                self::assertSame('Ann Runner', $this->db->results[42][0]['athlete_name']);
+                self::assertSame(1, get_post_meta(42, '_pausatf_pending_result_update', true)['rows']);
+                self::assertSame('', get_post_meta(42, '_pausatf_last_synced_at', true));
+                self::assertSame([], $this->fired('pausatf_results_imported'));
+            }
+
+            self::assertSame(42, $service->import($record, true)['event_id']);
+            self::assertSame('', get_post_meta(42, '_pausatf_pending_result_update', true));
+            self::assertSame([[42, 1]], $this->fired('pausatf_results_imported'));
+        }
+
+        public function test_failed_first_import_leaves_only_a_draft(): void {
+            $this->db->fail_on = 'INSERT';
+            $result = (new ResultsImporter())->import_from_html($this->table_html());
+
+            self::assertFalse($result['success']);
+            self::assertSame('draft', $GLOBALS['pausatf_test_inserted_posts'][0]['post_status']);
+            self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+            self::assertSame([], $this->db->results);
+        }
+
+        public function test_multiday_result_preserves_elapsed_seconds(): void {
+            $result = (new CanonicalEventService())->import([
+                'event_uid' => 'pa-200m', 'name' => 'Trail 200',
+                'results' => [['athlete_name' => 'Ann Runner', 'time_seconds' => 295200]],
+            ]);
+
+            self::assertSame(295200, $this->db->results[$result['event_id']][0]['time_seconds']);
+        }
+
+        public function test_distinct_performances_and_namesakes_are_preserved(): void {
+            $row = ['athlete' => ['name' => 'Ann Runner'], 'time_seconds' => 1010];
+            $result = (new CanonicalEventService())->import([
+                'event_uid' => 'pa-spring', 'name' => 'Spring',
+                'results' => [$row, $row, $row + ['bib' => '7', 'heat' => 1], $row + ['bib' => '7', 'heat' => 2]],
+            ]);
+
+            self::assertSame(4, $result['results_imported']);
+            self::assertCount(4, $this->db->results[100]);
+        }
+
+        public function test_calendar_refresh_preserves_results_and_count(): void {
+            $original = $this->existing_results();
+            foreach ([[], ['results' => []]] as $extra) {
+                $result = (new CanonicalEventService())->import(['event_uid' => 'pa-spring', 'name' => 'Spring'] + $extra);
+
+                self::assertSame(0, $result['results_imported']);
+                self::assertSame(1, get_post_meta(42, '_pausatf_result_count', true));
+                self::assertSame($original, $this->db->results);
+                self::assertSame([], $this->fired('pausatf_results_imported'));
+            }
+        }
+
+        public function test_canonical_failure_does_not_mark_event_synced(): void {
+            $original = $this->existing_results();
+            $this->db->fail_on = 'INSERT';
+            $result = (new CanonicalEventService())->import([
+                'event_uid' => 'pa-spring', 'name' => 'Spring',
+                'results' => [['athlete_name' => 'Ann Runner'], ['athlete_name' => 'Bea Runner']],
+            ]);
+
+            self::assertInstanceOf(\WP_Error::class, $result);
+            self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+            self::assertSame('', get_post_meta(42, '_pausatf_last_synced_at', true));
+            self::assertSame(1, get_post_meta(42, '_pausatf_result_count', true));
+            self::assertSame($original, $this->db->results);
+            self::assertSame([], $this->fired('pausatf_results_imported'));
+        }
+
         public function test_csv_import_fires_once(): void {
             $file = tempnam(sys_get_temp_dir(), 'pausatf-csv');
-            file_put_contents($file, "Place,Name,Time\n1,Ann Runner,17:00\n2,Bea Runner,17:30\n3,Cy Runner,18:00\n");
+            file_put_contents($file, "Place,Name,Time\n1,\"Runner, Ann\",17:00\n2,Bea Runner,17:30\n3,Cy Runner,18:00\n");
             try {
                 (new CSVImporter())->import_from_file($file, ['event_id' => 55]);
             } finally {
                 unlink($file);
             }
 
+            self::assertSame('Runner, Ann', $this->db->results[55][0]['athlete_name']);
+            self::assertSame(1020, $this->db->results[55][0]['time_seconds']);
             self::assertSame([[55, 3]], $this->fired('pausatf_results_imported'));
         }
 

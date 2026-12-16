@@ -13,16 +13,46 @@ if (!defined('ABSPATH')) {
 }
 
 class CanonicalEventService {
-    /** Import one canonical event record and its optional result rows. */
+    /**
+     * @param array<string, mixed> $record
+     * @return array{event_id:int, event_uid:string, results_imported:int, status:string|false}|\WP_Error
+     */
     public function import(array $record, bool $publish = false): array|\WP_Error {
-        $uid = sanitize_text_field((string) ($record['event_uid'] ?? $record['id'] ?? ''));
-        $name = sanitize_text_field((string) ($record['name'] ?? ''));
+        $uid = $record['event_uid'] ?? $record['id'] ?? '';
+        $uid = is_string($uid) || is_int($uid) ? sanitize_text_field((string) $uid) : '';
+        $name = is_string($record['name'] ?? null) ? sanitize_text_field($record['name']) : '';
         if ($uid === '' || $name === '') {
-            return new \WP_Error('invalid_event', 'A canonical event requires event_uid and name.');
+            return new \WP_Error('invalid_event', __('A canonical event requires event_uid and name.', 'pausatf-results'));
+        }
+
+        $rows = array_key_exists('results', $record) ? $record['results'] : [];
+        if (!is_array($rows) || !array_is_list($rows)) {
+            return new \WP_Error('invalid_results', __('Results must be a list of rows.', 'pausatf-results'));
+        }
+        $results = $this->normalize_results($rows);
+        if (is_wp_error($results)) {
+            return $results;
+        }
+
+        foreach (['date', 'startDate', 'endDate', 'start_datetime', 'end_datetime'] as $key) {
+            if (!isset($record[$key]) || $record[$key] === '') {
+                continue;
+            }
+            $value = $record[$key];
+            $date = is_string($value) ? date_parse($value) : null;
+            if (!$date || $date['error_count'] || $date['warning_count']
+                || !$date['year'] || !$date['month'] || !$date['day'] || strtotime($value) === false) {
+                return new \WP_Error('invalid_date', __('Check the event dates before importing.', 'pausatf-results'));
+            }
+        }
+        $encoded = wp_json_encode($record);
+        if ($encoded === false) {
+            return new \WP_Error('invalid_event', __('Could not encode the source event.', 'pausatf-results'));
         }
 
         $event_id = $this->find_event($uid);
-        $meta = $this->event_meta($record, $uid);
+        $new_event = !$event_id;
+        $meta = $this->event_meta($record, $uid, $encoded);
         $post = [
             'post_type' => 'pausatf_event',
             'post_title' => $name,
@@ -34,27 +64,29 @@ class CanonicalEventService {
         if ($event_id) {
             $post['ID'] = $event_id;
         }
-        $event_id = $event_id ? wp_update_post($post, true) : wp_insert_post($post, true);
+        if ($results) {
+            $event_id = (new Storage\ResultsRepository())->replace_event_results(
+                $post, $results, fn(int $id) => $this->set_taxonomies($id, $record)
+            );
+        } else {
+            $event_id = $event_id ? wp_update_post($post, true) : wp_insert_post($post, true);
+            if (!is_wp_error($event_id)) {
+                $this->set_taxonomies((int) $event_id, $record);
+                if ($new_event) {
+                    update_post_meta($event_id, '_pausatf_result_count', 0);
+                }
+            }
+        }
         if (is_wp_error($event_id)) {
             return $event_id;
         }
 
-        $this->set_taxonomies((int) $event_id, $record);
-
-        $result_count = 0;
-        if (isset($record['results']) && is_array($record['results'])) {
-            $repository = new Storage\ResultsRepository();
-            $storage = $repository->store_results((int) $event_id, $this->normalize_results($record['results']));
-            $result_count = $storage->inserted_records;
-        }
-
-        update_post_meta($event_id, '_pausatf_result_count', $result_count);
         update_post_meta($event_id, '_pausatf_last_synced_at', current_time('mysql', true));
 
         return [
             'event_id' => (int) $event_id,
             'event_uid' => $uid,
-            'results_imported' => $result_count,
+            'results_imported' => count($results),
             'status' => get_post_status($event_id),
         ];
     }
@@ -68,7 +100,11 @@ class CanonicalEventService {
         return $id ? (int) $id : null;
     }
 
-    private function event_meta(array $record, string $uid): array {
+    /**
+     * @param array<string, mixed> $record
+     * @return array<string, string>
+     */
+    private function event_meta(array $record, string $uid, string $encoded): array {
         $location = is_array($record['location'] ?? null) ? $record['location'] : [];
         $address = is_array($location['address'] ?? null) ? $location['address'] : [];
         $source = is_array($record['source'] ?? null) ? $record['source'] : [];
@@ -91,7 +127,7 @@ class CanonicalEventService {
             '_pausatf_organizer_url' => is_array($record['organizer'] ?? null) ? ($record['organizer']['url'] ?? '') : '',
             '_pausatf_source_url' => $source['url'] ?? $record['source_url'] ?? '',
             '_pausatf_source_site' => $source['site'] ?? $record['source_site'] ?? '',
-            '_pausatf_source_hash' => $record['source_hash'] ?? hash('sha256', wp_json_encode($record)),
+            '_pausatf_source_hash' => $record['source_hash'] ?? hash('sha256', $encoded),
             '_pausatf_import_confidence' => (float) ($record['import_confidence'] ?? 1),
             '_pausatf_review_status' => $record['review_status'] ?? 'needs_review',
         ];
@@ -99,7 +135,10 @@ class CanonicalEventService {
         if (!empty($record['date'])) {
             $fields['_pausatf_event_date'] = sanitize_text_field($record['date']);
         } elseif (!empty($fields['_pausatf_start_datetime'])) {
-            $fields['_pausatf_event_date'] = gmdate('Y-m-d', strtotime((string) $fields['_pausatf_start_datetime']));
+            $timestamp = strtotime($fields['_pausatf_start_datetime']);
+            if ($timestamp !== false) {
+                $fields['_pausatf_event_date'] = gmdate('Y-m-d', $timestamp);
+            }
         }
 
         $fields = array_map(static fn($value) => is_scalar($value) ? sanitize_text_field((string) $value) : '', $fields);
@@ -162,6 +201,7 @@ class CanonicalEventService {
         ];
     }
 
+    /** @param array<string, mixed> $record */
     private function set_taxonomies(int $event_id, array $record): void {
         $taxonomy_map = [
             'pausatf_event_type' => $record['event_type'] ?? $record['eventType'] ?? null,
@@ -177,22 +217,104 @@ class CanonicalEventService {
         if (!empty($record['season'])) {
             wp_set_object_terms($event_id, (string) $record['season'], 'pausatf_season');
         } elseif (!empty($record['date'])) {
-            wp_set_object_terms($event_id, gmdate('Y', strtotime((string) $record['date'])), 'pausatf_season');
+            $timestamp = strtotime($record['date']);
+            if ($timestamp !== false) {
+                wp_set_object_terms($event_id, gmdate('Y', $timestamp), 'pausatf_season');
+            }
         }
         if (!empty($record['divisions']) && is_array($record['divisions'])) {
             wp_set_object_terms($event_id, $record['divisions'], 'pausatf_division');
         }
     }
 
-    /** Convert JSON-LD-friendly athlete objects into the results table contract. */
-    private function normalize_results(array $results): array {
-        return array_map(static function (array $result): array {
-            $athlete = is_array($result['athlete'] ?? null) ? $result['athlete'] : [];
-            $normalized = $result;
-            $normalized['athlete_name'] = $result['athlete_name'] ?? $athlete['name'] ?? '';
-            $normalized['athlete_uid'] = $result['athlete_uid'] ?? $athlete['uid'] ?? $athlete['@id'] ?? '';
-            $normalized['athlete_source_id'] = $result['athlete_source_id'] ?? $athlete['source_id'] ?? '';
-            return $normalized;
-        }, $results);
+    /**
+     * Validate the entire submission before changing an event or replacing its results.
+     *
+     * @param list<mixed> $results
+     * @return list<array<string, mixed>>|\WP_Error
+     */
+    private function normalize_results(array $results): array|\WP_Error {
+        $seen = [];
+        foreach ($results as $index => $row) {
+            if (is_array($row)) {
+                $athlete = is_array($row['athlete'] ?? null) ? $row['athlete'] : [];
+                $row['athlete_name'] ??= $athlete['name'] ?? '';
+                $row['athlete_uid'] ??= $athlete['uid'] ?? $athlete['@id'] ?? '';
+                $row['athlete_source_id'] ??= $athlete['source_id'] ?? '';
+            }
+            if (!is_array($row) || !$this->valid_result($row)) {
+                return new \WP_Error('invalid_result', sprintf(
+                    /* translators: %d is the one-based result row number. */
+                    __('Check the name and result fields in row %d.', 'pausatf-results'), $index + 1
+                ));
+            }
+
+            // Identical printed names and times alone cannot distinguish two finishers.
+            // Include extra fields such as heat or leg when checking an identified row.
+            $results[$index] = $row;
+            if (trim($row['athlete_uid']) === '' && trim($row['athlete_source_id']) === '' && trim($row['bib'] ?? '') === '') {
+                continue;
+            }
+            $key = hash('sha256', serialize($this->ordered_fields($row)));
+            if (isset($seen[$key])) {
+                return new \WP_Error('duplicate_result', sprintf(
+                    /* translators: 1: repeated row number, 2: original row number. */
+                    __('Result row %1$d repeats row %2$d. Check the source before importing.', 'pausatf-results'),
+                    $index + 1, $seen[$key]
+                ));
+            }
+            $seen[$key] = $index + 1;
+        }
+        return $results;
+    }
+
+    /**
+     * @param array<array-key, mixed> $fields
+     * @return array<array-key, mixed>
+     */
+    private function ordered_fields(array $fields): array {
+        if (!array_is_list($fields)) {
+            ksort($fields);
+        }
+        foreach ($fields as $key => $value) {
+            if (is_array($value)) {
+                $fields[$key] = $this->ordered_fields($value);
+            }
+        }
+        return $fields;
+    }
+
+    /** @param array<string, mixed> $row */
+    private function valid_result(array $row): bool {
+        $raw = wp_json_encode($row);
+        if ($raw === false || strlen($raw) > 65535) {
+            return false;
+        }
+        if (!is_string($row['athlete_name']) || sanitize_text_field($row['athlete_name']) === '') {
+            return false;
+        }
+        foreach (['athlete_uid', 'athlete_source_id'] as $field) {
+            if (!is_string($row[$field]) && !is_int($row[$field])) {
+                return false;
+            }
+        }
+        foreach (['athlete_name' => 255, 'division' => 50, 'time_display' => 20, 'club' => 100,
+            'bib' => 20, 'pace' => 20, 'sex' => ListedSex::MAX_LENGTH] as $field => $length) {
+            if (isset($row[$field]) && (!is_string($row[$field]) || mb_strlen($row[$field]) > $length)) {
+                return false;
+            }
+        }
+        foreach (['athlete_age' => 120, 'place' => 65535, 'division_place' => 65535, 'time_seconds' => 4294967295] as $field => $max) {
+            if (isset($row[$field]) && (!is_int($row[$field]) || $row[$field] < 0 || $row[$field] > $max)) {
+                return false;
+            }
+        }
+        foreach (['points', 'payout'] as $field) {
+            $value = $row[$field] ?? 0;
+            if ((!is_int($value) && !is_float($value)) || !is_finite($value) || $value < 0 || round($value, 2) > 99999999.99) {
+                return false;
+            }
+        }
+        return true;
     }
 }

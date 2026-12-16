@@ -87,6 +87,18 @@ Namespace `pausatf/v1`. The routes marked public use `permission_callback => __r
 
 The archive routes exist only while the bundled archive is loaded, that is, while PAUSATF Site's Archive is not active.
 
+### Import recovery
+
+For a calendar update, omit `results` or send an empty list. The response reports zero rows imported and the previous results and count stay in place. A nonempty list replaces the complete set. Check the source for missing people before submitting it.
+
+Canonical imports reject malformed dates, missing athlete names, invalid field types and rows too large to store. A repeated row with the same bib or source athlete identifier and identical fields is an error. The message gives both row numbers. A different heat or leg makes a separate result. Without a bib or source athlete identifier, matching names and times can belong to different finishers. The importer keeps both.
+
+HTML and canonical replacements require InnoDB and a writable, idle MySQLi connection. They leave the archive tables alone. After a failed import, check the event and the original source before retrying.
+
+- If a row write fails, the importer requests a rollback. A new event can remain in draft. Check the saved rows if the connection failed during commit.
+- If WordPress rejects the event update after the rows commit, the error includes the event ID. The new rows are already stored. Check the title, dates, source and publication status. The private post meta `_pausatf_pending_result_update` records the count, requested status and UTC time. Correct the event and repeat the full import against the same ID or source. A successful replacement clears the marker and notifies listeners.
+- A failed URL fetch or parse remains eligible for scheduled sync. A successful replacement changes the live result rows. For historical corrections, retain the original evidence and use the [reviewed archive workflow](archive-context.md) provided by the active archive owner.
+
 ### Other endpoints
 
 | Endpoint | Feature | Notes |

@@ -9,6 +9,7 @@ namespace PAUSATF\Results;
 
 use PAUSATF\Results\Parsers\ParserDetector;
 use PAUSATF\Results\Parsers\ParsedResults;
+use PAUSATF\Results\Storage\ResultsRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -47,6 +48,9 @@ class ResultsImporter {
                 throw new \Exception('Failed to fetch URL: ' . $response->get_error_message());
             }
 
+            if (wp_remote_retrieve_response_code($response) !== 200) {
+                throw new \Exception(__('The results page did not return HTTP 200.', 'pausatf-results'));
+            }
             $html = wp_remote_retrieve_body($response);
 
             if (empty($html)) {
@@ -59,8 +63,11 @@ class ResultsImporter {
                 'import_id' => $import_id,
             ]));
 
-            // Update import log
-            $this->log_import_complete($import_id, $result['records_imported'] ?? 0);
+            if ($result['success']) {
+                $this->log_import_complete($import_id, $result['records_imported']);
+            } else {
+                $this->log_import_failed($import_id, $result['error']);
+            }
 
             return $result;
 
@@ -99,10 +106,15 @@ class ResultsImporter {
         if ($parsed->has_errors()) {
             return [
                 'success' => false,
+                'error' => $parsed->errors[0],
                 'errors' => $parsed->errors,
                 'warnings' => $parsed->warnings,
                 'parser' => $parser->get_id(),
             ];
+        }
+
+        if (!$parsed->results) {
+            return ['success' => false, 'error' => __('No result rows were found.', 'pausatf-results')];
         }
 
         // Create or update event post
@@ -115,14 +127,12 @@ class ResultsImporter {
             ];
         }
 
-        // Import individual results
-        $imported_count = $this->import_results($event_id, $parsed->results);
-        do_action('pausatf_results_imported', $event_id, $imported_count);
+        update_post_meta($event_id, '_pausatf_imported_at', current_time('mysql'));
 
         return [
             'success' => true,
             'event_id' => $event_id,
-            'records_imported' => $imported_count,
+            'records_imported' => count($parsed->results),
             'divisions' => $parsed->divisions,
             'warnings' => $parsed->warnings,
             'parser' => $parser->get_id(),
@@ -239,9 +249,7 @@ class ResultsImporter {
                 '_pausatf_event_location' => $parsed->event_location,
                 '_pausatf_source_url' => $options['source_url'] ?? '',
                 '_pausatf_source_file' => $options['source_file'] ?? '',
-                '_pausatf_result_count' => count($parsed->results),
                 '_pausatf_divisions' => $parsed->divisions,
-                '_pausatf_imported_at' => current_time('mysql'),
             ],
         ];
 
@@ -255,17 +263,10 @@ class ResultsImporter {
                 unset($post_data['post_title']);
             }
             $post_data['ID'] = $existing;
-            $event_id = wp_update_post($post_data, true);
-        } else {
-            $event_id = wp_insert_post($post_data, true);
         }
-
-        if (!is_wp_error($event_id)) {
-            // Set taxonomies
-            $this->set_event_taxonomies($event_id, $parsed, $options);
-        }
-
-        return $event_id;
+        return (new ResultsRepository())->replace_event_results(
+            $post_data, $parsed, fn(int $id) => $this->set_event_taxonomies($id, $parsed, $options)
+        );
     }
 
     /**
@@ -367,100 +368,6 @@ class ResultsImporter {
             }
         }
 
-        return null;
-    }
-
-    /**
-     * Import individual results to database
-     */
-    private function import_results(int $event_id, array $results): int {
-        global $wpdb;
-        $table = $wpdb->prefix . 'pausatf_results';
-
-        // Delete existing results for this event
-        $wpdb->delete($table, ['event_id' => $event_id]);
-
-        $imported = 0;
-
-        foreach ($results as $result) {
-            $data = [
-                'event_id' => $event_id,
-                'athlete_name' => $result['athlete_name'] ?? '',
-                'athlete_age' => $result['athlete_age'] ?? null,
-                'place' => $result['place'] ?? null,
-                'division' => $result['division'] ?? null,
-                'division_place' => $result['division_place'] ?? null,
-                'time_seconds' => $result['time_seconds'] ?? null,
-                'time_display' => $result['time_display'] ?? null,
-                'points' => $result['points'] ?? null,
-                'payout' => $result['payout'] ?? null,
-                'club' => $result['club'] ?? null,
-                'bib' => $result['bib'] ?? null,
-                'pace' => $result['pace'] ?? null,
-                'raw_data' => json_encode($result),
-            ];
-            $data += ListedSex::columns(isset($result['sex']) ? (string) $result['sex'] : null);
-
-            // Try to link to existing athlete
-            $athlete_id = $this->find_or_create_athlete($result);
-            if ($athlete_id) {
-                $data['athlete_id'] = $athlete_id;
-            }
-
-            $inserted = $wpdb->insert($table, $data);
-
-            if ($inserted) {
-                $imported++;
-            }
-        }
-
-        return $imported;
-    }
-
-    /**
-     * Find or create athlete record
-     */
-    private function find_or_create_athlete(array $result): ?int {
-        $name = $result['athlete_name'] ?? '';
-        if (empty($name)) {
-            return null;
-        }
-
-        global $wpdb;
-        foreach (['athlete_uid', 'athlete_source_id'] as $key) {
-            if (!empty($result[$key])) {
-                $id = $wpdb->get_var($wpdb->prepare(
-                    "SELECT post_id FROM {$wpdb->postmeta}
-                     WHERE meta_key IN ('_pausatf_athlete_uid', '_pausatf_source_athlete_id')
-                     AND meta_value = %s LIMIT 1",
-                    sanitize_text_field((string) $result[$key])
-                ));
-                if ($id) {
-                    return (int) $id;
-                }
-            }
-        }
-
-        $normalized = strtolower(trim(remove_accents(wp_strip_all_tags($name))));
-        $normalized = trim(preg_replace('/[^a-z0-9]+/', ' ', $normalized) ?: '');
-        if ($normalized) {
-            $id = $wpdb->get_var($wpdb->prepare(
-                "SELECT post_id FROM {$wpdb->postmeta}
-                 WHERE meta_key = '_pausatf_name_normalized' AND meta_value = %s LIMIT 1",
-                $normalized
-            ));
-            if ($id) {
-                return (int) $id;
-            }
-        }
-
-        $existing = get_page_by_title($name, OBJECT, 'pausatf_athlete');
-
-        if ($existing) {
-            return $existing->ID;
-        }
-
-        // Don't auto-create athletes - that's a separate feature
         return null;
     }
 
