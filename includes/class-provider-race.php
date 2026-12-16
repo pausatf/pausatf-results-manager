@@ -16,7 +16,7 @@ final class ProviderRace {
      * @return array<string,mixed>
      */
     public static function import(string $source, string $race_id, array $event, array $results, callable $map): array {
-        if (!in_array($source, ['chronotrack', 'mylaps', 'webscorer'], true)
+        if (!in_array($source, ['chronotrack', 'mylaps', 'webscorer', 'ultrasignup'], true)
             || !self::valid_id($race_id) || !$results || !array_is_list($results)
             || sanitize_text_field($event['name'] ?? '') === '') {
             return self::failure(__('Check the race details and results.', 'pausatf-results'));
@@ -92,11 +92,15 @@ final class ProviderRace {
                 '_pausatf_event_date' => $event['date'] ?? '',
                 '_pausatf_event_location' => sanitize_text_field($event['location'] ?? ''),
             ];
+            if ($source === 'ultrasignup') {
+                $meta['_pausatf_event_distance'] = $event['distance'] ?? '';
+                $meta['_pausatf_event_distance_unit'] = $event['distance_unit'] ?? '';
+            }
             $id = $existing ? (int) $existing[0] : wp_insert_post(wp_slash([
                 'post_type' => 'pausatf_event',
                 'post_title' => sanitize_text_field($event['name']),
                 'post_status' => 'draft',
-                'meta_input' => $meta,
+                'meta_input' => $meta + (isset($event['type']) ? ['_pausatf_imported_at' => current_time('mysql')] : []),
             ]), true);
             if (is_wp_error($id) || !$id) {
                 return self::failure(__('Could not create the race draft.', 'pausatf-results'));
@@ -116,14 +120,18 @@ final class ProviderRace {
                 }
             }
             $repo = new ResultsRepository();
+            $stored = 0;
             if ($existing) {
                 $stored = $repo->provider_draft_size($id, $rows);
-                if ($stored === count($rows)) {
-                    return self::publish($id, $source, $stored);
-                }
-                if ($stored !== 0) {
+                if ($stored !== 0 && $stored !== count($rows)) {
                     return self::failure(__('The draft results have changed. Review the event before retrying.', 'pausatf-results'), $id);
                 }
+            }
+            if (isset($event['type']) && !self::race_terms($id, $event, $stored > 0)) {
+                return self::failure(__('Check the draft event type and season before retrying.', 'pausatf-results'), $id);
+            }
+            if ($stored > 0) {
+                return self::publish($id, $source, $stored);
             }
             $batch = $repo->store_provider_rows($id, $rows, $digest);
             if (!$batch->is_success()) {
@@ -131,7 +139,8 @@ final class ProviderRace {
             }
 
             // WordPress count listeners can edit the calendar after the rows commit.
-            if (!self::untouched_draft($id, $event, $meta)) {
+            if (!self::untouched_draft($id, $event, $meta)
+                || (isset($event['type']) && !self::race_terms($id, $event, true))) {
                 return self::failure(__('Review changes to the draft before retrying.', 'pausatf-results'), $id)
                     + ['imported' => $batch->inserted_records];
             }
@@ -139,6 +148,31 @@ final class ProviderRace {
         } finally {
             delete_option($lock);
         }
+    }
+
+    /** @param array<string,string> $event */
+    private static function race_terms(int $id, array $event, bool $complete): bool {
+        $terms = ['pausatf_event_type' => $event['type']];
+        if (!empty($event['date'])) {
+            $terms['pausatf_season'] = substr($event['date'], 0, 4);
+        }
+        foreach ($terms as $taxonomy => $term) {
+            $saved = wp_get_object_terms($id, $taxonomy, ['fields' => 'ids']);
+            if ($saved === [] && !$complete) {
+                if (is_wp_error(wp_set_object_terms($id, $term, $taxonomy))) {
+                    return false;
+                }
+                $saved = wp_get_object_terms($id, $taxonomy, ['fields' => 'ids']);
+            }
+            // WordPress can resolve an existing slug with a different label.
+            // Check the relationship by ID, including after an apparent success.
+            $expected = term_exists($term, $taxonomy);
+            if (!is_array($saved) || count($saved) !== 1 || !is_array($expected)
+                || (int) reset($saved) !== (int) $expected['term_id']) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -169,6 +203,23 @@ final class ProviderRace {
         delete_post_meta($id, '_pausatf_provider_pending');
         do_action('pausatf_results_imported', $id, $count);
         return ['success' => true, 'event_id' => $id, 'source' => $source, 'imported' => $count];
+    }
+
+    /** Parse elapsed race time without dropping fractions before placement. */
+    public static function duration(string $value): ?float {
+        $value = trim($value);
+        if ($value === '' || preg_match('/^(DNF|DNS|DQ|DSQ|DNP|NT)$/iD', $value)) {
+            return null;
+        }
+        if (strlen($value) > 20 || !preg_match('/^(\d+):(?:([0-5]\d):)?([0-5]\d(?:\.\d+)?)$/D', $value, $m)) {
+            throw new \InvalidArgumentException();
+        }
+        $seconds = $m[2] === '' ? (float) $m[1] * 60 : (float) $m[1] * 3600 + (int) $m[2] * 60;
+        $seconds += (float) $m[3];
+        if ($seconds > 4294967295) {
+            throw new \InvalidArgumentException();
+        }
+        return $seconds;
     }
 
     public static function valid_id(string $id): bool {

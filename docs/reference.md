@@ -136,6 +136,14 @@ Results and counts commit together on InnoDB. Each result retains the provider f
 
 If an import fails, inspect `error` and the returned `event_id` when present. The same user can retry the same feed in the same row order to finish an unchanged draft. A failed publication can leave all results in that draft. A retry checks the saved count and rows before publishing. If a calendar update changes the competition day, the results stay in draft. Restore a trashed event before reviewing it. Review changed drafts, existing events and reused race IDs manually. A repeat import cannot replace published results. If another import seems to be running, confirm the job has ended and inspect drafts and the provider ID before investigating a stale `pausatf_race_create_` option.
 
+### UltraSignup imports
+
+With `ultrasignup_import` enabled, trusted site code can call `$client->import_race($race_id)` on an `UltraSignupImport` instance. Pass the positive `did` from the results URL. The caller controls access. The importer reads one complete static UTF-8 HTML table with ID `list` or a class containing `results`. PHP DOM and mbstring are required. A JavaScript-only table, a page advertising more results, or an ambiguous layout needs a complete export for manual review. Check the provider's total before relying on a page with no published count.
+
+Use a row per runner and distinct column headings. Split mixed events and distances before import. A table with hidden cells, conflicting runner names or finish times, or cells outside a row requires review. A runner needs a name and a time or status. Both `MM:SS` and `HH:MM:SS` can include fractional seconds. The original time stays visible and the official time rounds up to the next second. A nonfinish status such as `DNF` gets no numeric time. Submitted cells are kept in `_source` within the stored row JSON, with normalized header keys. This preserves text, including extra fields, without storing markup.
+
+The importer checks the event type and, when a date is available, the season before saving results and again before publication. If either changes during import, review the saved draft before retrying. It follows the [timing draft recovery procedure](#timing-system-imports). If a race ID already exists, review that event and its stored rows before taking further action. The import does not update a published event or the reviewed archive.
+
 ### Director uploads
 
 Choose one of your events and check its date before uploading. The portal reads the temporary file directly. Keep your original file separately. The server upload limit and a 10 MB portal limit both apply. CSV, HTML and Hy-Tek uploads append by default. **Replace existing results** requires a complete file and discards the previous live rows. Back up the event first. The portal preserves the event title, public URL and publication status.
