@@ -23,6 +23,27 @@ class SparqlApiCest
         $I->assertStringContainsString('no-cache', $I->grabHttpHeader('Cache-Control'));
     }
 
+    public function publicSparqlPreflightAllowsReadMethodsWithoutCredentials(ApiTester $I): void
+    {
+        $response = (new \GuzzleHttp\Client())->request(
+            'OPTIONS',
+            rtrim((string) getenv('WP_URL'), '/') . '/sparql',
+            [
+                'http_errors' => false,
+                'headers' => [
+                    'Origin' => 'https://public-results.example',
+                    'Access-Control-Request-Method' => 'POST',
+                    'Access-Control-Request-Headers' => 'content-type',
+                ],
+            ]
+        );
+
+        $I->assertSame(200, $response->getStatusCode());
+        $I->assertSame('*', $response->getHeaderLine('Access-Control-Allow-Origin'));
+        $I->assertStringContainsString('POST', $response->getHeaderLine('Access-Control-Allow-Methods'));
+        $I->assertSame('', $response->getHeaderLine('Access-Control-Allow-Credentials'));
+    }
+
     public function canExecuteSelectQuery(ApiTester $I): void
     {
         $I->wantTo('execute a SELECT query');

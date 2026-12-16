@@ -13,6 +13,7 @@ require __DIR__ . '/../fixtures/results-query-db.php';
 require __DIR__ . '/../fixtures/linked-data-doubles.php';
 require __DIR__ . '/../../includes/class-event-date.php';
 require __DIR__ . '/../../includes/class-public-results.php';
+require __DIR__ . '/../../includes/class-feature-manager.php';
 require __DIR__ . '/../../includes/class-graphql-api.php';
 
 $db = new Pdo\Sqlite('sqlite::memory:');

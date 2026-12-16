@@ -23,7 +23,7 @@ class GraphQLAPI {
     private const ENDPOINT = 'pausatf-graphql';
 
     public function register_hooks(): void {
-        add_action('init', [$this, 'register_endpoint']);
+        FeatureManager::on_init([$this, 'register_endpoint']);
         add_action('template_redirect', [$this, 'handle_request']);
     }
 
