@@ -153,7 +153,9 @@ foreach ([503 => $html, 200 => '<p>Results pending</p>'] as $code => $body) {
     check_import(!$failed['success'] && $status === 'failed' && $rows() === $before, 'Invalid URL import was marked complete.');
 }
 
-$corrected = str_replace(str_repeat('x', 101), 'Club B', $html);
+$corrected = '<h1>Replacement</h1><table><tr><th>Place</th><th>Name</th><th>City</th><th>State</th><th>Club</th></tr>'
+    . '<tr><td>1</td><td>New Runner</td><td>San Jos&eacute;</td><td>CA</td><td>Club A</td></tr>'
+    . '<tr><td>2</td><td>Second Runner</td><td></td><td></td><td>Club B</td></tr></table>';
 $result_id = (int) $before[0]['id'];
 $original_url = get_permalink($id);
 $version = ResultCorrections::preview($id, $result_id)['version'];
@@ -216,6 +218,9 @@ $retry = (new ResultsImporter())->import_from_html($corrected, ['event_id' => $i
 check_import(!metadata_exists('post', $id, '_pausatf_pending_result_update'), 'Successful retry left a pending update.');
 check_import($retry['success'] && array_column($rows(), 'club') === ['Club A', 'Club B'], 'Corrected retry failed.');
 check_import(did_action('pausatf_results_imported') === $before_actions + 1, 'Retry must notify listeners once.');
+$city_source = json_decode($rows()[0]['raw_data'], true, flags: JSON_THROW_ON_ERROR);
+check_import($city_source['city_raw'] === 'San José' && $city_source['state_raw'] === 'CA', 'Printed home fields changed.');
+check_import(PublicResults::project($rows())[0]['raw_data'] === null, 'Imported source evidence became public.');
 $csv = tempnam(sys_get_temp_dir(), 'pausatf-fixture');
 check_import($csv !== false, 'Could not create a temporary CSV.');
 try {

@@ -57,6 +57,8 @@ class ParsedResults {
     public string $event_type = '';
     public array $divisions = [];
     public array $results = [];
+    /** @var list<array<string,mixed>> For comparison with older HTML batches only. */
+    public array $repeated_headers = [];
     public array $metadata = [];
     public array $warnings = [];
     public array $errors = [];
@@ -73,7 +75,20 @@ class ParsedResults {
     }
 
     public function add_result(array $result): void {
-        $this->results[] = array_merge([
+        $this->results[] = self::with_defaults($result);
+    }
+
+    /** @param array<string,mixed> $result */
+    public function add_repeated_header(array $result): void {
+        $this->repeated_headers[] = self::with_defaults($result);
+    }
+
+    /**
+     * @param array<string,mixed> $result
+     * @return array<string,mixed>
+     */
+    private static function with_defaults(array $result): array {
+        return array_merge([
             'place' => null,
             'athlete_name' => '',
             'athlete_age' => null,

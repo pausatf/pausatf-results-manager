@@ -210,6 +210,59 @@ HTML;
         $this->assertSame('Oakland, CA', $this->parser->parse("<p>Race day\nVenue: Oakland, CA</p>")->event_location);
     }
 
+    public function testPrintedHomeFieldsRequireExactHeadings(): void
+    {
+        $html = '<table><tr><th>Place</th><th>Name</th><th>City</th><th>STATE</th>'
+            . '<th>City of event</th><th>State abbreviation</th></tr>'
+            . '<tr><td>4</td><td>Example</td><td>West  Davis</td><td>CA</td><td>Oakland</td><td>OR</td></tr></table>';
+        $report = $this->parser->parse($html);
+        $this->assertNull($report->event_location);
+        $this->assertSame('West  Davis', $report->results[0]['city_raw']);
+        $this->assertSame('CA', $report->results[0]['state_raw']);
+        $this->assertSame(4, $report->results[0]['place']);
+        $this->assertNull($report->results[0]['club']);
+    }
+
+    public function testRepeatsRequireTheWholeHeadingInTheSameTable(): void
+    {
+        $html = '<table><thead><tr><th>Place</th><th>Name</th><th>City</th><th>Time</th></tr></thead>'
+            . '<tbody><tr><td>1</td><td>Name</td><td>City</td><td>17:00</td></tr>'
+            . '<tr><td>PLACE</td><td><strong>Name</strong></td><td> City </td><td>Time</td></tr>'
+            . '<tr><th>Place</th><th>Name</th><th>City</th><th>Time</th></tr>'
+            . '<tr><td>2</td><td>Example</td><td>Davis</td><td>18:00</td></tr></tbody></table>'
+            . '<table><tr><td>Name/Age</td><td>Time</td></tr><tr><td>Runner 33</td><td>20:10</td></tr>'
+            . '<tr><td>Name/Age</td><td>Time</td></tr></table>';
+        $report = $this->parser->parse($html);
+        $this->assertSame([], $report->errors);
+        $this->assertSame(['Name', 'Example', 'Runner'], array_column($report->results, 'athlete_name'));
+        $this->assertSame(33, $report->results[2]['athlete_age']);
+        $this->assertCount(1, $report->warnings);
+        $this->assertCount(3, $report->repeated_headers);
+        $this->assertArrayNotHasKey('repeated_headers', $report->to_array());
+    }
+
+    public function testHeadingsWithoutFinishTimesOrPlaces(): void
+    {
+        foreach (['<td>Pace</td>', '<td>Age</td><td>Club</td>'] as $columns) {
+            $heading = '<tr><td>Name</td>' . $columns . '</tr>';
+            $html = '<table>' . $heading . '<tr><td>Runner</td><td>7</td></tr>' . $heading . '</table>';
+            $report = $this->parser->parse($html);
+            $this->assertSame(['Runner'], array_column($report->results, 'athlete_name'));
+            $this->assertCount(1, $report->warnings);
+        }
+    }
+
+    public function testOneEventWithScoringColumnsAndRepeatedHeadingsRemainsValid(): void
+    {
+        $heading = '<tr><th>Place</th><th>Name</th><th>Event</th><th>Time</th><th>Total</th></tr>';
+        $html = '<table>' . $heading . '<tr><td>1</td><td>Runner</td><td>5 KM</td><td>17:35</td><td>100</td></tr>'
+            . $heading . '<tr><td>2</td><td>Other</td><td>5&nbsp; KM</td><td>18:08</td><td>95</td></tr></table>';
+        $report = $this->parser->parse($html);
+        $this->assertSame([], $report->errors);
+        $this->assertSame(['Runner', 'Other'], array_column($report->results, 'athlete_name'));
+        $this->assertCount(1, $report->repeated_headers);
+    }
+
     public function testGetPriority(): void
     {
         $this->assertEquals(20, $this->parser->get_priority());

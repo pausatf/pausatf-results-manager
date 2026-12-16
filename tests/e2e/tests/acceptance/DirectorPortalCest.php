@@ -97,6 +97,36 @@ final class DirectorPortalCest
         $I->see("$prefix Track & Field", ['css' => '.upload-form option:checked']);
         $I->seeInDatabase('wp_posts', ['ID' => $first, 'post_status' => 'pending', 'post_author' => $author]);
 
+        $I->executeJS(<<<'JS'
+            const file = new DataTransfer();
+            const header = '<tr><th>Place</th><th>Name</th><th>Time</th></tr>';
+            const report = '<table>' + header + '<tr><td>1</td><td>First Runner</td><td>18:00</td></tr>' + header + '</table>';
+            file.items.add(new File([report], 'overall.html', {type: 'text/html'}));
+            document.querySelector('.upload-form input[type=file]').files = file.files;
+        JS);
+        $I->click('.upload-form button[type=submit]');
+        $I->waitForElementVisible('.rd-notice[role=status]', 10);
+        $I->see('Imported 1 result. Skipped 1 repeated table heading.', '.rd-notice');
+        $I->seeInDatabase('wp_pausatf_results', ['event_id' => $first, 'athlete_name' => 'First Runner']);
+
+        // Also exercise the AJAX contract with a second, disjoint result.
+        $I->executeJS(<<<'JS'
+            const body = new FormData(document.querySelector('.upload-form'));
+            const header = '<tr><th>Place</th><th>Name</th><th>Time</th></tr>';
+            const report = '<table>' + header + '<tr><td>2</td><td>Second Runner</td><td>18:05</td></tr>' + header + '</table>';
+            body.set('results_file', new File([report], 'second.html', {type: 'text/html'}));
+            fetch(window.pausatfRD.ajaxUrl, {method: 'POST', body})
+                .then(response => response.json()).then(reply => { window.uploadReply = reply; });
+        JS);
+        $I->waitForJS('return !!window.uploadReply', 10);
+        \PHPUnit\Framework\Assert::assertTrue($I->executeJS(
+            'return window.uploadReply.success && window.uploadReply.data.skipped_headings === 1 && window.uploadReply.data.imported === 1'
+        ));
+        $I->seeNumRecords(3, 'wp_pausatf_results', ['event_id' => $first]);
+        $I->seeInDatabase('wp_pausatf_results', ['event_id' => $first, 'athlete_name' => 'First Runner']);
+        $I->seeInDatabase('wp_pausatf_results', ['event_id' => $first, 'athlete_name' => 'Second Runner']);
+        $I->dontSeeInDatabase('wp_pausatf_results', ['event_id' => $first, 'athlete_name' => 'Name']);
+
         // Keep horizontal scrolling inside the table at a narrow viewport.
         $I->dontSeeElementInDOM('.rd-scroll[tabindex]');
         $I->resizeWindow(375, 800);

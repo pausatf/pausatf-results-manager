@@ -20,6 +20,7 @@ function check_ajax_referer($action, $key) {
 function check_admin_referer($action, $key) { check_ajax_referer($action, $key); }
 function wp_verify_nonce($token, $action) { return $token === wp_create_nonce($action); }
 function wp_create_nonce($action) { return hash('sha256', $action); }
+function _n($one, $many, $count, $domain) { return $count === 1 ? $one : $many; }
 function wp_get_referer() { return '/portal'; }
 function wp_referer_field() { echo '<input type="hidden" name="_wp_http_referer" value="/portal">'; }
 function wp_enqueue_script(...$args) { $GLOBALS['scripts'][] = $args; }

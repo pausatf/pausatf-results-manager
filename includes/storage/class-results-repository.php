@@ -316,9 +316,12 @@ class ResultsRepository {
      * Hy-Tek athlete IDs belong to the meet, never to the WordPress posts table.
      *
      * @param list<array<string,mixed>> $results
+     * @param list<array<string,mixed>> $repeated_headers Rows included in the old HTML batch digest.
      * @return int|\WP_Error
      */
-    public function store_upload(int $event_id, array $results, bool $replace, string $format, ?int $director = null): int|\WP_Error {
+    public function store_upload(
+        int $event_id, array $results, bool $replace, string $format, ?int $director = null, array $repeated_headers = []
+    ): int|\WP_Error {
         $keys = $identified = [];
         foreach ($results as $i => $result) {
             if (!ResultFields::valid_result($result) || json_encode($result) === false) {
@@ -327,7 +330,8 @@ class ResultsRepository {
                     __('Check the fields of result %d.', 'pausatf-results'), $i + 1
                 ));
             }
-            $key = ResultFields::csv_fingerprint($result, [$format]);
+            $identity = $format === 'html' ? self::html_identity($result) : $result;
+            $key = ResultFields::csv_fingerprint($identity, [$format]);
             $keys[] = $key;
             if ($format === 'html' && isset($result['source_line'], $result['sex'])
                 && (array_key_exists('division_total', $result) || isset($result['division_source_line']))) {
@@ -350,6 +354,16 @@ class ResultsRepository {
             }
         }
         $digest = ResultFields::batch_digest($keys);
+        if (!$replace && $format === 'html' && $repeated_headers) {
+            // Older imports counted repeated headings as bibless finishers. Compare both
+            // digests under the event lock, but only write the corrected one.
+            $legacy = $keys;
+            foreach ($repeated_headers as $header) {
+                $legacy[] = ResultFields::csv_fingerprint(self::html_identity($header), ['html']);
+            }
+            $identified['batch:' . ResultFields::batch_digest($legacy)] = 1;
+            unset($legacy);
+        }
         foreach ($keys as $i => $key) {
             $results[$i]['_upload'] = ['format' => $format, 'row' => $key, 'batch' => $digest];
         }
@@ -726,6 +740,16 @@ class ResultsRepository {
         return $matched;
     }
 
+    /**
+     * Match uploads from before the parser retained printed hometowns.
+     * @param array<string,mixed> $row
+     * @return array<string,mixed>
+     */
+    private static function html_identity(array $row): array {
+        unset($row['city_raw'], $row['state_raw']);
+        return $row;
+    }
+
     /** @param array<string,mixed> $row */
     private static function legacy_fingerprint(array $row): string {
         if (isset($row['event_code'], $row['athlete_id'])) {
@@ -733,6 +757,8 @@ class ResultsRepository {
             $row = array_intersect_key($row, array_flip([
                 'athlete_id', 'event_code', 'time_display', 'place', 'heat', 'lane', 'points',
             ]));
+        } else {
+            $row = self::html_identity($row);
         }
         return ResultFields::csv_fingerprint($row);
     }
@@ -792,7 +818,9 @@ class ResultsRepository {
                     }
                 }
             }
-            if (($source['batch'] ?? null) === $digest || (is_string($key) && isset($identified[$key]))) {
+            $batch = $source['batch'] ?? null;
+            if ($batch === $digest || (is_string($batch) && isset($identified['batch:' . $batch]))
+                || (is_string($key) && isset($identified[$key]))) {
                 throw new RepeatedUploadResult();
             }
         }
