@@ -52,36 +52,14 @@ class CanonicalEventService {
             return new \WP_Error('invalid_event', __('Could not encode the source event.', 'pausatf-results'));
         }
 
-        $event_id = Storage\ResultsRepository::event_for_uid($uid);
-        if (is_wp_error($event_id)) {
-            return $event_id;
-        }
-        $new_event = !$event_id;
         $meta = $this->event_meta($record, $uid, $encoded);
-        $post = [
-            'post_type' => 'pausatf_event',
-            'post_title' => $name,
-            'post_content' => wp_kses_post((string) ($record['description'] ?? '')),
-            'post_status' => $publish ? 'publish' : 'draft',
-            'meta_input' => $meta,
-        ];
-
-        if ($event_id) {
-            $post['ID'] = $event_id;
-        }
-        if ($results) {
-            $event_id = (new Storage\ResultsRepository())->replace_event_results(
-                $post, $results, fn(int $id) => $this->set_taxonomies($id, $record)
-            );
-        } else {
-            $event_id = $event_id ? wp_update_post($post, true) : wp_insert_post($post, true);
-            if (!is_wp_error($event_id)) {
-                $this->set_taxonomies((int) $event_id, $record);
-                if ($new_event) {
-                    update_post_meta($event_id, '_pausatf_result_count', 0);
-                }
-            }
-        }
+        $event_id = Storage\ImportLocks::run([
+            'uid' => $uid,
+            'url' => $meta['_pausatf_source_url'] ?? null,
+            'day' => EventDate::from_meta(
+                $meta[EventDate::START_META] ?? '', $meta[EventDate::LEGACY_META] ?? '', $meta[EventDate::TIMEZONE_META] ?? ''
+            ),
+        ], fn(Storage\ImportLocks $locks) => $this->write_event($record, $publish, $name, $meta, $results, $locks));
         if (is_wp_error($event_id)) {
             return $event_id;
         }
@@ -94,6 +72,56 @@ class CanonicalEventService {
             'results_imported' => count($results),
             'status' => get_post_status($event_id),
         ];
+    }
+
+    /**
+     * @param array<string,mixed> $record
+     * @param array<string,string> $meta
+     * @param array<int,array<string,mixed>> $results
+     */
+    private function write_event(
+        array $record, bool $publish, string $name, array $meta, array $results, Storage\ImportLocks $locks
+    ): int|\WP_Error {
+        $uid = $meta['_pausatf_event_uid'];
+        $event_id = Storage\ResultsRepository::event_for_uid($uid);
+        if (is_wp_error($event_id)) {
+            return $event_id;
+        }
+        $new_event = !$event_id;
+        $post = [
+            'post_type' => 'pausatf_event',
+            'post_title' => $name,
+            'post_content' => wp_kses_post((string) ($record['description'] ?? '')),
+            'post_status' => $publish ? 'publish' : 'draft',
+            'meta_input' => $meta,
+        ];
+
+        if (!$locks->owned()) {
+            return Storage\ImportLocks::busy();
+        }
+        if ($event_id) {
+            $post['ID'] = $event_id;
+        }
+        if ($results) {
+            $event_id = (new Storage\ResultsRepository())->replace_event_results(
+                $post, $results, fn(int $id) => $this->set_taxonomies($id, $record), locks: $locks
+            );
+        } else {
+            if ($event_id && !$locks->reserve_event($event_id)) {
+                return Storage\ImportLocks::busy();
+            }
+            $event_id = $event_id ? wp_update_post($post, true) : wp_insert_post($post, true);
+            if (!is_wp_error($event_id)) {
+                if ($new_event ? !$locks->reserve_event($event_id) : !$locks->owned()) {
+                    return Storage\ImportLocks::interrupted($event_id);
+                }
+                $this->set_taxonomies((int) $event_id, $record);
+                if ($new_event && $locks->owned()) {
+                    update_post_meta($event_id, '_pausatf_result_count', 0);
+                }
+            }
+        }
+        return $event_id;
     }
 
     /**

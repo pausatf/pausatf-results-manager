@@ -11,6 +11,11 @@ namespace {
     if (!function_exists('do_action')) {
         function do_action($hook, ...$args) {
             $GLOBALS['pausatf_test_actions'][] = [$hook, ...$args];
+            if ($hook === 'added_post_meta' && ($args[2] ?? '') === '_pausatf_result_count' && isset($GLOBALS['count_listener'])) {
+                $listener = $GLOBALS['count_listener'];
+                unset($GLOBALS['count_listener']);
+                $listener($args[1]);
+            }
         }
     }
     if (!function_exists('get_option')) {
@@ -117,6 +122,9 @@ namespace PAUSATF\Results\Tests {
         public string $engine = 'InnoDB';
         public array $queries = [];
         public object $dbh;
+        public array $locks = [];
+        public int $attempts = 0;
+        public ?\Closure $during_lookup = null;
         public int $warning_count = 0;
         public int $affected_rows = 0;
         private array $before = [];
@@ -134,6 +142,23 @@ namespace PAUSATF\Results\Tests {
                         static fn($r) => $r['id'] > $params[1]), 0, 256);
                 }
                 $value = str_contains($sql, 'IS_FREE_LOCK') ? ['available' => 1] : (str_contains($sql, 'COUNT(*)') ? ['total' => count($this->results[$params[0]] ?? [])] : ['ID' => $params[0]]);
+                if (str_contains($sql, 'GET_LOCK(')) {
+                    ++$this->attempts;
+                    if ($this->fail_on === 'lock_exception' && $this->attempts === 2) {
+                        throw new \RuntimeException('Lock query failed');
+                    }
+                    $key = $params[0];
+                    $free = !isset($this->locks[$key]) && !($this->fail_on === 'second_lock' && $this->attempts === 2);
+                    if ($free) {
+                        $this->locks[$key] = true;
+                    }
+                    $value = ['acquired' => (int) $free];
+                } elseif (str_contains($sql, 'IS_USED_LOCK(')) {
+                    $value = ['owned' => (int) !array_diff($params, array_keys($this->locks))];
+                } elseif (str_contains($sql, 'RELEASE_LOCK(')) {
+                    unset($this->locks[$params[0]]);
+                    $value = ['released' => 1];
+                }
                 return new class($value, $sources) {
                     public function __construct(private array $value, private array $sources) {}
                     public function fetch_assoc(): array { return $this->value; }
@@ -220,6 +245,11 @@ namespace PAUSATF\Results\Tests {
                 ? $this->existing_event : null;
         }
         public function get_col(string $sql): array {
+            if ($this->during_lookup !== null) {
+                $hook = $this->during_lookup;
+                $this->during_lookup = null;
+                $hook();
+            }
             if (str_contains($sql, 'grand_prix_events')) {
                 return $this->series_ids;
             }
@@ -313,7 +343,7 @@ namespace PAUSATF\Results\Tests {
 
         protected function tearDown(): void {
             $GLOBALS['wpdb'] = $this->previous_wpdb;
-            unset($GLOBALS['pausatf_test_update_failed'], $GLOBALS['pausatf_test_forced_status'], $GLOBALS['pausatf_test_post_status']);
+            unset($GLOBALS['count_listener'], $GLOBALS['pausatf_test_update_failed'], $GLOBALS['pausatf_test_forced_status'], $GLOBALS['pausatf_test_post_status']);
             unset($GLOBALS['pausatf_test_updated_posts'], $GLOBALS['pausatf_test_actions'], $GLOBALS['pausatf_test_hooks'], $GLOBALS['pausatf_test_inserted_posts'],
                 $GLOBALS['pausatf_test_post_meta'], $GLOBALS['pausatf_test_options']);
         }
@@ -543,6 +573,202 @@ namespace PAUSATF\Results\Tests {
             $saved = $importer->import_from_html($complete, $options);
             self::assertTrue($saved['success']);
             self::assertSame(2, $saved['records_imported']);
+        }
+
+        public function test_older_uid_and_repository_file_are_reserved_during_first_lookup(): void {
+            $source = 'https://example.test/Spring.html';
+            $nested = null;
+            $this->db->during_lookup = static function () use (&$nested): void {
+                $nested = (new CanonicalEventService())->import([
+                    'event_uid' => 'legacy-e315913fe00e0fd5fa6f1bdb48c31273', 'name' => 'Spring',
+                ]);
+            };
+            $answer = (new ResultsImporter())->import_from_html($this->table_html(), ['source_url' => $source]);
+            self::assertTrue($answer['success']);
+            self::assertInstanceOf(\WP_Error::class, $nested);
+            self::assertSame('import_busy', $nested->get_error_code());
+
+            $parsed = new \PAUSATF\Results\Parsers\ParsedResults();
+            $parsed->event_name = 'Winter';
+            $repo = new ResultsRepository();
+            $this->db->during_lookup = static function () use ($repo, $parsed, &$nested): void {
+                $nested = $repo->store_event($parsed, ['event_uid' => 'alternative', 'source_file' => 'winter.html']);
+            };
+            self::assertIsInt($repo->store_event($parsed, ['event_uid' => 'winter', 'source_file' => 'winter.html']));
+            self::assertInstanceOf(\WP_Error::class, $nested);
+            self::assertSame('import_busy', $nested->get_error_code());
+            self::assertSame([], $this->db->locks);
+        }
+
+        #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
+        #[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
+        public function test_site_local_day_protects_title_lookup_across_writers_and_collations(): void {
+            require __DIR__ . '/fixtures/import-site-date.php';
+            $nested = null;
+            $this->db->during_lookup = static function () use (&$nested): void {
+                $source = new \PAUSATF\Results\Parsers\ParsedResults();
+                $source->event_name = 'Cafe 5K';
+                $source->event_date = '2025-04-30';
+                $nested = (new ResultsRepository())->store_event($source, ['source_file' => 'results.html']);
+            };
+            $answer = (new CanonicalEventService())->import([
+                'name' => 'Café 5K', 'startDate' => '2025-05-01T01:00:00Z', 'event_uid' => 'new-cafe',
+            ]);
+            self::assertIsArray($answer);
+            self::assertInstanceOf(\WP_Error::class, $nested);
+            self::assertSame('import_busy', $nested->get_error_code());
+            self::assertSame([], $this->db->locks);
+        }
+
+        public function test_equivalent_dates_and_source_files_block_other_writers(): void {
+            $parsed = new \PAUSATF\Results\Parsers\ParsedResults();
+            $parsed->event_name = 'Same day';
+            $parsed->event_date = 'April 8, 2001';
+            $repo = new ResultsRepository();
+            $nested = null;
+            $this->db->during_lookup = static function () use (&$nested): void {
+                $nested = (new CanonicalEventService())->import([
+                    'name' => 'Same day', 'date' => '2001-04-08', 'event_uid' => 'other',
+                ]);
+            };
+            self::assertIsInt($repo->store_event($parsed, ['event_uid' => 'same-day']));
+            self::assertInstanceOf(\WP_Error::class, $nested);
+            self::assertSame('import_busy', $nested->get_error_code());
+
+            $this->db->during_lookup = static function () use ($repo, $parsed, &$nested): void {
+                $nested = $repo->store_event($parsed, ['event_uid' => 'alternate', 'source_file' => 'spring.html']);
+            };
+            $result = (new ResultsImporter())->import_from_html($this->table_html(), ['source_file' => 'spring.html']);
+            self::assertTrue($result['success']);
+            self::assertInstanceOf(\WP_Error::class, $nested);
+            self::assertSame('import_busy', $nested->get_error_code());
+            self::assertSame([], $this->db->locks);
+        }
+
+        #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
+        #[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
+        public function test_count_listener_cannot_redirect_publication_after_commit(): void {
+            foreach (['site', 'connection', 'released'] as $reason) {
+                $GLOBALS['count_listener'] = function () use ($reason): void {
+                    if ($reason === 'site') {
+                        $this->db->posts = 'wp_2_posts';
+                    } elseif ($reason === 'connection') {
+                        $this->db->dbh = new ImportActionsWpdb();
+                    } else {
+                        $this->db->locks = [];
+                    }
+                };
+                $html = str_replace('Spring 5K', $reason, $this->table_html());
+                $answer = (new ResultsImporter())->import_from_html($html);
+                self::assertFalse($answer['success'], $reason);
+                self::assertStringContainsString('saved', $answer['error']);
+                self::assertSame([], $this->db->locks);
+                self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+                self::assertSame([], $this->fired('pausatf_results_imported'));
+                $this->db->posts = 'wp_posts';
+                $this->db->dbh = $this->db;
+            }
+        }
+
+        #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
+        #[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
+        public function test_new_imports_preserve_a_withdrawal_after_the_rows_commit(): void {
+            foreach (['manual', 'canonical'] as $type) {
+                $withdrawn = null;
+                $GLOBALS['count_listener'] = static function ($id) use (&$withdrawn): void {
+                    $withdrawn = $id;
+                    $GLOBALS['pausatf_test_post_status'][$id] = 'private';
+                };
+                if ($type === 'manual') {
+                    self::assertFalse((new ResultsImporter())->import_from_html($this->table_html())['success']);
+                } else {
+                    $answer = (new CanonicalEventService())->import([
+                        'event_uid' => 'withdrawn', 'name' => 'Withdrawn race', 'results' => [['athlete_name' => 'Ann']],
+                    ], true);
+                    self::assertInstanceOf(\WP_Error::class, $answer);
+                }
+                self::assertSame('private', get_post_status($withdrawn));
+                self::assertSame('publish', get_post_meta($withdrawn, '_pausatf_pending_result_update', true)['requested_status']);
+                self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+                self::assertSame([], $this->fired('pausatf_results_imported'));
+                self::assertSame([], $this->db->locks);
+            }
+        }
+
+        public function test_lookup_exception_releases_all_reservations(): void {
+            $this->db->during_lookup = static fn() => throw new \RuntimeException('Stopped lookup');
+            try {
+                (new ResultsImporter())->import_from_html($this->table_html(), ['source_url' => 'https://example.test/spring']);
+                self::fail('The lookup exception was swallowed.');
+            } catch (\RuntimeException $error) {
+                self::assertSame('Stopped lookup', $error->getMessage());
+            }
+            self::assertSame([], $this->db->locks);
+            self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+        }
+
+        public function test_overlapping_first_imports_cannot_create_duplicate_sources(): void {
+            $importer = new ResultsImporter();
+            $html = $this->table_html();
+            $url = ['source_url' => 'https://example.test/2005/a.html'];
+            $other = ['source_url' => 'https://example.test/2004/2005/a.html'];
+            $nested = [];
+            $this->db->during_lookup = static function () use ($importer, $html, $url, $other, &$nested): void {
+                $nested[] = $importer->import_from_html(str_replace('17:30', '17:31', $html), $url);
+                $nested[] = $importer->import_from_html($html, $other);
+                $nested[] = $importer->import_from_html(str_replace('17:30', '17:32', $html), $other);
+            };
+            $first = $importer->import_from_html($html, $url);
+            self::assertTrue($first['success']);
+            self::assertSame([false, false, true], array_column($nested, 'success'));
+            self::assertCount(2, $GLOBALS['pausatf_test_inserted_posts']);
+            self::assertSame([], $this->db->locks);
+        }
+
+        public function test_canonical_and_repository_writers_coordinate_before_any_post_exists(): void {
+            $service = new CanonicalEventService();
+            $record = ['event_uid' => 'new-race', 'name' => 'Winter'];
+            $nested = [];
+            $this->db->during_lookup = static function () use ($service, $record, &$nested): void {
+                $nested[] = $service->import($record);
+                $parsed = new \PAUSATF\Results\Parsers\ParsedResults();
+                $parsed->event_name = 'Winter';
+                $nested[] = (new ResultsRepository())->store_event($parsed, ['event_uid' => 'new-race']);
+            };
+            self::assertSame(100, $service->import($record, true)['event_id']);
+            self::assertCount(2, $nested);
+            foreach ($nested as $result) {
+                self::assertInstanceOf(\WP_Error::class, $result);
+                self::assertSame('import_busy', $result->get_error_code());
+            }
+            self::assertCount(1, $GLOBALS['pausatf_test_inserted_posts']);
+            self::assertSame([], $this->db->locks);
+        }
+
+        public function test_contention_or_connection_change_releases_partial_locks_and_stops_the_write(): void {
+            $importer = new ResultsImporter();
+            $source = ['source_url' => 'https://example.test/winter.html'];
+            foreach (['second_lock', 'lock_exception', 'lost_lock', 'reconnect'] as $reason) {
+                $this->db->fail_on = $reason;
+                $this->db->attempts = 0;
+                $this->db->during_lookup = function () use ($reason): void {
+                    if ($reason === 'reconnect') {
+                        $this->db->dbh = new ImportActionsWpdb();
+                    }
+                    if ($reason === 'lost_lock') {
+                        $this->db->locks = [];
+                    }
+                };
+                $answer = $importer->import_from_html($this->table_html(), $source);
+                self::assertFalse($answer['success'], $reason);
+                self::assertSame([], $this->db->locks);
+                self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+                self::assertSame([], $this->db->results);
+                $this->db->dbh = $this->db;
+            }
+            $this->db->fail_on = null;
+            self::assertTrue($importer->import_from_html($this->table_html(), $source)['success']);
+            self::assertSame([], $this->db->locks);
         }
 
         public function test_retry_does_not_clear_pending_publication_while_the_event_is_still_a_draft(): void {

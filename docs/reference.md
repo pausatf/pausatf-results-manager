@@ -107,7 +107,11 @@ HTML, CSV and canonical imports require InnoDB for posts, post meta and results,
 
 When you have not selected an event ID, a full HTML import checks the exact source URL, current and older identifiers, and the event title and local competition date when available. Conflicting evidence or more than one matching post stops the import. Inspect both event records, including private and draft posts. A filename alone cannot identify a competition. Keep separate race distances apart even when one page lists both races.
 
-A new full HTML import records a SHA-256 digest of the received bytes. An identical copy at a second URL requires review, including when the original update is pending. The importer never merges posts on the strength of this digest. Changed markup can produce a different digest. Older imports have no digest until updated. This check does not prevent two simultaneous first imports, so run one import per source at a time.
+A new full HTML import records a SHA-256 digest of the received bytes. An identical copy at a second URL requires review, including when the original update is pending. The importer never merges posts on the strength of this digest. Changed markup can produce a different digest. Older imports have no digest until updated.
+
+The HTML importer reserves the source URL, filename, received content and supplied or generated event identifiers during lookup and storage. Canonical imports reserve the identifier and any supplied source URL. Dated imports also reserve the local competition day to account for title matching across database collations. Two different races on the same day may therefore need to run in sequence.
+
+Once an import has a WordPress event ID, it reserves that post through publication so an overlapping upload cannot replace its rows before the source is saved. These reservations apply to cooperating importers on the same database server. If a reservation fails, wait for the other import to finish and review the saved event before retrying. If the connection or site changes during an import, check the event ID on the original site. Its rows may already be committed.
 
 Existing HTML events keep their publication status. A source that omits the date, location, file or URL leaves the corresponding value in place. If a pending publication requests a different status, review the event and decide whether publication is appropriate before retrying. An intentional withdrawal should stay private. Check the committed rows before resolving the pending update.
 
