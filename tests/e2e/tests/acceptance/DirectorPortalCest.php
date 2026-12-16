@@ -51,6 +51,36 @@ final class DirectorPortalCest
         $I->dontSeeElement('#menu-settings');
         $I->click('#toplevel_page_pausatf-rd-portal > a');
         $I->waitForElementVisible('[data-year-filter]', 10);
+        $accessibilityIssues = $I->executeJS(<<<'JS'
+            const portal = document.querySelector('.pausatf-rd-portal');
+            const visible = element => element.getClientRects().length > 0;
+            const controls = [...portal.querySelectorAll('a, button, input, select, textarea')]
+                .filter(element => visible(element) && element.type !== 'hidden');
+            const names = controls.filter(element => {
+                const labelledBy = element.getAttribute('aria-labelledby');
+                const referencedName = labelledBy && labelledBy.split(/\s+/).some(id => {
+                    const reference = document.getElementById(id);
+                    return reference && (reference.textContent.trim() || reference.getAttribute('aria-label')?.trim());
+                });
+                const labelName = [...(element.labels || [])].some(label => label.textContent.trim());
+                return !element.getAttribute('aria-label')?.trim() && !referencedName && !labelName
+                    && !element.textContent.trim() && !element.value?.trim()
+                    && !element.getAttribute('alt')?.trim() && !element.getAttribute('title')?.trim();
+            }).map(element => element.outerHTML.slice(0, 160));
+            const targets = controls.filter(element => {
+                const target = ['checkbox', 'radio'].includes(element.type) ? element.labels?.[0] : element;
+                const rect = target?.getBoundingClientRect();
+                if (!rect) return true;
+                return rect.width < 24 || rect.height < 24;
+            }).map(element => `${element.tagName.toLowerCase()}.${element.className}`);
+            const duplicateIds = [...portal.querySelectorAll('[id]')].map(element => element.id)
+                .filter((id, index, ids) => ids.indexOf(id) === index
+                    && [...document.querySelectorAll('[id]')].filter(candidate => candidate.id === id).length > 1);
+            return {names, targets, duplicateIds};
+        JS);
+        \PHPUnit\Framework\Assert::assertSame([], $accessibilityIssues['names'], 'Every visible portal control needs an accessible name.');
+        \PHPUnit\Framework\Assert::assertSame([], $accessibilityIssues['targets'], 'Visible portal controls need a 24 by 24 CSS pixel target.');
+        \PHPUnit\Framework\Assert::assertSame([], $accessibilityIssues['duplicateIds'], 'Portal IDs used by labels and ARIA references must be unique.');
         $I->selectOption('[data-year-filter]', '1979');
         $I->selectOption('[data-status-filter]', 'Published');
         $I->see('No matching events.', '[data-count][role="status"]');
@@ -60,6 +90,18 @@ final class DirectorPortalCest
         $I->see("$prefix day 11", '.events-table');
         $I->pressKey('[data-next]', \Facebook\WebDriver\WebDriverKeys::ENTER);
         $I->seeElement(['css' => '[data-next]:focus[aria-disabled="true"]']);
+        $focus = $I->executeJS(<<<'JS'
+            const style = getComputedStyle(document.querySelector('[data-next]'));
+            const [red, green, blue] = style.outlineColor.match(/[\d.]+/g).map(Number);
+            const luminance = [red, green, blue].map(value => {
+                value /= 255;
+                return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+            }).reduce((total, value, index) => total + value * [0.2126, 0.7152, 0.0722][index], 0);
+            return {outline: style.outlineStyle, width: parseFloat(style.outlineWidth), contrast: 1.05 / (luminance + 0.05)};
+        JS);
+        \PHPUnit\Framework\Assert::assertNotSame('none', $focus['outline'], 'Keyboard focus must have a visible outline.');
+        \PHPUnit\Framework\Assert::assertGreaterThanOrEqual(3, $focus['width'], 'Keyboard focus outline must remain visible against surrounding colors.');
+        \PHPUnit\Framework\Assert::assertGreaterThanOrEqual(3, $focus['contrast'], 'Keyboard focus outline must contrast with its white backing.');
         $I->see('Events 11–11 of 11', '[data-count]');
         $I->pressKey('[data-prev]', \Facebook\WebDriver\WebDriverKeys::ENTER);
         $I->seeElement(['css' => '[data-prev]:focus[aria-disabled="true"]']);
