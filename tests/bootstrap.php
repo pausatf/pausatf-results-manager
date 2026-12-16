@@ -42,6 +42,13 @@ if (!function_exists('add_shortcode')) {
     }
 }
 
+if (!function_exists('has_filter')) {
+    function has_filter($hook, $callback = false) {
+        $active = $GLOBALS['pausatf_test_filters'][$hook] ?? null;
+        return $callback === false ? $active !== null : ($callback === $active ? 10 : false);
+    }
+}
+
 if (!function_exists('apply_filters')) {
     // Tests set $GLOBALS['pausatf_test_filters'][$hook] to a callable to force a filter result.
     function apply_filters(string $hook, $value, ...$args) {

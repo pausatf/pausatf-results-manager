@@ -304,7 +304,7 @@ Settings tools, which require `manage_options` and the `pausatf_ajax` nonce: `pa
 | `pausatf_results_age_rules` | rules array | Open, masters and youth age rules per discipline. |
 | `pausatf_results_defer_archive_to_site` | detected boolean | Force the archive to defer to PAUSATF Site, or not. |
 | `pausatf_results_sanctions_url` | URL | Link in the retired sanctions notice. |
-| `pausatf_find_athlete` | `null`, result row | Match an imported result to an athlete post ID. Used by `ResultsRepository` imports. |
+| `pausatf_find_athlete` | `null`, result row | Propose a public athlete post ID for an unmatched canonical row. See [import matching](athlete-identity.md#import-matching). |
 
 ### Actions
 

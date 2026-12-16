@@ -12,6 +12,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 ### Fixed
 
 - Directory imports now read the selected folder literally, including brackets in its name. They distinguish missing folders from empty folders and preserve the CLI execution limit.
+- [Import matching](docs/athlete-identity.md#import-matching) checks conflicting profile metadata, source identifiers and existing finishers before assigning an athlete. Unresolved results keep their source data.
 - [Bulk athlete creation](docs/reference.md#bulk-athlete-profiles) submits once, preserves existing links and skips conflicting names and source identifiers.
 - Interactive tables reuse event counts and division labels until the next results write or cache expiry. Deleting an event's results now updates its stored count in the same transaction. Live REST result responses discourage caching.
 - Club profiles read published PAUSATF Membership entries, separate namesakes with different athlete IDs and fetch only the ten displayed athletes.

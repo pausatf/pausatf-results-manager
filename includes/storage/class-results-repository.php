@@ -25,6 +25,7 @@ if (!defined('ABSPATH')) {
 }
 
 require_once __DIR__ . '/class-result-corrections.php';
+require_once __DIR__ . '/class-import-athlete-matches.php';
 require_once dirname(__DIR__) . '/class-result-fields.php';
 require_once dirname(__DIR__) . '/class-event-date.php';
 
@@ -244,6 +245,12 @@ class ResultsRepository {
         }
 
         // Finish WordPress lookups and filters before taking any database locks.
+        try {
+            $matches = $hytek ? null : new ImportAthleteMatches($results, !$parsed);
+        } catch (\Throwable $error) {
+            $batch->add_error(-1, __('Could not check athlete profiles. Retry the import.', 'pausatf-results'));
+            return $batch;
+        }
         foreach ($results as $index => $result) {
             if (!is_array($result) || !is_string($result['athlete_name'] ?? null)
                 || sanitize_text_field($result['athlete_name']) === '') {
@@ -257,12 +264,11 @@ class ResultsRepository {
                 $batch->add_error((int) $index, __('Could not preserve the source row.', 'pausatf-results'));
                 return $batch;
             }
-            $row['athlete_id'] = $hytek
-                ? null : $this->find_athlete($result, !$parsed);
+            $row['athlete_id'] = $matches?->match((int) $index, $result, !$parsed);
             $results[$index] = $row;
         }
 
-        return $this->commit_batch($batch, $results, $replace, $digest, $identified, director: $director);
+        return $this->commit_batch($batch, $results, $replace, $digest, $identified, director: $director, matches: $matches);
     }
 
     /**
@@ -585,8 +591,14 @@ class ResultsRepository {
      * @param \mysqli $db
      * @param array<string,int> $identified
      */
-    private function check_upload_append(object $db, int $event_id, string $digest, array $identified, bool $new): void {
-        foreach ($this->event_rows($db, $event_id) as $row) {
+    private function check_upload_append(
+        object $db, int $event_id, string $digest, array $identified, bool $new, ?ImportAthleteMatches $matches
+    ): void {
+        $check_links = $matches?->needs_append_check() ?? false;
+        foreach ($this->event_rows($db, $event_id, $check_links) as $row) {
+            if ($check_links) {
+                $matches?->existing_result($row);
+            }
             $raw = json_decode((string) $row['raw_data'], true);
             if ($new) {
                 throw new RepeatedUploadResult();
@@ -708,25 +720,33 @@ class ResultsRepository {
      */
     private function commit_batch(
         StorageResult $batch, iterable $results, bool $replace, ?string $digest = null, array $identified = [],
-        bool $new = false, ?int $director = null
+        bool $new = false, ?int $director = null, ?ImportAthleteMatches $matches = null
     ): StorageResult {
         $event_id = $batch->event_id;
         $index = -1;
         $changes = [];
         try {
             $this->transaction($event_id, function ($connection) use (
-                $event_id, $replace, $batch, $results, $digest, $identified, $new, &$index, &$changes
+                $event_id, $replace, $batch, $results, $digest, $identified, $new, &$index, &$changes, $matches
             ): void {
+                $matches?->confirm($connection);
                 if ($replace) {
                     $batch->deleted_records = $this->remove_rows($connection, $event_id);
                 } elseif ($digest !== null) {
-                    $this->check_upload_append($connection, $event_id, $digest, $identified, $new);
+                    $this->check_upload_append($connection, $event_id, $digest, $identified, $new, $matches);
+                } elseif ($matches?->needs_append_check()) {
+                    foreach ($this->event_rows($connection, $event_id, true) as $prior) {
+                        $matches->existing_result($prior);
+                    }
                 }
 
                 $written = 0;
                 $chunk = [];
                 $bytes = 0;
                 foreach ($results as $index => $row) {
+                    if ($matches?->conflicts((int) $index)) {
+                        $row['athlete_id'] = null;
+                    }
                     $chunk[] = $row;
                     $bytes += strlen($row['raw_data']);
                     // Existing API consumers expect individual insert IDs. File uploads
@@ -782,6 +802,7 @@ class ResultsRepository {
         $batch->result_ids = [];
         $batch->failed_records = (int) ($index >= 0);
         $batch->add_error($index, match (true) {
+            $error instanceof AthleteDirectoryChanged => __('Athlete profiles changed. Retry the import.', 'pausatf-results'),
             $error instanceof ActiveResultCorrection => __('Review active corrections before replacing results.', 'pausatf-results'),
             $error instanceof RepeatedUploadResult => __('This file or an identified result has already been imported. Review the event before retrying.', 'pausatf-results'),
             default => __('Could not confirm the results were saved. Check the event before retrying.', 'pausatf-results'),
@@ -989,66 +1010,6 @@ class ResultsRepository {
          * @param array $metadata Import metadata
          */
         do_action('pausatf_set_event_taxonomies', $event_id, $parsed, $metadata);
-    }
-
-    /**
-     * @param array<string, mixed> $result
-     */
-    private function find_athlete(array $result, bool $use_filter): ?int {
-        $name = $result['athlete_name'] ?? '';
-        if (empty($name)) {
-            return null;
-        }
-
-        global $wpdb;
-
-        // Stable source identities always win over names. A name can change;
-        // a source identifier is the durable link across meet imports.
-        foreach (['athlete_uid', 'athlete_source_id'] as $key) {
-            if (!empty($result[$key])) {
-                $athlete = $wpdb->get_var($wpdb->prepare(
-                    "SELECT post_id FROM {$wpdb->postmeta}
-                     WHERE meta_key IN ('_pausatf_athlete_uid', '_pausatf_source_athlete_id')
-                     AND meta_value = %s LIMIT 1",
-                    sanitize_text_field((string) $result[$key])
-                ));
-                if ($athlete) {
-                    return (int) $athlete;
-                }
-            }
-        }
-
-        $normalized = $this->normalize_athlete_name($name);
-        if ($normalized !== '') {
-            $athlete = $wpdb->get_var($wpdb->prepare(
-                "SELECT post_id FROM {$wpdb->postmeta}
-                 WHERE meta_key = '_pausatf_name_normalized' AND meta_value = %s LIMIT 1",
-                $normalized
-            ));
-            if ($athlete) {
-                return (int) $athlete;
-            }
-        }
-
-        // Try exact match first
-        $athlete = get_page_by_title($name, OBJECT, 'pausatf_athlete');
-        if ($athlete) {
-            return $athlete->ID;
-        }
-
-        /**
-         * Filter to allow custom athlete matching logic
-         *
-         * @param int|null $athlete_id The matched athlete ID or null
-         * @param array $result The result data being imported
-         */
-        return $use_filter ? apply_filters('pausatf_find_athlete', null, $result) : null;
-    }
-
-    private function normalize_athlete_name(string $name): string {
-        $name = strtolower(remove_accents(wp_strip_all_tags($name)));
-        $name = preg_replace('/[^a-z0-9]+/', ' ', $name) ?: '';
-        return trim($name);
     }
 
     /**

@@ -708,6 +708,72 @@ check_import($changed && $corrected_page['results'][0]['event_date'] === '2026-0
     'Paged history missed a concurrent calendar correction.');
 wp_set_current_user(get_user_by('login', 'archive-producer')->ID);
 
+// Exercise prepared directory lookups and locking reads with actual WordPress metadata.
+$match_event = wp_insert_post(['post_type' => 'pausatf_event', 'post_title' => 'Identity fixture', 'post_status' => 'publish'], true);
+check_import(is_int($match_event) && $match_event > 0, 'Could not create matching event.');
+$profiles = [];
+foreach (['publish', 'publish', 'draft', 'publish'] as $n => $status) {
+    $profile = wp_insert_post([
+        'post_type' => 'pausatf_athlete', 'post_title' => $n === 2 ? 'Pending profile' : 'Same Name',
+        'post_status' => $status, 'meta_input' => ['_pausatf_athlete_uid' => 'match-' . $n],
+    ], true);
+    check_import(is_int($profile) && $profile > 0, 'Could not create matching profile.');
+    if ($n === 3) {
+        check_import($wpdb->update($wpdb->posts, ['post_password' => ' '], ['ID' => $profile]) === 1,
+            'Could not set a nonempty profile password.');
+    }
+    $profiles[] = $profile;
+}
+$padded = wp_insert_post([
+    'post_type' => 'pausatf_athlete', 'post_title' => 'Different spelling', 'post_status' => 'publish',
+    'meta_input' => ['_pausatf_athlete_uid' => "\tmatch-0\r\n"],
+], true);
+check_import(is_int($padded) && $padded > 0, 'Could not seed conflicting legacy metadata.');
+$matching = new \PAUSATF\Results\Storage\ResultsRepository();
+$performances = [
+    ['athlete_name' => 'Same Name', 'bib' => '01'],
+    ['athlete_name' => 'Earlier Spelling', 'athlete_uid' => 'match-1'],
+    ['athlete_name' => 'Pending profile', 'athlete_uid' => 'match-2'],
+    ['athlete_name' => 'Different Source', 'athlete_source_id' => 'match-0'],
+    ['athlete_name' => 'Protected', 'athlete_uid' => 'match-3'],
+    ['athlete_name' => 'Conflicting UID', 'athlete_uid' => 'match-0'],
+];
+$written = $matching->store_results($match_event, $performances);
+$read_matches = static fn(): array => $wpdb->get_results($wpdb->prepare(
+    "SELECT id, athlete_id, raw_data FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d ORDER BY id", $match_event
+), ARRAY_A);
+$before_match = $read_matches();
+check_import($written->is_success() && array_map('intval', array_column($before_match, 'athlete_id')) === [0, $profiles[1], 0, 0, 0, 0]
+    && array_column($before_match, 'raw_data') === array_map('wp_json_encode', $performances), 'Identity or source mismatch.');
+$writer = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+$withdraw = static function () use ($writer, $wpdb, $profiles): void {
+    check_import($writer->update($wpdb->posts, ['post_status' => 'draft'], ['ID' => $profiles[1]]) === 1,
+        'Second connection could not withdraw a matched profile.');
+};
+add_filter('pausatf_find_athlete', $withdraw);
+try {
+    $changed = $matching->store_results($match_event, [$performances[1], ['athlete_name' => 'Unmatched filter fixture']]);
+} finally {
+    remove_filter('pausatf_find_athlete', $withdraw);
+    $writer->close();
+    clean_post_cache($profiles[1]);
+}
+check_import(!$changed->is_success() && $before_match === $read_matches(), 'A stale identity replaced saved results.');
+
+// Existing and incoming rows must use the same WordPress accent rules.
+$accent = wp_insert_post([
+    'post_type' => 'pausatf_athlete', 'post_title' => 'Jose', 'post_status' => 'publish',
+    'meta_input' => ['_pausatf_athlete_uid' => 'accent-1'],
+], true);
+check_import(is_int($accent) && $accent > 0, 'Could not seed an accented name.');
+$known = ['athlete_name' => 'José', 'bib' => '003', 'athlete_uid' => 'accent-1'];
+$weak = ['athlete_name' => 'Jose', 'bib' => '003'];
+check_import($matching->store_results($match_event, [$known, $weak])->is_success()
+    && array_column($read_matches(), 'athlete_id') === [(string) $accent, null], 'Ambiguous name linked in one batch.');
+check_import($matching->store_results($match_event, [$known])->is_success()
+    && $matching->store_results($match_event, [$weak], false)->is_success()
+    && array_column($read_matches(), 'athlete_id') === [(string) $accent, null], 'Ambiguous name linked on append.');
+
 // Run last. The tool processes all eligible names on this isolated site.
 $bulk = new \PAUSATF\Results\AthleteDatabase();
 $bulk_table = $wpdb->prefix . 'pausatf_results';

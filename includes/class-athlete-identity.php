@@ -113,8 +113,8 @@ final class AthleteIdentity {
         self::$cache = [];
     }
 
-    public static function normalize(string $name): string {
-        $name = function_exists('remove_accents') ? remove_accents($name) : $name;
+    public static function normalize(string $name, string $locale = ''): string {
+        $name = function_exists('remove_accents') ? remove_accents($name, $locale) : $name;
         return trim((string) preg_replace('/[^a-z0-9]+/', ' ', strtolower($name)));
     }
 
