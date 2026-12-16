@@ -23,22 +23,7 @@ namespace {
             return '2026-01-01 00:00:00';
         }
     }
-    if (!function_exists('get_post_meta')) {
-        function get_post_meta($post_id, $key = '', $single = false) {
-            return $GLOBALS['pausatf_test_post_meta'][$post_id][$key] ?? '';
-        }
-    }
-    if (!function_exists('update_post_meta')) {
-        function update_post_meta($post_id, $key, $value) {
-            $GLOBALS['pausatf_test_post_meta'][$post_id][$key] = $value;
-            return true;
-        }
-    }
-    if (!function_exists('get_post_status')) {
-        function get_post_status($post = null) {
-            return 'publish';
-        }
-    }
+    require_once __DIR__ . '/fixtures/import-posts.php';
     if (!function_exists('delete_post_meta')) {
         function delete_post_meta($post_id, $key, $value = '') {
             unset($GLOBALS['pausatf_test_post_meta'][$post_id][$key]);
@@ -57,23 +42,6 @@ namespace {
     }
     if (!function_exists('get_page_by_title')) {
         function get_page_by_title($title, $output = 'OBJECT', $post_type = 'page') {
-            return null;
-        }
-    }
-    if (!function_exists('wp_insert_post')) {
-        // Each new post gets the next ID from 100, so tests can tell events apart.
-        function wp_insert_post($args, $wp_error = false) {
-            $GLOBALS['pausatf_test_inserted_posts'][] = $args;
-            return 99 + count($GLOBALS['pausatf_test_inserted_posts']);
-        }
-    }
-    if (!function_exists('wp_update_post')) {
-        function wp_update_post($args, $wp_error = false) {
-            return (int) ($args['ID'] ?? 0);
-        }
-    }
-    if (!function_exists('get_post')) {
-        function get_post($post_id) {
             return null;
         }
     }
@@ -148,7 +116,7 @@ namespace PAUSATF\Results\Tests {
                 public function __construct() {
                     $this->dbh = $this;
                 }
-                public function execute_query(string $sql, ?array $params = null): bool|object {
+                public function execute_query(string $sql, array $params): bool|object {
                     if (str_starts_with($sql, 'SELECT')) {
                         $value = str_contains($sql, 'COUNT(*)') ? ['total' => count($this->rows)] : ['ID' => $params[0]];
                         return new class($value) {
