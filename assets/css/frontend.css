@@ -347,3 +347,63 @@
     border-radius: 4px;
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
 }
+
+.pausatf-search form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 1rem;
+    margin-block: 1rem;
+}
+
+.pausatf-search form > div {
+    flex: 1 1 15rem;
+    min-width: 0;
+}
+
+.pausatf-search form > [role="listbox"],
+.pausatf-search form > [role="status"] {
+    flex-basis: 100%;
+}
+
+.pausatf-search label {
+    display: block;
+}
+
+.pausatf-search input[type="text"] {
+    box-sizing: border-box;
+    width: 100%;
+}
+
+.pausatf-search :is(input, button) {
+    min-height: 44px;
+    max-width: 100%;
+}
+
+.pausatf-search :is(input, button):focus-visible {
+    outline: 3px solid currentColor;
+    outline-offset: 3px;
+    box-shadow: 0 0 0 4px Canvas;
+}
+
+.pausatf-search .pausatf-athlete-search-dropdown {
+    max-height: 14rem;
+    overflow-y: auto;
+    margin-top: 0.5rem;
+    border: 1px solid currentColor;
+}
+
+.pausatf-search .pausatf-athlete-option {
+    padding: 0.75rem;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.pausatf-search .pausatf-athlete-option:hover,
+.pausatf-search .pausatf-athlete-option[aria-selected="true"] {
+    color: #fff;
+    background: #143d65;
+    text-decoration: underline;
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}

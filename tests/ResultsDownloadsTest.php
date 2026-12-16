@@ -41,6 +41,22 @@ final class ResultsDownloadsTest extends TestCase {
         $GLOBALS['download_headers'] = [];
     }
 
+    public function test_older_wordpress_loaders_keep_configuration_and_module_type(): void {
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $inline = '<script type="text/javascript" id="pausatf-frontend-js-extra">var config = {};</script>';
+        foreach ([
+            "<script type='text/javascript' src='/blog/frontend.js' id='pausatf-frontend-js'></script>",
+            '<script id="pausatf-frontend-js" nonce="abc" src="/blog/frontend.js"></script>',
+        ] as $tag) {
+            $result = FrontendDisplay::legacy_module_tag($inline . $tag, 'pausatf-frontend');
+            self::assertStringStartsWith($inline . '<script type="module" ', $result);
+            self::assertSame(2, substr_count($result, ' type='));
+            self::assertStringContainsString('/blog/frontend.js', $result);
+            self::assertSame($result, FrontendDisplay::legacy_module_tag($result, 'pausatf-frontend'));
+            self::assertSame($tag, FrontendDisplay::legacy_module_tag($tag, 'unrelated'));
+        }
+    }
+
     public function test_hooks_registered_during_init_and_nonce_checked(): void {
         require __DIR__ . '/../includes/class-data-exporter.php';
         $hooks = $GLOBALS['pausatf_test_hooks'];

@@ -74,7 +74,7 @@ Namespace `pausatf/v1`. The routes marked public use `permission_callback => __r
 | Method and route | Access | Feature | Purpose |
 | --- | --- | --- | --- |
 | `GET /events/{id}/results` | Public | REST API | Filter by `division`, `club` or `q` (name or club). Use `page` and `limit` (default 100, maximum 500). |
-| `GET /athletes/search?q=` | Public | REST API | Search by name (`q`), `club` or both. Supply at least two characters for the name or, if omitted, the club. Use `page` and `limit` (default 20, maximum 50). |
+| `GET /athletes/search` | Public | REST API | Filter by printed name (`q`, 2–255 characters), `club` (up to 100 characters, minimum two when used alone), or both. Omit `q` for club searches. `page` starts at 1. `limit` defaults to 20 and caps at 50. The response contains `athletes`, `count` for this page, `page` and `has_more`. |
 | `GET /athletes/{name}/results` | Public | REST API | One athlete's results and stats by printed name. |
 | `GET /leaderboard` | Public | REST API | Parameters: `division`, `year`, `limit` (default 50, maximum 100). |
 | `GET /divisions`, `GET /seasons` | Public | REST API | Terms with results. |
@@ -220,7 +220,7 @@ Pass a literal directory path to `ResultsImporter::import_from_directory()`. The
 | `[pausatf_results]` | `event_id`, `year`, `type`, `division`, `limit` (100) | Core |
 | `[pausatf_athlete]` | `id`, `name` | Core |
 | `[pausatf_leaderboard]` | `division`, `year`, `limit` (25) | Core |
-| `[pausatf_search]` | none | Core |
+| `[pausatf_search]` | none | Core. The GET form accepts `athlete_search` (including single-character names), `club_search` and `athlete_page`. It shows 20 results per page and keeps the WordPress post page separate from the search page. Enter up to 255 characters for the athlete and 100 for the club. A club-only search requires at least two characters. With REST and JavaScript enabled, typing at least two characters offers name suggestions filtered by the current club. |
 | `[pausatf_results_table]` | `event_id`, `year`, `type`, `division`, `filterable`, `sortable`, `exportable` (all `true`), `per_page` (50) | Core |
 | `[pausatf_upcoming]`, `[pausatf_recent_results]` | `limit` (5), `type` | Core |
 | `[pausatf_club_profile]` | `id`, `name` | Core (needs Club Manager) |

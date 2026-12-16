@@ -78,6 +78,113 @@ final class PublicResultsTest extends TestCase {
         self::assertSame(1, $rows[0]['event_count']);
     }
 
+    private function render_search(array $params): string {
+        require_once __DIR__ . '/fixtures/search-doubles.php';
+        require_once __DIR__ . '/../public/class-shortcodes.php';
+        $previous = $_GET;
+        try {
+            $_GET = $params;
+            return \PAUSATF\Results\Shortcodes::instance()->render_search('');
+        } finally {
+            $_GET = $previous;
+        }
+    }
+
+    public function test_search_shortcode_supports_plain_links_and_literal_club_paging(): void {
+        global $wpdb;
+        for ($i = 1; $i <= 21; ++$i) {
+            $wpdb->db->exec(sprintf("INSERT INTO wp_pausatf_results (event_id,athlete_name,club)
+                VALUES (1,'Athlete %02d','A_100%%')", $i));
+        }
+        $params = ['page_id' => '7', 'page' => '3', 'athlete_search' => 'Athlete', 'club_search' => 'A_100%', 'other' => 'ignored'];
+        $first = $this->render_search($params);
+        self::assertSame(1, $wpdb->queries);
+        self::assertSame(20, substr_count($first, '<li>'));
+        self::assertSame(2, substr_count($first, 'name="page_id" value="7"'));
+        self::assertSame(2, substr_count($first, 'name="page" value="3"'));
+        self::assertStringNotContainsString('ignored', $first);
+        self::assertStringContainsString('name="athlete_page" value="2"', $first);
+        self::assertStringNotContainsString('Athlete 21', $first);
+        $last = $this->render_search($params + ['athlete_page' => '2']);
+        self::assertSame(2, $wpdb->queries);
+        self::assertSame(1, substr_count($last, '<li>'));
+        self::assertStringContainsString('Athlete 21</strong> &ndash; 1 event<', $last);
+        self::assertStringContainsString('name="athlete_page" value="1"', $last);
+        self::assertStringNotContainsString('Next page', $last);
+        self::assertSame(2, substr_count($last, 'name="page" value="3"'));
+        foreach (['0', '-1', 'two', ['3']] as $invalid) {
+            self::assertStringNotContainsString('name="page"', $this->render_search(['page' => $invalid]));
+        }
+        $club = $this->render_search(['club_search' => '_100%']);
+        self::assertStringContainsString('Alex Runner', $club);
+        self::assertStringNotContainsString('2 events', $club);
+    }
+
+    public function test_search_shortcode_rejects_bad_inputs_before_querying(): void {
+        global $wpdb;
+        $form = $this->render_search([]);
+        self::assertStringNotContainsString('role="alert"', $form);
+        foreach ([
+            ['club_search' => ['x']], ['athlete_search' => ['x']], ['club_search' => '界'],
+            ['athlete_search' => '   '], ['athlete_search' => str_repeat('界', 256)],
+            ['club_search' => str_repeat('a', 101)],
+            ['athlete_search' => 'Runner', 'athlete_page' => [1]],
+            ['athlete_search' => 'Runner', 'athlete_page' => '0'],
+            ['athlete_search' => 'Runner', 'athlete_page' => (string) PHP_INT_MAX],
+        ] as $params) {
+            self::assertStringContainsString('role="alert"', $this->render_search($params));
+        }
+        self::assertSame(0, $wpdb->queries);
+    }
+
+    public function test_search_limit_errors_identify_each_field_and_allow_unicode(): void {
+        global $wpdb;
+        $html = $this->render_search(['athlete_search' => str_repeat('界', 256), 'club_search' => str_repeat('𠮷', 101)]);
+        self::assertSame(0, $wpdb->queries);
+        self::assertSame(2, substr_count($html, 'aria-invalid="true"'));
+        $document = new \DOMDocument();
+        $document->loadHTML($html);
+        $xpath = new \DOMXPath($document);
+        foreach (['athlete_search' => '255', 'club_search' => '100'] as $key => $limit) {
+            $id = $xpath->evaluate("string(//input[@name='$key']/@aria-describedby)");
+            self::assertNotEmpty($id);
+            self::assertStringContainsString($limit, $xpath->evaluate("string(//*[@id='$id' and @role='alert'])"));
+        }
+        $valid = $this->render_search(['athlete_search' => str_repeat('界', 255), 'club_search' => str_repeat('𠮷', 100)]);
+        self::assertSame(1, $wpdb->queries);
+        self::assertStringNotContainsString('aria-invalid', $valid);
+        self::assertStringNotContainsString('maxlength=', $valid);
+    }
+
+    public function test_shortcode_retains_single_character_names_and_escapes_output(): void {
+        global $wpdb;
+        $wpdb->db->exec("INSERT INTO wp_pausatf_results (event_id,athlete_name,club)
+            VALUES (1,'界 O''Neil <team>', 'AB%20'), (4, '界 Other', 'AB%20')");
+        $html = $this->render_search(['athlete_search' => '界', 'club_search' => 'AB%20']);
+        self::assertStringContainsString('O&#039;Neil &lt;team&gt;', $html);
+        self::assertStringNotContainsString('Other', $html);
+        $html = $this->render_search(['athlete_search' => "O\\'Neil"]);
+        self::assertStringContainsString('value="O&#039;Neil"', $html);
+        self::assertSame(1, substr_count($html, '<li>'));
+    }
+
+    public function test_search_trims_only_the_edges_of_unicode_terms(): void {
+        $query = ['q' => "\u{FEFF}\u{00a0}Alex Runner\u{3000}", 'club' => "\u{3000}_100%\u{FEFF}"];
+        $data = RestAPI::instance()->search_athletes($this->request($query))->get_data();
+        self::assertSame(['Alex Runner'], array_column($data['athletes'], 'athlete_name'));
+    }
+
+    public function test_repeated_search_excludes_withdrawn_events(): void {
+        global $wpdb;
+        $request = $this->request(['q' => 'Alex']);
+        $response = RestAPI::instance()->search_athletes($request);
+        self::assertSame(1, $response->get_data()['count']);
+        self::assertSame('private, no-store', $response->get_headers()['Cache-Control']);
+        $wpdb->db->exec("UPDATE wp_posts SET post_status = 'draft' WHERE ID = 1");
+        self::assertSame(0, RestAPI::instance()->search_athletes($request)->get_data()['count']);
+        self::assertStringContainsString('No athletes found.', $this->render_search(['athlete_search' => 'Alex']));
+    }
+
     public function test_event_pages_preserve_ties_and_do_not_include_source_data(): void {
         $params = ['id' => 1, 'limit' => 2, 'division' => 'Open', 'q' => 'Run'];
         $api = RestAPI::instance();
@@ -150,6 +257,9 @@ final class PublicResultsTest extends TestCase {
         require_once __DIR__ . '/../includes/class-graphql-api.php';
         $shortcodes = \PAUSATF\Results\Shortcodes::instance();
         self::assertSame(4, substr_count($shortcodes->render_results([]), 'María Runner'));
+        self::assertSame($shortcodes->render_results([]), $shortcodes->render_results(''));
+        self::assertSame($shortcodes->render_athlete([]), $shortcodes->render_athlete(''));
+        self::assertSame($shortcodes->render_leaderboard([]), $shortcodes->render_leaderboard(''));
         self::assertStringContainsString('Event not found', $shortcodes->render_results(['event_id' => 5]));
         $graphql = new \PAUSATF\Results\GraphQLAPI();
         $execute = new \ReflectionMethod($graphql, 'execute_query');
@@ -160,7 +270,8 @@ final class PublicResultsTest extends TestCase {
     }
 
     public function test_short_or_blank_names_do_not_list_every_athlete(): void {
-        foreach ([[], ['q' => '   '], ['q' => 'é'], ['club' => ' A ']] as $params) {
+        foreach ([[], ['q' => '   '], ['q' => 'é'], ['club' => ' A '],
+            ['q' => "\u{00A0}\u{3000}"], ['club' => "\u{FEFF}A"]] as $params) {
             $response = RestAPI::instance()->search_athletes($this->request($params));
             self::assertSame(400, $response->get_status());
         }

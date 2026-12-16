@@ -37,17 +37,17 @@ class Shortcodes {
      * [pausatf_results event_id="123"]
      * [pausatf_results year="2024" type="xc"]
      *
-     * @param array<string, mixed> $atts Shortcode attributes.
+     * @param array<string, mixed>|string $atts Older WordPress versions can pass an empty string.
      * @return string Rendered HTML.
      */
-    public function render_results(array $atts): string {
+    public function render_results(array|string $atts = []): string {
         $atts = shortcode_atts([
             'event_id' => 0,
             'year' => '',
             'type' => '',
             'division' => '',
             'limit' => 100,
-        ], $atts);
+        ], is_array($atts) ? $atts : []);
 
         global $wpdb;
         $results_table = $wpdb->prefix . 'pausatf_results';
@@ -108,14 +108,14 @@ class Shortcodes {
      * [pausatf_athlete name="John Smith"]
      * [pausatf_athlete id="123"]
      *
-     * @param array<string, mixed> $atts Shortcode attributes.
+     * @param array<string, mixed>|string $atts Older WordPress versions can pass an empty string.
      * @return string Rendered HTML.
      */
-    public function render_athlete(array $atts): string {
+    public function render_athlete(array|string $atts = []): string {
         $atts = shortcode_atts([
             'id' => 0,
             'name' => '',
-        ], $atts);
+        ], is_array($atts) ? $atts : []);
 
         $athlete_db = new AthleteDatabase(public_only: true);
 
@@ -169,15 +169,15 @@ class Shortcodes {
      *
      * [pausatf_leaderboard division="Open" year="2024"]
      *
-     * @param array<string, mixed> $atts Shortcode attributes.
+     * @param array<string, mixed>|string $atts Older WordPress versions can pass an empty string.
      * @return string Rendered HTML.
      */
-    public function render_leaderboard(array $atts): string {
+    public function render_leaderboard(array|string $atts = []): string {
         $atts = shortcode_atts([
             'division' => '',
             'year' => '',
             'limit' => 25,
-        ], $atts);
+        ], is_array($atts) ? $atts : []);
 
         $athlete_db = new AthleteDatabase(public_only: true);
         $leaders = $athlete_db->get_leaderboard(
@@ -225,47 +225,112 @@ class Shortcodes {
      *
      * [pausatf_search]
      *
-     * @param array<string, mixed> $atts Shortcode attributes.
+     * @param array<string, mixed>|string $atts Older WordPress versions can pass an empty string.
      * @return string Rendered HTML.
      */
-    public function render_search(array $atts): string {
+    public function render_search(array|string $atts = []): string {
         $search_id = wp_unique_id('pausatf-athlete-search-');
+        wp_enqueue_style('pausatf-frontend');
+        if (class_exists(RestAPI::class, false)) {
+            wp_enqueue_script('pausatf-frontend');
+        }
+
+        // Read-only GET filters. Preserve literal percent sequences in printed names.
+        $name = self::search_field('athlete_search');
+        $club = self::search_field('club_search');
+        $page = filter_var($_GET['athlete_page'] ?? '1', FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => intdiv(PHP_INT_MAX, 500)],
+        ]);
+        $submitted = isset($_GET['athlete_search']) || isset($_GET['club_search']);
+        $result = $submitted ? PublicResults::athlete_page($name, $club, (int) $page, legacy_form: true) : null;
+        $errors = $result['errors'] ?? [];
+        $fields = [
+            'name' => ['athlete_search', __('Athlete name', 'pausatf-results'), $name, __('Up to 255 characters.', 'pausatf-results')],
+            'club' => ['club_search', __('Club', 'pausatf-results'), $club, __('Up to 100 characters. Use at least two when searching by club alone.', 'pausatf-results')],
+        ];
+
         ob_start();
         ?>
         <div class="pausatf-search">
-            <form method="get" action="">
-                <label class="screen-reader-text" for="<?php echo esc_attr($search_id); ?>"><?php esc_html_e('Athlete name', 'pausatf-results'); ?></label>
-                <input type="text" id="<?php echo esc_attr($search_id); ?>" name="athlete_search" placeholder="<?php esc_attr_e('Search athletes...', 'pausatf-results'); ?>"
-                       value="<?php echo esc_attr($_GET['athlete_search'] ?? ''); ?>">
+            <form method="get">
+                <?php self::search_route(); ?>
+                <?php foreach ($fields as $key => [$param, $label, $value, $hint]):
+                    $id = $key === 'name' ? $search_id : $search_id . '-club';
+                    ?>
+                    <div>
+                        <label for="<?php echo esc_attr($id); ?>"><?php echo esc_html($label); ?></label>
+                        <input type="text" id="<?php echo esc_attr($id); ?>" name="<?php echo esc_attr($param); ?>"
+                               <?php if ($key === 'name'): ?>class="pausatf-athlete-search"<?php endif; ?>
+                               <?php if (isset($errors[$key])): ?>aria-invalid="true"<?php endif; ?>
+                               aria-describedby="<?php echo esc_attr($id); ?>-help" value="<?php echo esc_attr($value ?? ''); ?>">
+                        <small id="<?php echo esc_attr($id); ?>-help"<?php if (isset($errors[$key])): ?> role="alert"<?php endif; ?>>
+                            <?php echo esc_html($errors[$key] ?? $hint); ?>
+                        </small>
+                    </div>
+                <?php endforeach; ?>
                 <button type="submit"><?php esc_html_e('Search', 'pausatf-results'); ?></button>
             </form>
-
-            <?php
-            if (!empty($_GET['athlete_search'])) {
-                $athlete_db = new AthleteDatabase(public_only: true);
-                $results = $athlete_db->search(sanitize_text_field($_GET['athlete_search']));
-
-                if ($results) {
-                    echo '<div class="pausatf-search-results">';
-                    echo '<h4>' . esc_html__('Search Results', 'pausatf-results') . '</h4>';
-                    echo '<ul>';
-                    foreach ($results as $athlete) {
-                        printf(
-                            '<li><strong>%s</strong> - %d events</li>',
-                            esc_html($athlete['athlete_name']),
-                            $athlete['event_count']
-                        );
-                    }
-                    echo '</ul>';
-                    echo '</div>';
-                } else {
-                    echo '<p>' . esc_html__('No athletes found.', 'pausatf-results') . '</p>';
-                }
-            }
-            ?>
+            <?php if (isset($errors['page'])): ?>
+                <p role="alert"><?php echo esc_html($errors['page']); ?></p>
+            <?php endif; ?>
+            <?php if (isset($result['athletes'])): ?>
+                <div class="pausatf-search-results">
+                    <h3><?php esc_html_e('Search Results', 'pausatf-results'); ?></h3>
+                    <?php if ($result['count'] === 0): ?>
+                        <p><?php esc_html_e('No athletes found.', 'pausatf-results'); ?></p>
+                    <?php else: ?>
+                        <ul>
+                            <?php foreach ($result['athletes'] as $athlete):
+                                $count = (int) $athlete['event_count'];
+                                // translators: %s is the number of distinct events.
+                                $events = sprintf(_n('%s event', '%s events', $count, 'pausatf-results'), number_format_i18n($count));
+                                ?>
+                                <li><strong><?php echo esc_html($athlete['athlete_name']); ?></strong> &ndash; <?php echo esc_html($events); ?></li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php endif; ?>
+                    <?php if ($result['page'] > 1 || $result['has_more']): ?>
+                        <form method="get">
+                            <?php self::search_route(); ?>
+                            <input type="hidden" name="athlete_search" value="<?php echo esc_attr($name ?? ''); ?>">
+                            <input type="hidden" name="club_search" value="<?php echo esc_attr($club ?? ''); ?>">
+                            <?php if ($result['page'] > 1): ?>
+                                <button name="athlete_page" value="<?php echo (int) $result['page'] - 1; ?>"><?php esc_html_e('Previous page', 'pausatf-results'); ?></button>
+                            <?php endif; ?>
+                            <?php
+                            // translators: %s is the current page number.
+                            echo esc_html(sprintf(__('Page %s', 'pausatf-results'), number_format_i18n($result['page'])));
+                            ?>
+                            <?php if ($result['has_more']): ?>
+                                <button name="athlete_page" value="<?php echo (int) $result['page'] + 1; ?>"><?php esc_html_e('Next page', 'pausatf-results'); ?></button>
+                            <?php endif; ?>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
         </div>
         <?php
         return ob_get_clean() ?: '';
+    }
+
+    private static function search_field(string $key): ?string {
+        $value = $_GET[$key] ?? '';
+        return is_string($value) ? trim(wp_unslash($value)) : null;
+    }
+
+    /** GET submissions replace the query string, including plain WordPress permalinks. */
+    private static function search_route(): void {
+        // WordPress uses page for a split post, separately from athlete_page.
+        $page = filter_var(self::search_field('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($page !== false) {
+            printf('<input type="hidden" name="page" value="%d">', $page);
+        }
+        foreach (['page_id', 'p', 'pagename', 'post_type', 'name', 'lang'] as $key) {
+            $value = self::search_field($key);
+            if ($value !== null && $value !== '') {
+                printf('<input type="hidden" name="%s" value="%s">', esc_attr($key), esc_attr($value));
+            }
+        }
     }
 
     /**
@@ -317,7 +382,5 @@ class Shortcodes {
     }
 }
 
-// Initialize
-add_action('init', function() {
-    Shortcodes::instance();
-});
+// This file loads during init. Register before WordPress renders the content.
+Shortcodes::instance();

@@ -50,6 +50,59 @@ final class PublicResults {
         return array_values(array_filter($posts, static fn($post) => self::is_public($post, $type)));
     }
 
+    /**
+     * Fetch one extra group so paging needs no second count query.
+     * The legacy GET form accepts single-character names. REST keeps its
+     * two-character minimum. Club-only searches always require two.
+     *
+     * @return array{athletes:list<array<string,mixed>>,count:int,page:int,has_more:bool}|array{errors:array<string,string>}
+     */
+    public static function athlete_page(
+        ?string $name,
+        ?string $club,
+        int $page,
+        int $limit = 20,
+        bool $legacy_form = false
+    ): array {
+        $errors = [];
+        if ($page < 1 || $page > intdiv(PHP_INT_MAX, 500) || $limit < 1) {
+            $errors['page'] = __('Invalid results page. Submit the search again to start on page one.', 'pausatf-results');
+        }
+        $name = self::search_term($name);
+        $club = self::search_term($club);
+        if ($name === null) {
+            $errors['name'] = __('Enter an athlete name as text.', 'pausatf-results');
+        } elseif (mb_strlen($name) > 255) {
+            $errors['name'] = __('Use 255 characters or fewer for the athlete name.', 'pausatf-results');
+        } elseif (!$legacy_form && $name !== '' && mb_strlen($name) < 2) {
+            $errors['name'] = __('Enter at least two characters for the athlete name.', 'pausatf-results');
+        }
+        if ($club === null) {
+            $errors['club'] = __('Enter a club name as text.', 'pausatf-results');
+        } elseif (mb_strlen($club) > 100) {
+            $errors['club'] = __('Use 100 characters or fewer for the club name.', 'pausatf-results');
+        } elseif ($name === '' && mb_strlen($club) < 2) {
+            $errors['club'] = __('Enter an athlete name or at least two characters of a club name.', 'pausatf-results');
+        }
+        if ($errors || $club === null || $name === null) {
+            return ['errors' => $errors];
+        }
+
+        $limit = min($limit, 50);
+        $results = (new AthleteDatabase(public_only: true))->search($name, $limit + 1, $club, ($page - 1) * $limit);
+        return [
+            'athletes' => array_slice($results, 0, $limit),
+            'count' => min(count($results), $limit),
+            'page' => $page,
+            'has_more' => count($results) > $limit,
+        ];
+    }
+
+    private static function search_term(?string $term): ?string {
+        // Match browser trimming, including non-breaking and ideographic spaces.
+        return $term === null ? null : preg_replace('/(?:\A[\s\x{FEFF}]+)|(?:[\s\x{FEFF}]+\z)/u', '', $term);
+    }
+
     /** Use alias r for result rows. Apply before grouping, sorting and paging. */
     public static function event_join(): string {
         global $wpdb;

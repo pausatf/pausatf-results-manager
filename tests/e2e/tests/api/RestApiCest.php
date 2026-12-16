@@ -70,6 +70,7 @@ class RestApiCest
         $I->sendGet('/wp-json/pausatf/v1/athletes/search', ['club' => 'Test Runners', 'page' => 2]);
         $I->seeResponseCodeIs(200);
         $I->seeResponseContainsJson(['athletes' => [], 'count' => 0, 'page' => 2, 'has_more' => false]);
+        $I->seeHttpHeader('Cache-Control', 'private, no-store');
     }
 
     public function filtersAndPagesPublishedResults(ApiTester $I): void
@@ -118,6 +119,8 @@ class RestApiCest
         $I->sendGet('/wp-json/pausatf/v1/events/0/results', ['page' => 0]);
         $I->seeResponseCodeIs(400);
         $I->sendGet('/wp-json/pausatf/v1/athletes/search', ['q' => 'Runner', 'limit' => -1]);
+        $I->seeResponseCodeIs(400);
+        $I->sendGet('/wp-json/pausatf/v1/athletes/search', ['club' => str_repeat('界', 101)]);
         $I->seeResponseCodeIs(400);
         $I->sendGet('/wp-json/pausatf/v1/athletes/search', ['q' => '  ']);
         $I->seeResponseCodeIs(400);
