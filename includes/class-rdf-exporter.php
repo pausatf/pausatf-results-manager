@@ -24,6 +24,8 @@ if (!defined('ABSPATH')) {
  * RDF Exporter class
  */
 class RDFExporter {
+    // Turtle and N-Triples have historically used full VoID IRIs.
+    private const VOID_NS = 'http://rdfs.org/ns/void#';
 
     /**
      * Namespace URIs for RDF vocabularies
@@ -164,7 +166,7 @@ class RDFExporter {
         $id = get_query_var('pausatf_rdf_id');
         $format = get_query_var('pausatf_rdf_format') ?: $this->detect_format();
 
-        $this->format = $format;
+        $this->format = is_string($format) ? $format : 'turtle';
 
         switch ($rdf_type) {
             case 'events':
@@ -240,7 +242,8 @@ class RDFExporter {
     private function output_rdf(string $content): void {
         header('Content-Type: ' . $this->get_content_type());
         header('Access-Control-Allow-Origin: *');
-        header('Cache-Control: public, max-age=3600');
+        header('Cache-Control: no-cache');
+        header('Vary: Accept', false);
         echo $content;
         exit;
     }
@@ -264,6 +267,11 @@ class RDFExporter {
      * Register REST API routes
      */
     public function register_rest_routes(): void {
+        $format = [
+            'type' => 'string',
+            'default' => 'turtle',
+            'enum' => ['turtle', 'rdfxml', 'jsonld', 'ntriples'],
+        ];
         register_rest_route('pausatf/v1', '/rdf/(?P<type>[a-z]+)', [
             'methods' => 'GET',
             'callback' => [$this, 'rest_get_rdf'],
@@ -275,18 +283,14 @@ class RDFExporter {
                         return in_array($param, ['events', 'athletes', 'results', 'ontology', 'void']);
                     },
                 ],
-                'format' => [
-                    'default' => 'turtle',
-                    'validate_callback' => function($param) {
-                        return in_array($param, ['turtle', 'rdfxml', 'jsonld', 'ntriples']);
-                    },
-                ],
+                'format' => $format,
             ],
         ]);
 
         register_rest_route('pausatf/v1', '/rdf/(?P<type>[a-z]+)/(?P<id>\d+)', [
             'methods' => 'GET',
             'callback' => [$this, 'rest_get_rdf_single'],
+            'args' => ['format' => $format],
             'permission_callback' => '__return_true',
         ]);
     }
@@ -322,7 +326,7 @@ class RDFExporter {
         }
 
         $response = new \WP_REST_Response($content);
-        $response->set_headers(['Content-Type' => $this->get_content_type()]);
+        $response->set_headers(['Content-Type' => $this->get_content_type(), 'Cache-Control' => 'no-cache']);
         return $response;
     }
 
@@ -355,7 +359,7 @@ class RDFExporter {
         }
 
         $response = new \WP_REST_Response($content);
-        $response->set_headers(['Content-Type' => $this->get_content_type()]);
+        $response->set_headers(['Content-Type' => $this->get_content_type(), 'Cache-Control' => 'no-cache']);
         return $response;
     }
 
@@ -372,16 +376,12 @@ class RDFExporter {
      * @return string RDF content
      */
     public function generate_events_rdf(): string {
-        $events = get_posts([
-            'post_type' => 'pausatf_event',
-            'posts_per_page' => -1,
-            'post_status' => 'publish',
-        ]);
+        $events = PublicResults::linked_posts('pausatf_event');
 
         $triples = [];
 
         foreach ($events as $event) {
-            $triples = array_merge($triples, $this->event_to_triples($event));
+            array_push($triples, ...$this->event_to_triples($event));
         }
 
         return $this->serialize_triples($triples);
@@ -403,9 +403,9 @@ class RDFExporter {
      * @return string RDF content
      */
     public function generate_event_rdf(int $id): string {
-        $event = get_post($id);
+        $event = PublicResults::post($id);
 
-        if (!$event || $event->post_type !== 'pausatf_event') {
+        if (!$event) {
             return '';
         }
 
@@ -413,14 +413,13 @@ class RDFExporter {
 
         // Include results for this event
         global $wpdb;
-        $table = $wpdb->prefix . 'pausatf_results';
         $results = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM $table WHERE event_id = %d ORDER BY place ASC",
+            PublicResults::linked_data_select() . ' WHERE r.event_id = %d ORDER BY r.place, r.id',
             $id
         ));
 
         foreach ($results as $result) {
-            $triples = array_merge($triples, $this->result_to_triples($result, $event));
+            array_push($triples, ...$this->result_to_triples($result));
         }
 
         return $this->serialize_triples($triples);
@@ -447,13 +446,13 @@ class RDFExporter {
         $triples[] = [$uri, 'dcterms:identifier', $this->literal((string) $event->ID)];
 
         // Date
-        $event_date = get_post_meta($event->ID, '_event_date', true);
-        if ($event_date) {
-            $triples[] = [$uri, 'schema:startDate', $this->literal($event_date, 'xsd:date')];
+        [$event_date, $datatype] = PublicResults::linked_data_date((int) $event->ID);
+        if ($event_date !== '') {
+            $triples[] = [$uri, 'schema:startDate', $this->literal($event_date, $datatype)];
         }
 
         // Location
-        $location = get_post_meta($event->ID, '_event_location', true);
+        $location = PublicResults::linked_data_location((int) $event->ID);
         if ($location) {
             $location_uri = $uri . '/location';
             $triples[] = [$uri, 'schema:location', $location_uri];
@@ -486,7 +485,7 @@ class RDFExporter {
         $org_uri = 'https://www.pausatf.org/#organization';
         $triples[] = [$uri, 'schema:organizer', $org_uri];
         $triples[] = [$org_uri, 'rdf:type', 'schema:SportsOrganization'];
-        $triples[] = [$org_uri, 'schema:name', $this->literal('Pennsylvania Association of USA Track & Field')];
+        $triples[] = [$org_uri, 'schema:name', $this->literal('Pacific Association USA Track & Field')];
 
         // Dublin Core metadata
         $triples[] = [$uri, 'dc:creator', $this->literal('PA-USATF')];
@@ -509,16 +508,12 @@ class RDFExporter {
      * @return string RDF content
      */
     public function generate_athletes_rdf(): string {
-        $athletes = get_posts([
-            'post_type' => 'pausatf_athlete',
-            'posts_per_page' => -1,
-            'post_status' => 'publish',
-        ]);
+        $athletes = PublicResults::linked_posts('pausatf_athlete');
 
         $triples = [];
 
         foreach ($athletes as $athlete) {
-            $triples = array_merge($triples, $this->athlete_to_triples($athlete));
+            array_push($triples, ...$this->athlete_to_triples($athlete));
         }
 
         return $this->serialize_triples($triples);
@@ -540,9 +535,9 @@ class RDFExporter {
      * @return string RDF content
      */
     public function generate_athlete_rdf(int $id): string {
-        $athlete = get_post($id);
+        $athlete = PublicResults::post($id, 'pausatf_athlete');
 
-        if (!$athlete || $athlete->post_type !== 'pausatf_athlete') {
+        if (!$athlete) {
             return '';
         }
 
@@ -550,21 +545,13 @@ class RDFExporter {
 
         // Include results for this athlete
         global $wpdb;
-        $table = $wpdb->prefix . 'pausatf_results';
         $results = $wpdb->get_results($wpdb->prepare(
-            "SELECT r.*, p.post_title as event_name
-             FROM $table r
-             LEFT JOIN {$wpdb->posts} p ON r.event_id = p.ID
-             WHERE r.athlete_id = %d
-             ORDER BY r.created_at DESC",
+            PublicResults::linked_data_select() . ' WHERE r.athlete_id = %d ORDER BY r.created_at DESC, r.id',
             $id
         ));
 
         foreach ($results as $result) {
-            $event = get_post($result->event_id);
-            if ($event) {
-                $triples = array_merge($triples, $this->result_to_triples($result, $event));
-            }
+            array_push($triples, ...$this->result_to_triples($result));
         }
 
         return $this->serialize_triples($triples);
@@ -612,12 +599,6 @@ class RDFExporter {
             $triples[] = [$uri, 'foaf:gender', $this->literal($gender)];
         }
 
-        // Birth year (not full date for privacy)
-        $birth_year = get_post_meta($athlete->ID, '_athlete_birth_year', true);
-        if ($birth_year) {
-            $triples[] = [$uri, 'pausatf:birthYear', $this->literal($birth_year, 'xsd:gYear')];
-        }
-
         // Club affiliation
         $club = get_post_meta($athlete->ID, '_athlete_club', true);
         if ($club) {
@@ -625,12 +606,6 @@ class RDFExporter {
             $triples[] = [$uri, 'schema:memberOf', $club_uri];
             $triples[] = [$club_uri, 'rdf:type', 'schema:SportsTeam'];
             $triples[] = [$club_uri, 'schema:name', $this->literal($club)];
-        }
-
-        // USATF membership
-        $usatf_number = get_post_meta($athlete->ID, '_usatf_membership', true);
-        if ($usatf_number) {
-            $triples[] = [$uri, 'usatf:membershipNumber', $this->literal($usatf_number)];
         }
 
         // Divisions
@@ -663,24 +638,14 @@ class RDFExporter {
      */
     public function generate_results_rdf(int $limit = 1000): string {
         global $wpdb;
-        $table = $wpdb->prefix . 'pausatf_results';
-
         $results = $wpdb->get_results($wpdb->prepare(
-            "SELECT r.*, p.post_title as event_name
-             FROM $table r
-             LEFT JOIN {$wpdb->posts} p ON r.event_id = p.ID
-             ORDER BY r.created_at DESC
-             LIMIT %d",
+            PublicResults::linked_data_select() . ' ORDER BY r.created_at DESC, r.id LIMIT %d',
             $limit
         ));
 
         $triples = [];
-
         foreach ($results as $result) {
-            $event = get_post($result->event_id);
-            if ($event) {
-                $triples = array_merge($triples, $this->result_to_triples($result, $event));
-            }
+            array_push($triples, ...$this->result_to_triples($result));
         }
 
         return $this->serialize_triples($triples);
@@ -703,37 +668,18 @@ class RDFExporter {
      */
     public function generate_result_rdf(int $id): string {
         global $wpdb;
-        $table = $wpdb->prefix . 'pausatf_results';
-
         $result = $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM $table WHERE id = %d",
+            PublicResults::linked_data_select() . ' WHERE r.id = %d',
             $id
         ));
 
-        if (!$result) {
-            return '';
-        }
-
-        $event = get_post($result->event_id);
-        if (!$event) {
-            return '';
-        }
-
-        $triples = $this->result_to_triples($result, $event);
-
-        return $this->serialize_triples($triples);
+        return $result ? $this->serialize_triples($this->result_to_triples($result)) : '';
     }
 
-    /**
-     * Convert result to RDF triples
-     *
-     * @param object $result Result object
-     * @param \WP_Post $event Event post
-     * @return array Array of triples
-     */
-    private function result_to_triples(object $result, \WP_Post $event): array {
+    /** Convert a published result to RDF triples. */
+    private function result_to_triples(object $result): array {
         $uri = $this->base_uri . 'results/' . $result->id;
-        $event_uri = $this->base_uri . 'events/' . $event->ID;
+        $event_uri = $this->base_uri . 'events/' . $result->event_id;
         $triples = [];
 
         // Type declarations
@@ -759,7 +705,7 @@ class RDFExporter {
         }
 
         // Division
-        if ($result->division) {
+        if ($result->division !== null && $result->division !== '') {
             $div_uri = $this->base_uri . 'divisions/' . sanitize_title($result->division);
             $triples[] = [$uri, 'pausatf:division', $div_uri];
             $triples[] = [$div_uri, 'rdf:type', 'pausatf:AgeDivision'];
@@ -797,12 +743,12 @@ class RDFExporter {
         }
 
         // Bib number
-        if ($result->bib) {
+        if ($result->bib !== null && $result->bib !== '') {
             $triples[] = [$uri, 'pausatf:bibNumber', $this->literal($result->bib)];
         }
 
         // Points (for scored events)
-        if ($result->points) {
+        if ($result->points !== null && $result->points !== '') {
             $triples[] = [$uri, 'pausatf:points', $this->literal((string) $result->points, 'xsd:decimal')];
         }
 
@@ -837,7 +783,7 @@ class RDFExporter {
         // Ontology metadata
         $triples[] = [$ont_uri, 'rdf:type', 'owl:Ontology'];
         $triples[] = [$ont_uri, 'rdfs:label', $this->literal('PA-USATF Results Ontology')];
-        $triples[] = [$ont_uri, 'rdfs:comment', $this->literal('Ontology for Pennsylvania Association of USA Track & Field competition results')];
+        $triples[] = [$ont_uri, 'rdfs:comment', $this->literal('Ontology for Pacific Association USA Track & Field competition results')];
         $triples[] = [$ont_uri, 'dcterms:creator', $this->literal('PA-USATF')];
         $triples[] = [$ont_uri, 'owl:versionInfo', $this->literal('1.0')];
 
@@ -923,7 +869,7 @@ class RDFExporter {
         // Dataset metadata
         $triples[] = [$dataset_uri, 'rdf:type', 'http://rdfs.org/ns/void#Dataset'];
         $triples[] = [$dataset_uri, 'dcterms:title', $this->literal('PA-USATF Competition Results')];
-        $triples[] = [$dataset_uri, 'dcterms:description', $this->literal('Competition results from Pennsylvania Association of USA Track & Field events')];
+        $triples[] = [$dataset_uri, 'dcterms:description', $this->literal('Competition results from Pacific Association USA Track & Field events')];
         $triples[] = [$dataset_uri, 'dcterms:publisher', $this->literal('PA-USATF')];
         $triples[] = [$dataset_uri, 'dcterms:license', $this->literal('https://creativecommons.org/licenses/by/4.0/')];
 
@@ -944,10 +890,13 @@ class RDFExporter {
 
         // Statistics
         global $wpdb;
-        $results_table = $wpdb->prefix . 'pausatf_results';
-        $result_count = $wpdb->get_var("SELECT COUNT(*) FROM $results_table");
-        $event_count = wp_count_posts('pausatf_event')->publish;
-        $athlete_count = wp_count_posts('pausatf_athlete')->publish;
+        $result_count = (int) $wpdb->get_var(
+            "SELECT COUNT(*) FROM {$wpdb->prefix}pausatf_results r " . PublicResults::event_join()
+        );
+        $count_sql = "SELECT COUNT(*) FROM {$wpdb->posts}
+            WHERE post_type = %s AND post_status = 'publish' AND LENGTH(post_password) = 0";
+        $event_count = (int) $wpdb->get_var($wpdb->prepare($count_sql, 'pausatf_event'));
+        $athlete_count = (int) $wpdb->get_var($wpdb->prepare($count_sql, 'pausatf_athlete'));
 
         $triples[] = [$dataset_uri, 'http://rdfs.org/ns/void#triples', $this->literal((string) (($result_count * 15) + ($event_count * 10) + ($athlete_count * 10)), 'xsd:integer')];
         $triples[] = [$dataset_uri, 'http://rdfs.org/ns/void#entities', $this->literal((string) ($result_count + $event_count + $athlete_count), 'xsd:integer')];
@@ -975,6 +924,10 @@ class RDFExporter {
      * @return array Literal array
      */
     private function literal(string $value, ?string $datatype = null, ?string $lang = null): array {
+        if ($datatype === 'xsd:dateTime') {
+            // WordPress and MySQL store local times with a space and no offset.
+            $value = str_replace(' ', 'T', $value);
+        }
         return [
             'type' => 'literal',
             'value' => $value,
@@ -1127,8 +1080,8 @@ class RDFExporter {
         $rdf = $doc->createElementNS(self::NAMESPACES['rdf'], 'rdf:RDF');
         $doc->appendChild($rdf);
 
-        // Add namespace declarations
-        foreach (self::NAMESPACES as $prefix => $uri) {
+        // XML element names require a prefix even for full VoID predicates.
+        foreach (self::NAMESPACES + ['void' => self::VOID_NS] as $prefix => $uri) {
             if ($prefix !== 'rdf') {
                 $rdf->setAttributeNS('http://www.w3.org/2000/xmlns/', "xmlns:{$prefix}", $uri);
             }
@@ -1150,7 +1103,7 @@ class RDFExporter {
             $types = array_filter($predicates, fn($p) => $p[0] === 'rdf:type');
             $main_type = !empty($types) ? reset($types)[1] : 'rdf:Description';
 
-            $element = $doc->createElement($this->compact_uri_for_xml($main_type));
+            $element = $doc->createElement($this->qualified_name($main_type));
             $element->setAttribute('rdf:about', $subject);
             $rdf->appendChild($element);
 
@@ -1159,7 +1112,7 @@ class RDFExporter {
                     continue; // Skip, already represented by element name
                 }
 
-                $pred_name = $this->compact_uri_for_xml($po[0]);
+                $pred_name = $this->qualified_name($po[0]);
                 $pred_element = $doc->createElement($pred_name);
 
                 $object = $po[1];
@@ -1190,16 +1143,7 @@ class RDFExporter {
      */
     private function serialize_jsonld(array $triples): string {
         // Build context
-        $context = [
-            '@base' => $this->base_uri,
-            'schema' => 'http://schema.org/',
-            'foaf' => 'http://xmlns.com/foaf/0.1/',
-            'dc' => 'http://purl.org/dc/elements/1.1/',
-            'dcterms' => 'http://purl.org/dc/terms/',
-            'pausatf' => 'https://www.pausatf.org/ontology/',
-            'usatf' => 'https://www.usatf.org/ontology/',
-            'skos' => 'http://www.w3.org/2004/02/skos/core#',
-        ];
+        $context = ['@base' => $this->base_uri, 'void' => self::VOID_NS] + self::NAMESPACES;
 
         // Group triples by subject
         $grouped = [];
@@ -1213,13 +1157,15 @@ class RDFExporter {
             $object = $triple[2];
 
             // Convert predicate to JSON-LD key
-            $key = $this->compact_uri($predicate);
+            $key = $this->qualified_name($predicate);
             if ($key === 'rdf:type') {
                 $key = '@type';
             }
 
-            // Convert object
-            if (is_array($object) && $object['type'] === 'literal') {
+            // A JSON-LD node type is an IRI string, not an embedded node.
+            if ($key === '@type') {
+                $value = $this->qualified_name($object);
+            } elseif (is_array($object) && $object['type'] === 'literal') {
                 if ($object['datatype'] && $object['datatype'] !== 'xsd:string') {
                     $value = [
                         '@value' => $object['value'],
@@ -1288,16 +1234,12 @@ class RDFExporter {
         return '<' . $uri . '>';
     }
 
-    /**
-     * Compact URI for XML element names
-     *
-     * @param string $uri URI to compact
-     * @return string Compacted URI suitable for XML
-     */
-    private function compact_uri_for_xml(string $uri): string {
-        $compact = $this->compact_uri($uri);
-        // Remove angle brackets if present
-        return trim($compact, '<>');
+    /** XML names and JSON-LD terms cannot use Turtle's angle-bracket notation. */
+    private function qualified_name(string $uri): string {
+        if (str_starts_with($uri, self::VOID_NS)) {
+            return 'void:' . substr($uri, strlen(self::VOID_NS));
+        }
+        return trim($this->compact_uri($uri), '<>');
     }
 
     /**
@@ -1375,37 +1317,25 @@ class RDFExporter {
         $triples = array_merge($triples, $this->ontology_triples());
 
         // Add all events
-        $events = get_posts([
-            'post_type' => 'pausatf_event',
-            'posts_per_page' => -1,
-            'post_status' => 'publish',
-        ]);
+        $events = PublicResults::linked_posts('pausatf_event');
 
         foreach ($events as $event) {
-            $triples = array_merge($triples, $this->event_to_triples($event));
+            array_push($triples, ...$this->event_to_triples($event));
         }
 
         // Add all athletes
-        $athletes = get_posts([
-            'post_type' => 'pausatf_athlete',
-            'posts_per_page' => -1,
-            'post_status' => 'publish',
-        ]);
+        $athletes = PublicResults::linked_posts('pausatf_athlete');
 
         foreach ($athletes as $athlete) {
-            $triples = array_merge($triples, $this->athlete_to_triples($athlete));
+            array_push($triples, ...$this->athlete_to_triples($athlete));
         }
 
         // Add all results
         global $wpdb;
-        $table = $wpdb->prefix . 'pausatf_results';
-        $results = $wpdb->get_results("SELECT * FROM $table ORDER BY created_at DESC");
+        $results = $wpdb->get_results(PublicResults::linked_data_select() . ' ORDER BY r.created_at DESC, r.id');
 
         foreach ($results as $result) {
-            $event = get_post($result->event_id);
-            if ($event) {
-                $triples = array_merge($triples, $this->result_to_triples($result, $event));
-            }
+            array_push($triples, ...$this->result_to_triples($result));
         }
 
         return $this->serialize_triples($triples);

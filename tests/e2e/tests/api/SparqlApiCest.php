@@ -20,6 +20,7 @@ class SparqlApiCest
         $I->haveHttpHeader('Accept', 'application/sparql-results+json');
         $I->sendGet('/wp-json/pausatf/v1/sparql', ['query' => 'ASK { ?s ?p ?o }']);
         $I->seeResponseCodeIsSuccessful();
+        $I->assertStringContainsString('no-cache', $I->grabHttpHeader('Cache-Control'));
     }
 
     public function canExecuteSelectQuery(ApiTester $I): void
@@ -247,5 +248,16 @@ class SparqlApiCest
         $I->sendPost('/wp-json/pausatf/v1/sparql', ['query' => '']);
 
         $I->seeResponseCodeIs(400);
+    }
+
+    public function rejectsNonStringParameters(ApiTester $I): void
+    {
+        $I->haveHttpHeader('Content-Type', 'application/x-www-form-urlencoded');
+        $query = 'ASK { ?s ?p ?o }';
+        foreach ([['query' => [$query]], ['query' => $query, 'format' => ['json']]] as $params) {
+            $I->sendPost('/wp-json/pausatf/v1/sparql', $params);
+            $I->seeResponseCodeIs(400);
+            $I->seeResponseIsJson();
+        }
     }
 }
