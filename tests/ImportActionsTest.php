@@ -19,7 +19,7 @@ namespace {
         }
     }
     if (!function_exists('esc_url_raw')) {
-        function esc_url_raw($url, $allowed) {
+        function esc_url_raw($url, $allowed = ['http', 'https']) {
             // WordPress URL sanitization alone also permits relative paths.
             return str_starts_with($url, '/') || in_array(parse_url($url, PHP_URL_SCHEME), $allowed, true) ? $url : '';
         }
