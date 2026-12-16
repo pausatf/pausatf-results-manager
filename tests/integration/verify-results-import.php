@@ -524,10 +524,42 @@ foreach ([1, 2] as $runner) {
     $athletes[] = $athlete;
     check_import($wpdb->insert($wpdb->prefix . 'pausatf_results', [
         'event_id' => $fixed_id, 'athlete_name' => 'Claim Fixture', 'athlete_id' => $athlete,
-        'place' => 10 + $runner, 'time_seconds' => 1200 + $runner, 'time_display' => '20:0' . $runner,
+        'club' => 'Local Fixture', 'place' => 10 + $runner, 'time_seconds' => 1200 + $runner, 'time_display' => '20:0' . $runner,
         'raw_data' => wp_json_encode(['printed' => 'Claim Fixture', 'place' => 10 + $runner]),
     ]) === 1, 'Unable to seed namesake result.');
 }
+
+// The standalone test site has no Membership plugin to register the directory.
+check_import(class_exists(\PAUSATF\Results\ClubManager::class, false) && shortcode_exists('pausatf_club_profile'),
+    'Club feature did not load.');
+\PAUSATF\Results\ClubManager::instance()->register_post_type();
+check_import(post_type_exists('pausatf_club'), 'Club fixture registration failed.');
+foreach (['draft', 'publish'] as $status) {
+    $club_id = wp_insert_post(['post_type' => 'pausatf_club', 'post_title' => 'Local Fixture', 'post_status' => $status], true);
+    check_import(is_int($club_id) && $club_id > 0, 'Unable to create club fixture.');
+}
+$card = do_shortcode('[pausatf_club_profile name="Local Fixture"]');
+check_import($card === do_shortcode('[pausatf_club_profile id="' . $club_id . '"]')
+    && substr_count($card, 'Claim Fixture') === 2 && str_contains($card, '>2</strong>'), 'Club namesake count changed.');
+
+$manager = \PAUSATF\Results\ClubManager::instance();
+$format_title = static fn($title) => 'Formatted ' . $title;
+add_filter('the_title', $format_title);
+try {
+    check_import(count($manager->get_club_members($club_id)) === 2
+        && (int) $manager->get_club_stats($club_id)['total_athletes'] === 2
+        && count($manager->get_club_results($club_id)) === 2, 'A display filter changed club matching.');
+} finally {
+    remove_filter('the_title', $format_title);
+}
+$upper = wp_insert_post(['post_type' => 'pausatf_club', 'post_title' => 'LOCAL FIXTURE', 'post_status' => 'publish'], true);
+check_import($manager->public_club_id('LOCAL FIXTURE') === $upper, 'A case variant hid the matching club.');
+check_import($manager->get_club_members($upper) === [] && $manager->get_club_results($upper) === []
+    && (int) $manager->get_club_stats($upper)['total_athletes'] === 0
+    && !str_contains(do_shortcode('[pausatf_club_profile name="LOCAL FIXTURE"]'), 'Claim Fixture'),
+    'Two directory clubs that differ in case shared the same performances.');
+check_import(count($manager->get_club_members($club_id)) === 2, 'The original club lost its results.');
+
 $claim_rows = static fn(): array => $wpdb->get_results($wpdb->prepare(
     "SELECT * FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d ORDER BY id", $fixed_id
 ), ARRAY_A);

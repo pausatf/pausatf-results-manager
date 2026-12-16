@@ -138,6 +138,48 @@ class ResultsTableCest
         $I->dontSee('Older', '.pausatf-search [role="listbox"]');
     }
 
+    public function clubProfileHandlesNamesakesAndNarrowScreens(AcceptanceTester $I): void
+    {
+        $club = 'Club ' . bin2hex(random_bytes(4));
+        $date = gmdate('Y-m-d H:i:s', time() - 60);
+        $I->haveInDatabase('wp_posts', [
+            'post_type' => 'pausatf_club', 'post_status' => 'publish', 'post_title' => $club,
+            'post_name' => str_replace(' ', '-', $club), 'post_date' => $date, 'post_date_gmt' => $date,
+            'post_modified' => $date, 'post_modified_gmt' => $date, 'post_content' => '',
+            'post_excerpt' => '', 'post_content_filtered' => '', 'to_ping' => '', 'pinged' => '',
+        ]);
+        [$page, $event] = $this->createPage($I, '[pausatf_club_profile name="' . $club . '"]');
+        $name = 'Álex-' . str_repeat('R', 72);
+        foreach (range(1, 12) as $place) {
+            $I->haveInDatabase('wp_pausatf_results', [
+                'event_id' => $event, 'athlete_id' => $place, 'club' => $club, 'place' => $place,
+                'athlete_name' => $place <= 2 ? $name : 'Zulu ' . $place,
+                'points' => $place === 1 ? '1.25' : '0.00',
+            ]);
+        }
+        $I->resizeWindow(360, 720);
+        try {
+            $I->amOnPage('/?page_id=' . $page);
+            $I->waitForText($club, 10, '.pausatf-club-profile');
+            $I->seeNumberOfElements('.pausatf-member-list li', 10);
+            $I->see($name, '.pausatf-member-list li:nth-child(1)');
+            $I->see($name, '.pausatf-member-list li:nth-child(2)');
+            $I->see('12', '.pausatf-club-stats dd');
+            $I->seeNumberOfElements('.pausatf-club-stats dt', 4);
+            $I->see('1.25', '.pausatf-club-stats');
+            $I->waitForJS(<<<'JS'
+                const panel = document.querySelector('.pausatf-club-profile');
+                panel.style.maxWidth = '320px';
+                const list = panel.querySelector('.pausatf-member-list');
+                const meta = list.querySelector('.pausatf-meta');
+                return panel.scrollWidth <= panel.clientWidth + 1 &&
+                    getComputedStyle(meta).color === getComputedStyle(meta.parentElement).color;
+                JS, 3);
+        } finally {
+            $I->resizeWindow(1920, 1080);
+        }
+    }
+
     public function narrowSearchSubmitsWhileSuggestionsAreOpen(AcceptanceTester $I): void
     {
         [$page, $event] = $this->createPage($I, '[pausatf_search]');

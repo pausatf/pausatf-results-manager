@@ -25,12 +25,12 @@ final class PublicResultsTest extends TestCase {
         }
         $db = new \Pdo\Sqlite('sqlite::memory:');
         $db->createFunction('LEFT', static fn($v, $n) => $v === null ? null : substr($v, 0, $n), 2);
-        $db->exec("CREATE TABLE wp_posts (ID INTEGER PRIMARY KEY, post_type TEXT, post_title TEXT, post_status TEXT, post_password TEXT);
+        $db->exec("CREATE TABLE wp_posts (ID INTEGER PRIMARY KEY, post_type TEXT, post_title TEXT COLLATE NOCASE, post_status TEXT, post_password TEXT);
             INSERT INTO wp_posts VALUES
             (1,'pausatf_event','First','publish',''), (2,'pausatf_event','Second','publish',''),
             (3,'pausatf_event','Draft','draft',''), (4,'pausatf_event','Closed','private',''),
             (5,'pausatf_event','Protected','publish','set'), (6,'page','Other','publish','');
-            CREATE TABLE wp_postmeta (post_id INTEGER, meta_key TEXT, meta_value TEXT);
+            CREATE TABLE wp_postmeta (meta_id INTEGER PRIMARY KEY, post_id INTEGER, meta_key TEXT, meta_value TEXT);
             CREATE TABLE wp_pausatf_results (id INTEGER PRIMARY KEY, event_id INTEGER, athlete_id INTEGER,
                 athlete_name TEXT, athlete_age INTEGER, club TEXT, division TEXT, place INTEGER, points INTEGER,
                 raw_data TEXT DEFAULT 'source', time_seconds INTEGER, payout INTEGER, sex TEXT, sex_listed TEXT,
@@ -242,6 +242,96 @@ final class PublicResultsTest extends TestCase {
             self::assertNull($row['raw_data']);
             self::assertNull($row['sex_listed']);
         }
+    }
+
+    #[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
+    public function test_club_feature_can_be_disabled(): void {
+        require_once __DIR__ . '/fixtures/download-doubles.php';
+        require_once __DIR__ . '/../public/class-frontend-display.php';
+        $html = \PAUSATF\Results\FrontendDisplay::instance()->render_club_profile(['id' => '1']);
+        self::assertStringContainsString('unavailable', $html);
+        self::assertSame(0, $GLOBALS['wpdb']->queries);
+    }
+
+    public function test_club_registration_respects_the_directory_owner(): void {
+        require_once __DIR__ . '/fixtures/club-wordpress.php';
+        require_once __DIR__ . '/../includes/class-club-manager.php';
+        $clubs = \PAUSATF\Results\ClubManager::instance();
+        $GLOBALS['club_types']['pausatf_club'] = ['owner' => 'membership'];
+        $clubs->register_post_type();
+        self::assertSame(['owner' => 'membership'], $GLOBALS['club_types']['pausatf_club']);
+        self::assertArrayNotHasKey('pausatf_region', $GLOBALS['club_taxonomies'] ?? []);
+        unset($GLOBALS['club_types']['pausatf_club']);
+        $clubs->register_post_type();
+        self::assertSame('clubs', $GLOBALS['club_types']['pausatf_club']['rewrite']['slug']);
+        self::assertSame('pausatf_club', $GLOBALS['club_taxonomies']['pausatf_region'][0]);
+    }
+
+    public function test_club_card_uses_the_public_exact_title_and_limits_only_the_preview(): void {
+        require_once __DIR__ . '/fixtures/download-doubles.php';
+        require_once __DIR__ . '/fixtures/club-wordpress.php';
+        require_once __DIR__ . '/../includes/class-club-manager.php';
+        require_once __DIR__ . '/../public/class-frontend-display.php';
+        $display = \PAUSATF\Results\FrontendDisplay::instance();
+        $db = $GLOBALS['wpdb']->db;
+        $db->exec("INSERT INTO wp_posts VALUES
+            (20,'pausatf_club','A_100%','draft',''), (21,'pausatf_club','A_100%','publish','set'),
+            (22,'pausatf_club','A_100%','publish',''), (23,'pausatf_club','','publish','');
+            INSERT INTO wp_postmeta(post_id,meta_key,meta_value) VALUES (1,'_pausatf_event_date','1999-01-01');
+            INSERT INTO wp_pausatf_results (event_id,athlete_id,athlete_name,club,place,points) VALUES
+            (2,10,'María Runner','A_100%',2,1.25), (1,11,'María Runner','A_100%',0,1),
+            (1,NULL,'María Runner','A_100%',5,1), (1,NULL,'<Alex>','A_100%',6,0),
+            (3,11,'Not visible','A_100%',1,100)");
+        for ($i = 0; $i < 12; ++$i) {
+            $db->exec("INSERT INTO wp_pausatf_results (event_id,athlete_name,club) VALUES (1,'Z$i','A_100%')");
+        }
+        $html = $display->render_club_profile(['name' => 'A_100%']);
+        self::assertSame(10, substr_count($html, '<li>'));
+        self::assertStringContainsString('>17</strong>', $html);
+        self::assertStringContainsString('>12.25</strong>', $html);
+        self::assertStringContainsString('2 events', $html);
+        self::assertStringContainsString('1 event<', $html);
+        self::assertStringContainsString('&lt;Alex&gt;', $html);
+        self::assertSame(3, substr_count($html, 'María Runner'));
+        self::assertSame($html, $display->render_club_profile(['id' => '22']));
+        self::assertSame($html, $display->render_club_profile(['id' => '0022']));
+        self::assertStringContainsString('LIMIT 10', $GLOBALS['wpdb']->last_query);
+        foreach ([0, 1, 20, 21, 23, -22, '22x', [22]] as $id) {
+            self::assertStringNotContainsString('pausatf-club-profile', $display->render_club_profile(['id' => $id]));
+        }
+        self::assertSame($display->render_club_profile(''), $display->render_club_profile([]));
+        $clubs = \PAUSATF\Results\ClubManager::instance();
+        $members = $clubs->get_club_members(22);
+        self::assertCount(17, $members);
+        self::assertSame('1999-01-01', $members[0]['last_event_date']);
+        self::assertSame(4, $clubs->get_club_stats(22)['total_podiums']);
+    }
+
+    public function test_club_title_prefers_literal_match_and_uses_local_competition_day(): void {
+        require_once __DIR__ . '/../includes/class-club-manager.php';
+        $db = $GLOBALS['wpdb']->db;
+        $db->exec("INSERT INTO wp_posts VALUES
+            (20,'pausatf_club','Run & Walk','publish',''), (21,'pausatf_club','RUN & WALK','publish',''),
+            (22,'pausatf_club','B','draft','');
+            INSERT INTO wp_postmeta(post_id,meta_key,meta_value) VALUES
+            (1,'_pausatf_event_start','2025-05-05T00:15:00Z'),
+            (1,'_pausatf_event_start','2029-04-16'), (1,'_pausatf_event_timezone','America/Los_Angeles'),
+            (2,'_pausatf_event_date','2025-05-03');
+            UPDATE wp_pausatf_results SET club = 'Run & Walk' WHERE id IN (1,2,3,6,7,8,9,10)");
+        $clubs = \PAUSATF\Results\ClubManager::instance();
+        self::assertSame(21, $clubs->public_club_id('RUN & WALK'));
+        self::assertSame(20, $clubs->public_club_id('Run & Walk'));
+        self::assertSame([], $clubs->get_club_members(22));
+        self::assertSame([], $clubs->get_club_stats(22));
+        $members = $clubs->get_club_members(20);
+        self::assertCount(1, $members);
+        self::assertSame(2, $members[0]['event_count']);
+        self::assertSame('2025-05-04', $members[0]['last_event_date']);
+        $history = $clubs->get_club_results(20);
+        self::assertSame([1,2,3], array_column($history, 'id'));
+        self::assertSame(['2025-05-04','2025-05-04','2025-05-03'], array_column($history, 'event_date'));
+        self::assertSame([1], array_column($clubs->get_club_results(20, 1), 'id'));
+        self::assertSame([], $clubs->get_club_results(22));
     }
 
     public function test_club_summary_and_member_totals_use_public_events(): void {

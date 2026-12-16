@@ -419,72 +419,75 @@ class FrontendDisplay {
      *
      * [pausatf_club_profile id="123"]
      * [pausatf_club_profile name="West Valley Track Club"]
+     *
+     * @param array<string,mixed>|string $atts Shortcode attributes.
      */
-    public function render_club_profile(array $atts): string {
-        wp_enqueue_style('pausatf-frontend');
+    public function render_club_profile(array|string $atts = []): string {
+        if (!class_exists(ClubManager::class, false)) {
+            return '<p>' . esc_html__('Club profiles are unavailable.', 'pausatf-results') . '</p>';
+        }
 
-        $atts = shortcode_atts([
-            'id' => 0,
-            'name' => '',
-        ], $atts);
-
-        $club_manager = ClubManager::instance();
-
-        if ($atts['id']) {
-            $club_id = absint($atts['id']);
-        } elseif ($atts['name']) {
-            $club = get_page_by_title($atts['name'], OBJECT, 'pausatf_club');
-            $club_id = $club ? $club->ID : 0;
+        $atts = shortcode_atts(['id' => 0, 'name' => ''], is_array($atts) ? $atts : []);
+        $manager = ClubManager::instance();
+        $name = is_string($atts['name']) ? trim($atts['name']) : '';
+        if (!empty($atts['id'])) {
+            $id = is_string($atts['id']) ? ltrim(trim($atts['id']), '0') : $atts['id'];
+            $club_id = PublicResults::unique_id([$id]) ?? 0;
+        } elseif ($name !== '') {
+            $club_id = $manager->public_club_id($name);
         } else {
-            return '<p>Please specify club id or name</p>';
+            return '<p>' . esc_html__('Please specify a club ID or name.', 'pausatf-results') . '</p>';
         }
 
         $club = PublicResults::post($club_id, 'pausatf_club');
-        if (!$club) {
+        if (!$club || trim($club->post_title) === '') {
             return '<p>' . esc_html__('Club not found.', 'pausatf-results') . '</p>';
         }
 
-        $stats = $club_manager->get_club_stats($club_id);
-        $members = $club_manager->get_club_members($club_id);
+        wp_enqueue_style('pausatf-frontend');
+        ['stats' => $stats, 'members' => $members] = $manager->profile($club->post_title);
+        $labels = [
+            'total_athletes' => __('Athletes', 'pausatf-results'),
+            'events_participated' => __('Events', 'pausatf-results'),
+            'total_wins' => __('Wins', 'pausatf-results'),
+            'total_points' => __('Points', 'pausatf-results'),
+        ];
 
         ob_start();
         ?>
         <div class="pausatf-club-profile">
-            <h3><?php echo esc_html($club->post_title); ?></h3>
+            <h2><?php echo esc_html($club->post_title); ?></h2>
 
-            <div class="pausatf-club-stats">
-                <div class="pausatf-stat">
-                    <strong><?php echo number_format($stats['total_athletes'] ?? 0); ?></strong>
-                    <span>Athletes</span>
-                </div>
-                <div class="pausatf-stat">
-                    <strong><?php echo number_format($stats['events_participated'] ?? 0); ?></strong>
-                    <span>Events</span>
-                </div>
-                <div class="pausatf-stat">
-                    <strong><?php echo number_format($stats['total_wins'] ?? 0); ?></strong>
-                    <span>Wins</span>
-                </div>
-                <div class="pausatf-stat">
-                    <strong><?php echo number_format($stats['total_points'] ?? 0, 0); ?></strong>
-                    <span>Points</span>
-                </div>
-            </div>
+            <dl class="pausatf-club-stats">
+                <?php foreach ($labels as $key => $label) :
+                    $number = (float) ($stats[$key] ?? 0);
+                    ?>
+                    <div class="pausatf-stat">
+                        <dt><?php echo esc_html($label); ?></dt>
+                        <dd><strong><?php echo esc_html(number_format_i18n($number, floor($number) === $number ? 0 : 2)); ?></strong></dd>
+                    </div>
+                <?php endforeach; ?>
+            </dl>
 
             <?php if (!empty($members)) : ?>
-                <h4>Top Athletes</h4>
+                <h3><?php esc_html_e('Top Athletes', 'pausatf-results'); ?></h3>
                 <ul class="pausatf-member-list">
-                    <?php foreach (array_slice($members, 0, 10) as $member) : ?>
+                    <?php foreach ($members as $member) :
+                        $count = (int) $member['event_count'];
+                        ?>
                         <li>
                             <?php echo esc_html($member['athlete_name']); ?>
-                            <span class="pausatf-meta"><?php echo $member['event_count']; ?> events</span>
+                            <span class="pausatf-meta"><?php
+                                /* translators: %s: number of events for this athlete. */
+                                echo esc_html(sprintf(_n('%s event', '%s events', $count, 'pausatf-results'), number_format_i18n($count)));
+                            ?></span>
                         </li>
                     <?php endforeach; ?>
                 </ul>
             <?php endif; ?>
         </div>
         <?php
-        return ob_get_clean();
+        return (string) ob_get_clean();
     }
 
     /**

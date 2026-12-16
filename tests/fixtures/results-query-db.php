@@ -12,7 +12,12 @@ final class PublicResultsWpdb {
     public string $postmeta = 'wp_postmeta';
     public string $usermeta = 'wp_usermeta';
 
-    public function __construct(public \PDO $db) {}
+    public function __construct(public \PDO $db) {
+        // SQLite before 3.44 lacks CONCAT. Club grouping passes non-null fields.
+        if ($db instanceof \Pdo\Sqlite && version_compare($db->getAttribute(\PDO::ATTR_SERVER_VERSION), '3.44', '<')) {
+            $db->createFunction('concat', static fn(...$values) => implode('', $values));
+        }
+    }
 
     public function esc_like(string $term): string {
         return addcslashes($term, '_%\\');

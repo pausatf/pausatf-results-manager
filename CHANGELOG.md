@@ -11,6 +11,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 ### Fixed
 
 - Directory imports now read the selected folder literally, including brackets in its name. They distinguish missing folders from empty folders and preserve the CLI execution limit.
+- Club profiles read published PAUSATF Membership entries, separate namesakes with different athlete IDs and fetch only the ten displayed athletes.
 - [Fixed-width HTML imports](docs/reference.md#fixed-width-html-results) preserve international names, displayed marks and decoded source lines across sections. A malformed numbered row stops the import before replacement.
 - [Athlinks history](docs/reference.md#athlinks-history) checks every page and compares complete result IDs. Retrying an import preserves corrected rows and only adds new performances. A failed race leaves the sync timestamp unchanged.
 - [RunSignup imports](docs/reference.md#runsignup-imports) use the selected event date and a single public result set. They check all pages before publication and keep separate editions and distances distinct.
