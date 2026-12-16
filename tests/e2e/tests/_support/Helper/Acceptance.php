@@ -34,12 +34,7 @@ class Acceptance extends Module
             'meta_key' => 'wp_capabilities',
             'meta_value' => serialize(['race_director' => true]),
         ]);
-        $browser = $this->getModule('WebDriver');
-        $browser->amOnPage('/wp-login.php');
-        $browser->fillField('#user_login', $name);
-        $browser->fillField('#user_pass', $password);
-        $browser->click('#wp-submit');
-        $browser->waitForElement('#wpadminbar', 10);
+        $this->submitLogin($name, $password);
         return $this->director;
     }
 
@@ -87,13 +82,24 @@ class Acceptance extends Module
      */
     public function loginAsAdmin(): void
     {
-        $I = $this->getModule('WebDriver');
+        $this->submitLogin(getenv('WP_ADMIN_USERNAME') ?: 'admin', getenv('WP_ADMIN_PASSWORD') ?: 'admin');
+    }
 
-        $I->amOnPage('/wp-login.php');
-        $I->fillField('#user_login', getenv('WP_ADMIN_USERNAME') ?: 'admin');
-        $I->fillField('#user_pass', getenv('WP_ADMIN_PASSWORD') ?: 'admin');
-        $I->click('#wp-submit');
-        $I->waitForElement('#wpadminbar', 10);
+    private function submitLogin(string $name, string $password): void
+    {
+        $browser = $this->getModule('WebDriver');
+        $browser->amOnPage('/wp-login.php');
+        $browser->waitForJS('return document.readyState === "complete"', 30);
+        $browser->waitForElementVisible('#user_pass', 10);
+        // WordPress selects the username after a delay. Set both fields and
+        // submit the real form in one browser task so focus cannot interrupt typing.
+        $browser->executeJS(
+            'document.querySelector("#user_login").value = arguments[0];'
+            . 'document.querySelector("#user_pass").value = arguments[1];'
+            . 'document.querySelector("#loginform").requestSubmit(document.querySelector("#wp-submit"));',
+            [$name, $password]
+        );
+        $browser->waitForElement('#wpadminbar', 10);
     }
 
     /**
