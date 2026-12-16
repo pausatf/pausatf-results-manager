@@ -206,8 +206,10 @@ final class PublicResultsTest extends TestCase {
         require_once __DIR__ . '/../includes/class-graphql-api.php';
         require_once __DIR__ . '/../includes/class-data-exporter.php';
         $GLOBALS['wpdb']->db->exec("UPDATE wp_pausatf_results SET place = NULL WHERE id IN (1, 2);
-            UPDATE wp_pausatf_results SET place = 2 WHERE id = 4");
-        $expected = [5, 4, 1, 2];
+            UPDATE wp_pausatf_results SET place = 2 WHERE id = 4;
+            INSERT INTO wp_pausatf_results (id,event_id,athlete_name,division,place) VALUES
+                (11,1,'Masters DNF','Masters',0)");
+        $expected = [5, 4, 1, 2, 11];
 
         $results = RestAPI::instance()->get_event_results($this->request(['id' => 1, 'limit' => 10]))->get_data();
         self::assertSame($expected, array_column($results['results'], 'id'));
@@ -219,7 +221,7 @@ final class PublicResultsTest extends TestCase {
 
         $export = new \ReflectionMethod(\PAUSATF\Results\DataExporter::class, 'get_export_data');
         $exporter = (new \ReflectionClass(\PAUSATF\Results\DataExporter::class))->newInstanceWithoutConstructor();
-        self::assertSame([1, 2, null, null], array_column($export->invoke($exporter, 1), 'place'));
+        self::assertSame([1, 2, null, null, 0], array_column($export->invoke($exporter, 1), 'place'));
 
         // Masters has no placed finisher, so Open is the first division.
         self::assertSame(['Open', 'Masters'], \PAUSATF\Results\PublicResults::table_summary(1, '')['divisions']);

@@ -10,8 +10,8 @@ if (!defined('ABSPATH')) {
 }
 
 final class PublicResults {
-    /** Finishing order. Rows without a place, such as DNF, come last. */
-    public const PLACE_ORDER = 'r.place IS NULL, r.place, r.id';
+    /** Finishing order. Legacy zero-place and NULL rows, such as DNF, come last. */
+    public const PLACE_ORDER = 'r.place IS NULL OR r.place <= 0, r.place, r.id';
 
     private const PUBLIC_EVENT = "p.post_type = 'pausatf_event' AND p.post_status = 'publish' AND LENGTH(p.post_password) = 0";
 
@@ -209,7 +209,9 @@ final class PublicResults {
     public static function table_summary(int $event_id, string $division): array {
         [$from, $params] = self::row_query($event_id, $division, '', '');
         $groups = self::select_rows(
-            "SELECT r.division, COUNT(*) AS total $from GROUP BY r.division ORDER BY MIN(r.place) IS NULL, MIN(r.place), MIN(r.id)",
+            "SELECT r.division, COUNT(*) AS total $from GROUP BY r.division
+                ORDER BY MIN(CASE WHEN r.place > 0 THEN r.place END) IS NULL,
+                    MIN(CASE WHEN r.place > 0 THEN r.place END), MIN(r.id)",
             $params
         );
         $divisions = [];
