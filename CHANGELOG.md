@@ -11,6 +11,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 ### Fixed
 
 - Directory imports now read the selected folder literally, including brackets in its name. They distinguish missing folders from empty folders and preserve the CLI execution limit.
+- The [Race Director Portal](docs/reference.md#director-portal) now supports draft submission, event renaming, result uploads and event navigation from the dashboard and shortcode.
 - [Director uploads](docs/reference.md#director-uploads) now apply HTML and Hy-Tek results to the selected event. The importer checks all supported ZIP entries before saving. Relay results require separate review.
 - HTML and canonical imports replace an event's rows in one InnoDB transaction. An empty HTML table, a numbered finisher without a name, or a failed database write no longer counts as a completed import. See [import recovery](docs/reference.md#import-recovery).
 - Calendar updates with missing or empty results preserve the stored rows and count. Canonical imports check dates, row types, storage limits and repeated identified rows before updating the event. Multi-day race times can exceed 72 hours.

@@ -116,6 +116,16 @@ Use UTF-8 text with a header and one record per performance. The delimiter can b
 
 The repository writes `_pausatf_result_count` in the results transaction and invalidates the post meta cache after commit. Integrations should use `pausatf_results_imported` for completed imports. The importer sends WordPress post-write actions for count changes. Pre-write metadata filters and actions cannot run inside this transaction.
 
+### Director portal
+
+Open **RD Portal** in the WordPress dashboard or use a page with `[pausatf_rd_portal]`. Keep this personalized page out of shared full-page caches. The dashboard lists your published events, pending submissions and drafts. The totals come from stored results. A pending upload appears only when the importer links it to one of your events.
+
+Select **Save as draft** to keep an event for later or **Submit for review** to request publication. Use **Edit** to rename a draft or pending event. For published events this opens the WordPress editor if you have access. Ask an editor for date, course or calendar changes. This keeps PAUSATF Site's calendar fields intact.
+
+The forms work without JavaScript. With JavaScript, use **Event year** and **Event status** to narrow the list, then **Previous events** or **Next events** to move ten at a time. Choose **Upload** beside an event to select it in the form. Uploads require `upload_files` as well as the director capability. Only enabled formats appear.
+
+The three authenticated `pausatf_rd_*` actions accept POST through `admin-post.php` for forms and `admin-ajax.php` for JSON. Include the matching hidden nonce from the current form. Reload before editing if another user has changed a draft. The AJAX create response retains `message`, `event_id` and `status`.
+
 ### Director uploads
 
 Choose one of your events and check its date before uploading. The portal reads the temporary file directly. Keep your original file separately. The server upload limit and a 10 MB portal limit both apply. CSV, HTML and Hy-Tek uploads append by default. **Replace existing results** requires a complete file and discards the previous live rows. Back up the event first. The portal preserves the event title, public URL and publication status.
