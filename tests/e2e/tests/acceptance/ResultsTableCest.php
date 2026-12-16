@@ -358,6 +358,13 @@ class ResultsTableCest
             'event_id' => $event, 'athlete_name' => 'Open Runner', 'place' => 1,
         ]);
         $I->amOnPage('/?page_id=' . $page);
+        $I->seeElement('.pausatf-table-scroll[role="region"][aria-labelledby] table');
+        $I->executeJS("document.querySelector('.pausatf-table-scroll').style.width = '160px'");
+        $I->waitForElement('.pausatf-table-scroll[tabindex="0"]', 5);
+        $I->pressKey('.pausatf-table-scroll', WebDriverKeys::ARROW_RIGHT);
+        $I->waitForJS("return document.querySelector('.pausatf-table-scroll').scrollLeft > 0", 5);
+        $I->executeJS("document.querySelector('.pausatf-table-scroll').style.removeProperty('width')");
+        $I->waitForElementNotVisible('.pausatf-table-scroll[tabindex]', 5);
         $url = $I->grabAttributeFrom('a[href*="pausatf_export=pdf"]', 'href');
         $I->amOnPage('/?' . parse_url($url, PHP_URL_QUERY));
         $I->seeElement('.results-scroll[aria-labelledby="results-caption"] table');

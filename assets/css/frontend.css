@@ -323,7 +323,7 @@
 }
 
 /* Keep every result column available to keyboard and touch users. */
-.pausatf-table-scroll,
+.pausatf-table-scroll[tabindex],
 .pausatf-results-table {
     max-width: 100%;
     overflow-x: auto;

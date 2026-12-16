@@ -265,7 +265,7 @@ class FrontendDisplay {
                 <span class="pausatf-total-count"><?php echo (int) $summary['total']; ?></span>
             </div>
 
-            <div class="pausatf-table-scroll" tabindex="0" role="region" aria-labelledby="<?php echo esc_attr($table_id); ?>-caption">
+            <div class="pausatf-table-scroll" role="region" aria-labelledby="<?php echo esc_attr($table_id); ?>-caption">
                 <table class="pausatf-table <?php echo $sortable ? 'pausatf-sortable' : ''; ?>" id="<?php echo esc_attr($table_id); ?>">
                     <caption id="<?php echo esc_attr($table_id); ?>-caption"><?php
                         echo esc_html($event->post_title . ($fixed !== '' ? ' – ' . $fixed : ''));

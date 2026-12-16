@@ -121,6 +121,9 @@ class ResultsTable {
         this.#table = container.querySelector('.pausatf-table');
         this.#countDisplay = container.querySelector('.pausatf-visible-count');
 
+        const region = container.querySelector('.pausatf-table-scroll');
+        if (region && this.#table) this.#observeOverflow(region);
+
         // Never sort or filter a single server page as though it were the whole event.
         if (container.dataset.paged === '1') {
             const pages = container.querySelector('.pausatf-pagination');
@@ -131,6 +134,25 @@ class ResultsTable {
             }
         } else if (this.#table) {
             this.#init();
+        }
+    }
+
+    #observeOverflow(region) {
+        // Leave scrolling to the document without scripting.
+        const update = () => {
+            if (this.#table.scrollWidth > region.clientWidth) {
+                region.tabIndex = 0;
+            } else {
+                region.removeAttribute('tabindex');
+            }
+        };
+        update();
+        if ('ResizeObserver' in window) {
+            const observer = new ResizeObserver(update);
+            observer.observe(region);
+            observer.observe(this.#table);
+        } else {
+            window.addEventListener('resize', update);
         }
     }
 
@@ -166,7 +188,7 @@ class ResultsTable {
     #refresh() {
         cancelTableRefresh(this.#container);
         if (this.#container.dataset.remote === '1') {
-            refreshRows(
+            void refreshRows(
                 this.#container,
                 this.#container.querySelector('[data-filter="division"]')?.value ?? '',
                 this.#container.querySelector('[data-filter="search"]')?.value.trim() ?? ''
