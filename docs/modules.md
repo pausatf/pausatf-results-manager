@@ -4,7 +4,11 @@ Results Manager (RM) is a set of features behind toggles. Core results import an
 
 ## Features
 
-Toggle them under **PAUSATF Results > Settings > Features**. The choice is stored in the option `pausatf_features`. A feature that depends on another cannot work without it. Changing a toggle can need a page reload, and a newly enabled feature that owns tables creates them on the next `admin_init` or through **Settings > Tools > Repair Database Tables**.
+Open **PAUSATF Results > Settings > Features**. Use Enter or Space to expand a category and Space to change a checkbox. With JavaScript enabled, selecting a feature also selects its dependencies. Clearing a dependency clears the features that need it. Without JavaScript, check the listed requirements yourself. If any are missing, the form explains what to change and keeps the previous settings.
+
+Choose **Save Feature Settings** to store the choices in `pausatf_features`. Bulk actions affect only the available checkboxes. For example, if PHP temporarily lacks GD, saving leaves the certificate preference intact. This also preserves add-ons that depend on an unavailable feature. If someone has saved a newer selection, reload the page and apply your changes again.
+
+Reload after saving to load the selected features. A newly enabled feature that owns tables creates them on the next `admin_init` or through **Settings > Tools > Repair Database Tables**.
 
 | Feature ID | Default | Needs | What it provides |
 | --- | --- | --- | --- |

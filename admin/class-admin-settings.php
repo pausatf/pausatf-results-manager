@@ -38,6 +38,60 @@ class AdminSettings {
         add_action('wp_ajax_pausatf_delete_all', [self::class, 'ajax_delete_all']);
     }
 
+    /** Bind the form to the saved preferences and the controls this server can display. */
+    public static function feature_revision(): string {
+        $values = [get_option('pausatf_features', []), FeatureManager::feature_controls()];
+        return wp_hash(wp_get_session_token() . "\0" . serialize($values), 'nonce');
+    }
+
+    /**
+     * @param array<string, mixed> $input Slashed form data.
+     * @return array{type: string, message: string}
+     */
+    public static function save_features(array $input): array {
+        if (!current_user_can('manage_options') || !is_string($input['_wpnonce'] ?? null)
+            || !wp_verify_nonce($input['_wpnonce'], 'pausatf_features')) {
+            return ['type' => 'error', 'message' => __('Could not verify this request. Reload the page and try again.', 'pausatf-results')];
+        }
+        return self::save_options($input, self::apply_feature_changes(...));
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array{type: string, message: string}
+     */
+    private static function apply_feature_changes(array $input): array {
+        $values = $input['features'] ?? null;
+        $controls = FeatureManager::feature_controls();
+        $fixed = array_filter($controls, static fn($toggleable) => !$toggleable);
+        if (!is_array($values) || !is_string($input['feature_revision'] ?? null)
+            || !hash_equals(self::feature_revision(), $input['feature_revision'])
+            || array_diff_key($values, $controls) || array_diff_key($fixed, $values)
+            || array_filter($values, static fn($value) => $value !== '1')) {
+            return ['type' => 'error', 'message' => __('The feature list changed or the submission was incomplete. Reload the page and try again.', 'pausatf-results')];
+        }
+
+        // Only rendered checkboxes can indicate an intentional opt-out by omission.
+        $states = FeatureManager::sanitize_features($values + array_fill_keys(array_keys($controls), false));
+        $effective = FeatureManager::resolve_states($states);
+        foreach (array_keys($values) as $id) {
+            foreach (FeatureManager::get_dependencies($id) as $dependency) {
+                if (empty($effective[$dependency])) {
+                    /* translators: 1: Selected feature. 2: Required feature. */
+                    return ['type' => 'error', 'message' => sprintf(__('%1$s requires %2$s. No changes were saved.', 'pausatf-results'),
+                        FeatureManager::get_feature($id)['name'] ?? $id,
+                        FeatureManager::get_feature($dependency)['name'] ?? $dependency)];
+                }
+            }
+        }
+        update_option('pausatf_features', $states);
+        FeatureManager::clear_cache();
+        if (get_option('pausatf_features') !== $states) {
+            return ['type' => 'error', 'message' => __('Could not save feature settings. Review the current values and try again.', 'pausatf-results')];
+        }
+        return ['type' => 'success', 'message' => __('Feature settings saved. Reload the page to load the selected features.', 'pausatf-results')];
+    }
+
     /** @return array<string, string> */
     public static function sync_frequencies(): array {
         return [
@@ -146,12 +200,23 @@ class AdminSettings {
             return ['type' => 'error', 'message' => __('Could not verify this request. Reload the page and try again.', 'pausatf-results')];
         }
 
+        return self::save_options($input, self::apply_integration_changes(...));
+    }
+
+    /**
+     * Feature and provider forms both depend on the active feature list.
+     *
+     * @param array<string, mixed> $input
+     * @param callable(array<string, mixed>): array{type: string, message: string, field?: string} $apply
+     * @return array{type: string, message: string, field?: string}
+     */
+    private static function save_options(array $input, callable $apply): array {
         // Serialize form saves across requests. MySQL lets the same connection re-enter a lock.
         global $wpdb;
         static $busy = false;
         $lock = 'pausatf-options-' . substr(hash('sha256', (defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->options), 0, 48);
         if ($busy || (int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock)) !== 1) {
-            return ['type' => 'error', 'message' => __('Integration settings are being updated. Reload the page and try again.', 'pausatf-results')];
+            return ['type' => 'error', 'message' => __('Settings are being updated. Reload the page and try again.', 'pausatf-results')];
         }
         $busy = true;
         try {
@@ -159,7 +224,8 @@ class AdminSettings {
             foreach (['alloptions', 'notoptions', 'pausatf_features'] as $key) {
                 wp_cache_delete($key, 'options');
             }
-            return self::apply_integration_changes($input);
+            FeatureManager::clear_cache();
+            return $apply($input);
         } finally {
             $busy = false;
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));

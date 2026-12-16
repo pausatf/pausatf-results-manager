@@ -38,6 +38,12 @@ function update_option($name, $value, $autoload = null) {
         return false;
     }
     $previous = get_option($name);
+    if (isset($GLOBALS['settings_sanitize'][$name])) {
+        $value = $GLOBALS['settings_sanitize'][$name]($value);
+        if ($previous === false) {
+            $value = $GLOBALS['settings_sanitize'][$name]($value);
+        }
+    }
     if ($value === $previous) {
         return false;
     }
@@ -47,6 +53,10 @@ function update_option($name, $value, $autoload = null) {
         $callback();
     }
     return true;
+}
+
+function register_setting($option_group, $option_name, $args = []) {
+    $GLOBALS['settings_sanitize'][$option_name] = $args['sanitize_callback'] ?? null;
 }
 
 function wp_parse_args($args, $defaults) {
@@ -80,6 +90,14 @@ function wp_create_nonce($action) {
 
 function wp_verify_nonce($nonce, $action) {
     return wp_create_nonce($action) === $nonce;
+}
+
+function checked($checked, $current = true, $display = true) {
+    $attribute = (string) $checked === (string) $current ? ' checked="checked"' : '';
+    if ($display) {
+        echo $attribute;
+    }
+    return $attribute;
 }
 
 function wp_nonce_field($action = -1, $name = '_wpnonce', $referer = true, $display = true) {

@@ -10,6 +10,7 @@ use PAUSATF\Results\AthleteClaim;
 use PAUSATF\Results\AthleteDashboard;
 use PAUSATF\Results\PublicResults;
 use PAUSATF\Results\EventSummaryCache;
+use PAUSATF\Results\FeatureManager;
 use PAUSATF\Results\CSVImporter;
 use PAUSATF\Results\Integrations\HyTekImporter;
 use PAUSATF\Results\Storage\ResultCorrections;
@@ -1114,6 +1115,51 @@ try {
     wp_clear_scheduled_hook($sync, [42]);
     remove_filter('pre_http_request', $serve_listing, 10);
     wp_set_current_user($administrator);
+}
+// Exercise the real option filter, including a registered extension outside the form.
+check_import(get_option('pausatf_features', null) === null, 'Expected a fresh feature option.');
+FeatureManager::register_feature('fixture_extension', []);
+FeatureManager::register_settings();
+try {
+    check_import(FeatureManager::disable_feature('fixture_extension'), 'Extension preference was rejected.');
+    $request = [
+        '_wpnonce' => wp_create_nonce('pausatf_features'),
+        'feature_revision' => AdminSettings::feature_revision(),
+        'features' => ['core_results' => '1', 'core_athletes' => '1', 'webhooks' => '1'],
+    ];
+    $prior = get_option('pausatf_features');
+    $writer = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+    try {
+        check_import((int) $writer->get_var($writer->prepare('SELECT GET_LOCK(%s, 0)', $settings_lock)) === 1,
+            'Could not simulate concurrent feature submission.');
+        check_import(AdminSettings::save_features($request)['type'] === 'error' && get_option('pausatf_features') === $prior,
+            'Competing settings save was not respected.');
+    } finally {
+        $writer->get_var($writer->prepare('SELECT RELEASE_LOCK(%s)', $settings_lock));
+        $writer->close();
+    }
+    // Commit a second administrator's choice after this request has read the previous value.
+    $newer = ['ranking_system' => false] + $prior;
+    $writer = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+    try {
+        check_import($writer->update($wpdb->options, ['option_value' => maybe_serialize($newer)],
+            ['option_name' => 'pausatf_features']) === 1, 'Could not stage a newer feature selection.');
+    } finally {
+        $writer->close();
+    }
+    check_import(AdminSettings::save_features($request)['type'] === 'error' && get_option('pausatf_features') === $newer
+        && !FeatureManager::is_enabled('ranking_system'), 'Stale feature save lost the newer settings.');
+    $request['feature_revision'] = AdminSettings::feature_revision();
+    check_import(AdminSettings::save_features($request)['type'] === 'success', 'Feature form failed to save.');
+    check_import(FeatureManager::is_enabled('webhooks') && !FeatureManager::is_enabled('rest_api')
+        && !FeatureManager::is_enabled('fixture_extension'), 'Settings filter lost a hidden or unchecked preference.');
+    unset($request['features']['webhooks']);
+    check_import(AdminSettings::save_features($request)['type'] === 'error' && FeatureManager::is_enabled('webhooks'),
+        'Stale form changed a feature.');
+} finally {
+    unregister_setting('pausatf_features', 'pausatf_features');
+    delete_option('pausatf_features');
+    FeatureManager::clear_cache();
 }
 
 // The upload form supplies only a filename. A renamed retry has the same bytes.
