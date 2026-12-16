@@ -30,7 +30,7 @@ class AthleteDashboard {
      * Enqueue dashboard assets
      */
     public function enqueue_assets(): void {
-        if (is_page() && has_shortcode(get_post()->post_content ?? '', 'pausatf_athlete_dashboard')) {
+        if (is_page() && has_shortcode(get_post(null)->post_content ?? '', 'pausatf_athlete_dashboard')) {
             wp_enqueue_style(
                 'pausatf-dashboard',
                 PAUSATF_RESULTS_URL . 'assets/css/dashboard.css',
