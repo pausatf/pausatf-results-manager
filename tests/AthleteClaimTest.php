@@ -26,10 +26,12 @@ final class AthleteClaimTest extends TestCase {
         require __DIR__ . '/../includes/class-event-date.php';
         require __DIR__ . '/../includes/class-athlete-database.php';
         require __DIR__ . '/../public/class-shortcodes.php';
+        require __DIR__ . '/../includes/storage/class-results-repository.php';
         require __DIR__ . '/../includes/class-athlete-claim.php';
         require __DIR__ . '/../includes/class-athlete-dashboard.php';
         $db = new \Pdo\Sqlite('sqlite::memory:');
         $db->createFunction('LEFT', static fn($s, $n) => $s === null ? null : substr($s, 0, $n), 2);
+        $db->createFunction('IS_FREE_LOCK', static fn() => (int) empty($GLOBALS['locked']), 1);
         $db->createFunction('GET_LOCK', static function () {
             if (!empty($GLOBALS['locked'])) {
                 return 0;

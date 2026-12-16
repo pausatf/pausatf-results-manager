@@ -107,20 +107,25 @@ final class ResultCorrections {
     }
 
     /**
-     * Delete All can leave Site-owned posts behind after resetting result IDs.
-     * Check the journals before the first destructive statement.
+     * During reset, read current journals on the connection holding the event
+     * locks. A reconnecting wpdb read could silently lose those locks.
+     *
+     * @param \mysqli|null $connection
      */
-    public static function deletion_blocked(): bool {
+    public static function deletion_blocked(?object $connection = null): bool {
         global $wpdb;
         try {
-            $events = $wpdb->get_col($wpdb->prepare(
-                "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s", self::META
-            ));
-            if ($wpdb->last_error !== '') {
+            /** @var \mysqli $db */
+            $db = $connection ?? $wpdb->dbh;
+            $events = $db->execute_query(
+                "SELECT post_id FROM `{$wpdb->postmeta}` WHERE meta_key = ?" . ($connection ? ' FOR UPDATE' : ''),
+                [self::META]
+            );
+            if (!is_object($events)) {
                 return true;
             }
-            foreach ($events as $event) {
-                if (array_filter(self::journal($wpdb->dbh, (int) $event, false)['active'])) {
+            foreach (array_unique(array_column($events->fetch_all(MYSQLI_ASSOC), 'post_id')) as $event) {
+                if (array_filter(self::journal($db, (int) $event, $connection !== null)['active'])) {
                     return true;
                 }
             }

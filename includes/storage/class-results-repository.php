@@ -52,6 +52,9 @@ class ResultsRepository {
      * @return int|\WP_Error Event ID or error
      */
     public function store_event(ParsedResults $parsed, array $metadata = []): int|\WP_Error {
+        if (self::reset_pending()) {
+            return new \WP_Error('reset_pending', __('Cannot import during a results reset. Please try again later.', 'pausatf-results'));
+        }
         $existing_id = self::find_by_uid($parsed, $metadata) ?? $this->find_existing_event($parsed, $metadata);
 
         $post_data = [
@@ -123,6 +126,9 @@ class ResultsRepository {
     public function replace_event_results(
         array $post, array|ParsedResults $source, callable $set_terms, bool $new_only = false
     ): int|\WP_Error {
+        if (self::reset_pending()) {
+            return new \WP_Error('reset_pending', __('Cannot import during a results reset. Please try again later.', 'pausatf-results'));
+        }
         if ($new_only && isset($post['ID'])) {
             return new \WP_Error('existing_event', __('Background imports require a new event.', 'pausatf-results'));
         }
@@ -1099,6 +1105,37 @@ class ResultsRepository {
         return $wpdb->get_results($wpdb->prepare($sql, $params), ARRAY_A);
     }
 
+    /** @internal Shared with the account and profile writers during reset. */
+    public static function claim_lock(): string {
+        global $wpdb;
+        return 'pausatf-claims-' . substr(hash('sha256', (defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->usermeta), 0, 48);
+    }
+
+    /** @internal */
+    public static function bulk_lock(): string {
+        global $wpdb;
+        return 'pausatf-bulk-' . substr(hash('sha256', (defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->posts), 0, 48);
+    }
+
+    /** @internal One reset per database and WordPress site. */
+    public static function reset_lock(): string {
+        global $wpdb;
+        return 'pausatf-reset-' . substr(hash('sha256', (defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->prefix), 0, 48);
+    }
+
+    /** Check before creating import logs or posts, then again under the event lock. */
+    public static function reset_pending(): bool {
+        global $wpdb;
+        try {
+            /** @var \mysqli $db */
+            $db = $wpdb->dbh;
+            $gate = $db->execute_query('SELECT IS_FREE_LOCK(?) AS available', [self::reset_lock()]);
+            return !is_object($gate) || (int) ($gate->fetch_assoc()['available'] ?? 0) !== 1;
+        } catch (\Throwable) {
+            return true;
+        }
+    }
+
     /**
      * Serialize imports, deletes and corrections for one event. The callback must
      * only use the captured handle. wpdb can reconnect and replay on autocommit.
@@ -1136,6 +1173,11 @@ class ResultsRepository {
                 $director === null ? [$event_id] : [$event_id, $director]
             );
             if (!is_object($post) || !$post->fetch_assoc()) {
+                throw new \RuntimeException();
+            }
+            // Check after taking the event lock. A reset must first obtain every
+            // event lock and keeps its named lock through WordPress post cleanup.
+            if ($wpdb->dbh !== $connection || self::reset_pending()) {
                 throw new \RuntimeException();
             }
             $write($connection);
@@ -1188,6 +1230,9 @@ class ResultsRepository {
      */
     public function log_import(array $data): int {
         global $wpdb;
+        if (self::reset_pending()) {
+            return 0;
+        }
 
         $wpdb->insert(
             $this->imports_table,

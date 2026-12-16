@@ -11,7 +11,8 @@ function get_current_user_id() { return 17; }
 function wp_cache_delete(...$args) { $GLOBALS['notifications'][] = $args; }
 function do_action(...$args) { $GLOBALS['notifications'][] = $args; }
 
-final class CorrectionDb {
+class CorrectionDb {
+    public bool $reset_busy = false;
     public string $prefix = 'wp_';
     public string $posts = 'wp_posts';
     public string $postmeta = 'wp_postmeta';
@@ -30,6 +31,9 @@ final class CorrectionDb {
 
     public function __construct(public \PDO $db) {
         $this->dbh = $this;
+        if ($db instanceof \Pdo\Sqlite) {
+            $db->createFunction('IS_FREE_LOCK', fn($key) => (int) !$this->reset_busy);
+        }
     }
 
     public function prepare(string $sql, string $table): string {
@@ -40,7 +44,7 @@ final class CorrectionDb {
         return $table === $this->fail ? 'MyISAM' : 'InnoDB';
     }
 
-    public function query(string $sql): bool {
+    public function query(string $sql): bool|object {
         if ($this->fail === $sql) {
             return false;
         }

@@ -13,11 +13,12 @@ use PAUSATF\Results\AthleteDatabase;
 use PAUSATF\Results\EventSummaryCache;
 use PAUSATF\Results\FeatureManager;
 use PAUSATF\Results\SyncScheduler;
-use PAUSATF\Results\Storage\ResultCorrections;
 
 if (!defined('ABSPATH')) {
     exit;
 }
+
+require_once __DIR__ . '/class-results-reset.php';
 
 /**
  * Admin Settings class
@@ -335,10 +336,8 @@ class AdminSettings {
 
     /**
      * Verify AJAX nonce
-     *
-     * @return true
      */
-    private static function verify_nonce(): true {
+    private static function verify_nonce(): void {
         if (!is_string($_POST['_wpnonce'] ?? null) || !wp_verify_nonce($_POST['_wpnonce'], 'pausatf_ajax')) {
             wp_send_json_error(__('Security check failed.', 'pausatf-results'));
         }
@@ -346,17 +345,13 @@ class AdminSettings {
         if (!current_user_can('manage_options')) {
             wp_send_json_error(__('Permission denied.', 'pausatf-results'));
         }
-
-        return true;
     }
 
     /**
      * Bulk create athlete profiles
      */
     public static function ajax_bulk_create_athletes(): void {
-        if (!self::verify_nonce()) {
-            return;
-        }
+        self::verify_nonce();
 
         $type = get_post_type_object('pausatf_athlete');
         if (!$type || !current_user_can($type->cap->create_posts) || !current_user_can($type->cap->publish_posts)) {
@@ -398,9 +393,7 @@ class AdminSettings {
      * Scan for potential records
      */
     public static function ajax_scan_records(): void {
-        if (!self::verify_nonce()) {
-            return;
-        }
+        self::verify_nonce();
 
         if (!FeatureManager::is_enabled('records_database')) {
             wp_send_json_error(__('Records Database feature is not enabled.', 'pausatf-results'));
@@ -424,9 +417,7 @@ class AdminSettings {
      * Regenerate all rankings
      */
     public static function ajax_regenerate_rankings(): void {
-        if (!self::verify_nonce()) {
-            return;
-        }
+        self::verify_nonce();
 
         if (!FeatureManager::is_enabled('ranking_system')) {
             wp_send_json_error(__('Ranking System feature is not enabled.', 'pausatf-results'));
@@ -454,9 +445,7 @@ class AdminSettings {
      * Repair database tables
      */
     public static function ajax_repair_tables(): void {
-        if (!self::verify_nonce()) {
-            return;
-        }
+        self::verify_nonce();
 
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
@@ -551,13 +540,12 @@ class AdminSettings {
      * Clear event summaries and Results Manager transient rows.
      */
     public static function ajax_clear_cache(): void {
-        if (!self::verify_nonce()) {
-            return;
-        }
-
-        self::delete_transients();
+        self::verify_nonce();
 
         EventSummaryCache::clear();
+        if (!self::delete_transients()) {
+            wp_send_json_error(__('Could not clear all Results Manager database transients.', 'pausatf-results'));
+        }
 
         wp_send_json_success([
             'message' => __('Cleared event summaries and Results Manager database transients.', 'pausatf-results'),
@@ -585,83 +573,57 @@ class AdminSettings {
     /** Transients RM sets (USATF membership lookups, certificate rate limits). PAUSATF Site also uses pausatf_ transients. */
     public const TRANSIENT_PREFIXES = ['pausatf_usatf_', 'pausatf_cert_gen_'];
 
-    /**
-     * Delete all data
-     */
     public static function ajax_delete_all(): void {
-        if (!self::verify_nonce()) {
-            return;
+        self::verify_nonce();
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            wp_send_json_error(__('Use the Delete All Results Data button to confirm this operation.', 'pausatf-results'));
         }
 
         $deleted = self::delete_all_data();
         if (!empty($deleted['blocked'])) {
             wp_send_json_error(__('Review active corrections and verify correction history before deleting results.', 'pausatf-results'));
-            return;
+        }
+        if (isset($deleted['failure'])) {
+            wp_send_json_error(match ($deleted['failure']) {
+                'claims' => __('Review and unlink claimed athlete profiles before resetting results. No data was deleted.', 'pausatf-results'),
+                'busy' => __('Another operation is in progress. No reset started.', 'pausatf-results'),
+                'tables' => __('The table reset stopped before commit. Check database access, table engines and active writers.', 'pausatf-results'),
+                'posts' => __('The tables were emptied. WordPress post cleanup stopped. Check remaining posts and the backup before continuing.', 'pausatf-results'),
+                'cache' => __('The reset finished but cache cleanup failed. Check Results Manager caches.', 'pausatf-results'),
+                default => __('The reset outcome is uncertain. Check the database and backup before trying again.', 'pausatf-results'),
+            });
         }
 
         wp_send_json_success([
-            'message' => __('All results data has been deleted.', 'pausatf-results'),
+            'message' => __('Cleared Results Manager tables and eligible posts.', 'pausatf-results'),
         ]);
     }
 
     /**
-     * Empty RM's data tables and delete the posts and transients RM owns.
-     *
-     * Event posts are deleted only while RM owns the pausatf_event type. When PAUSATF
-     * Site's Events module owns it (see Plugin::register_post_types()), the events are
-     * the site's and are left alone, as is an install that has not recorded an owner.
-     *
-     * @return array{tables: list<string>, post_types: list<string>, blocked?: bool} What was emptied.
+     * @return array{tables:list<string>,post_types:list<string>,blocked?:bool,failure?:string}
      */
     public static function delete_all_data(): array {
-        global $wpdb;
-
-        if (ResultCorrections::deletion_blocked()) {
-            return ['tables' => [], 'post_types' => [], 'blocked' => true];
+        $result = ResultsReset::run();
+        if (!isset($result['failure']) && empty($result['blocked']) && !self::delete_transients()) {
+            $result['failure'] = 'cache';
         }
-
-        $tables = [];
-        foreach (self::DATA_TABLES as $table) {
-            $full_table = $wpdb->prefix . $table;
-            if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($full_table))) === $full_table) {
-                $wpdb->query("TRUNCATE TABLE `{$full_table}`");
-                $tables[] = $table;
-            }
-        }
-
-        EventSummaryCache::clear();
-        $post_types = ['pausatf_athlete', 'pausatf_claim'];
-        if (get_option('pausatf_results_event_type_owner') === 'pausatf-results') {
-            $post_types[] = 'pausatf_event';
-        }
-        foreach ($post_types as $post_type) {
-            $ids = get_posts([
-                'post_type' => $post_type,
-                'post_status' => 'any',
-                'posts_per_page' => -1,
-                'fields' => 'ids',
-            ]);
-            foreach ($ids as $id) {
-                wp_delete_post($id, true);
-            }
-        }
-
-        self::delete_transients();
-
-        return ['tables' => $tables, 'post_types' => $post_types];
+        return $result;
     }
 
     /** Delete the value and timeout rows of RM's transients only. */
-    private static function delete_transients(): void {
+    private static function delete_transients(): bool {
         global $wpdb;
 
         foreach (self::TRANSIENT_PREFIXES as $prefix) {
-            $wpdb->query($wpdb->prepare(
+            if ($wpdb->query($wpdb->prepare(
                 "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
                 $wpdb->esc_like('_transient_' . $prefix) . '%',
                 $wpdb->esc_like('_transient_timeout_' . $prefix) . '%'
-            ));
+            )) === false) {
+                return false;
+            }
         }
+        return true;
     }
 }
 

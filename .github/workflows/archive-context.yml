@@ -163,6 +163,9 @@ jobs:
             fi
           fi
 
+      - name: Verify reset safeguards in the disposable WordPress database
+        run: php tests/integration/verify-results-reset.php
+
       - name: Upload verification reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
