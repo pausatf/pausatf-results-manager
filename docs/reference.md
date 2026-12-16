@@ -115,6 +115,8 @@ When you have not selected an event ID, a full HTML import checks the exact sour
 
 A new full HTML import records a SHA-256 digest of the received bytes. An identical copy at a second URL requires review, including when the original update is pending. The importer never merges posts on the strength of this digest. Changed markup can produce a different digest. Older imports have no digest until updated.
 
+For compatibility, event lookup also checks a legacy MD5-derived UID for older imported events without source metadata. New fallback event UIDs use SHA-256. The legacy digest is used only for UID lookup and the matching import reservation, not for authentication, authorization, signatures or integrity checks. Removing it would disable this UID-based compatibility path for some historical events.
+
 The HTML importer reserves the source URL, filename, received content and supplied or generated event identifiers during lookup and storage. Canonical imports reserve the identifier and any supplied source URL. Dated imports also reserve the local competition day to account for title matching across database collations. Two different races on the same day may therefore need to run in sequence.
 
 Once an import has a WordPress event ID, it reserves that post through publication so an overlapping upload cannot replace its rows before the source is saved. These reservations apply to cooperating importers on the same database server. If a reservation fails, wait for the other import to finish and review the saved event before retrying. If the connection or site changes during an import, check the event ID on the original site. Its rows may already be committed.
@@ -261,6 +263,8 @@ Pass a literal directory path to `ResultsImporter::import_from_directory()`. The
 | `/rdf/events`, `/rdf/athletes`, `/rdf/results`, each with `/{id}`, plus `/rdf/ontology` and `/rdf/void` | RDF and Linked Data (off by default) | Content-negotiated RDF. |
 | `/sparql` | RDF and Linked Data | SELECT, CONSTRUCT, ASK and DESCRIBE, with a 10,000 row limit. |
 | `admin-post.php?action=pausatf_archive_context` | Bundled archive | Administrator form handler. |
+
+The front-controller paths `/pausatf-graphql`, `/rdf/...` and `/sparql` allow requests from any origin and do not send `Access-Control-Allow-Credentials`. GraphQL also allows the `Authorization` request header, but does not authenticate it. RDF and SPARQL expose published, password-free event and athlete data and public result fields. GraphQL exposes the documented read-only fields; its event, athlete and result resolvers apply public visibility checks. Keep account-specific and private data out of these responses. GraphQL has no mutations. The corresponding REST routes under `/wp-json/pausatf/v1/` use WordPress REST CORS handling.
 
 ## Athlete profiles and claims
 
