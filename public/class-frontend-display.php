@@ -85,6 +85,7 @@ class FrontendDisplay {
 
         wp_localize_script('pausatf-frontend', 'pausatfFrontend', [
             'ajaxUrl' => admin_url('admin-ajax.php'),
+            'filterError' => __('Could not refresh results. Please try again.', 'pausatf-results'),
             'searchUrl' => class_exists(RestAPI::class, false) ? rest_url('pausatf/v1/athletes/search') : '',
             'searchMessages' => [
                 'label' => __('Athlete suggestions', 'pausatf-results'),
@@ -98,11 +99,11 @@ class FrontendDisplay {
     }
 
     /**
-     * Render interactive results table with filtering
-     *
      * [pausatf_results_table event_id="123" filterable="true" sortable="true"]
+     *
+     * @param array<string,mixed>|string $atts Shortcode attributes.
      */
-    public function render_interactive_table(array $atts): string {
+    public function render_interactive_table(array|string $atts = []): string {
         wp_enqueue_style('pausatf-frontend');
         wp_enqueue_script('pausatf-frontend');
 
@@ -115,104 +116,214 @@ class FrontendDisplay {
             'sortable' => 'true',
             'exportable' => 'true',
             'per_page' => 50,
-        ], $atts);
+        ], is_array($atts) ? $atts : []);
 
         $event_id = absint($atts['event_id']);
-
         if (!$event_id) {
-            return '<p>Please specify an event_id</p>';
+            return '<p>' . esc_html__('Please specify an event ID.', 'pausatf-results') . '</p>';
         }
-
-        if (!PublicResults::post($event_id)) {
+        $event = PublicResults::post($event_id);
+        if (!$event) {
             return '<p>' . esc_html__('Event not found.', 'pausatf-results') . '</p>';
         }
-        $results = PublicResults::rows($event_id);
-        $per_page = max(1, (int) $atts['per_page']);
+
+        $fixed = (string) $atts['division'];
+        $filterable = $atts['filterable'] === 'true';
+        $sortable = $atts['sortable'] === 'true';
+        $per_page = min(500, max(1, (int) $atts['per_page']));
         $table_id = wp_unique_id('pausatf-results-table-');
-        $divisions = array_unique(array_filter(
-            array_column($results, 'division'),
-            static fn($division) => $division !== null && $division !== ''
-        ));
+        $key = 'pausatf_table_' . $event_id;
+        if ($fixed !== '') {
+            $key .= '_' . substr(hash('sha256', $fixed), 0, 12);
+        }
+        $input = $_GET[$key] ?? [];
+        if (!is_array($input)) {
+            return '<p>' . esc_html__('Invalid results filters.', 'pausatf-results') . '</p>';
+        }
+        $page = filter_var($input['page'] ?? '1', FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => intdiv(PHP_INT_MAX, 500)],
+        ]);
+        $search = self::filter_text($input['q'] ?? '', 255);
+        $division = $fixed === '' ? self::filter_text($input['division'] ?? '', 50) : $fixed;
+        $sort = $sortable ? ($input['sort'] ?? $input['order'] ?? '') : '';
+        $invalid_search = $search === null;
+        $invalid_division = $division === null;
+        if ($page === false || $search === null || $division === null || !is_string($sort)
+            || ($sort !== '' && !preg_match('/^-?(place|points|time|name)$/D', $sort))) {
+            $invalid = true;
+            $page = 1;
+            $results = [];
+            $more = false;
+            // Leave the form editable, without querying or widening a bad filter.
+            $search = is_string($input['q'] ?? null) ? wp_unslash($input['q']) : '';
+            $division ??= '';
+            $sort = '';
+            $paged = true;
+            $summary = ['total' => 0, 'divisions' => []];
+        } else {
+            $invalid = false;
+            $summary = PublicResults::table_summary($event_id, $fixed);
+            $paged = $summary['total'] > 500 || $input !== [];
+            $limit = $paged ? $per_page : 500;
+            $results = PublicResults::table_rows(
+                $event_id, $division, $search, $limit + 1, ($page - 1) * $limit, $sort
+            );
+            // A publication between the two reads can take a local table past
+            // 500 rows. The extra row must still produce a server page.
+            if (!$paged && count($results) > $limit) {
+                $paged = true;
+                $limit = $per_page;
+                $summary = PublicResults::table_summary($event_id, $fixed);
+            }
+            $more = count($results) > $limit;
+            if ($more) {
+                $results = array_slice($results, 0, $limit);
+            }
+            if (!$paged) {
+                $summary['total'] = count($results);
+                $labels = array_unique(array_column($results, 'division'));
+                $summary['divisions'] = array_values(array_filter(
+                    $labels, static fn($label): bool => is_string($label) && $label !== ''
+                ));
+            }
+        }
+        // MySQL can match a different case or accent. Preserve the requested
+        // spelling even when no current division matches the filter.
+        if ($division !== '' && !in_array($division, $summary['divisions'], true)) {
+            $summary['divisions'][] = $division;
+        }
+        $columns = [
+            'place' => __('Place', 'pausatf-results'),
+            'name' => __('Name', 'pausatf-results'),
+            'age' => __('Age', 'pausatf-results'),
+            'division' => __('Division', 'pausatf-results'),
+            'time' => __('Time', 'pausatf-results'),
+            'points' => __('Points', 'pausatf-results'),
+            'club' => __('Club', 'pausatf-results'),
+        ];
 
         ob_start();
         ?>
-        <div class="pausatf-interactive-results" data-per-page="<?php echo $per_page; ?>" data-event-id="<?php echo $event_id; ?>">
-            <?php if ($atts['filterable'] === 'true') : ?>
+        <div class="pausatf-interactive-results" data-per-page="<?php echo $per_page; ?>"
+             data-event-id="<?php echo $event_id; ?>" data-paged="<?php echo $paged ? '1' : '0'; ?>"
+             data-query-key="<?php echo esc_attr($key); ?>" data-division="<?php echo esc_attr($fixed); ?>">
+        <form method="get">
+            <?php PublicResults::route_fields(); ?>
+            <input type="hidden" name="<?php echo esc_attr($key); ?>[order]" value="<?php echo esc_attr($sort); ?>">
+            <?php if (!$filterable) : ?>
+                <input type="hidden" name="<?php echo esc_attr($key); ?>[q]" value="<?php echo esc_attr($search); ?>">
+                <input type="hidden" name="<?php echo esc_attr($key); ?>[division]" value="<?php echo esc_attr($division); ?>">
+            <?php else : ?>
                 <div class="pausatf-filters">
+                    <?php if ($fixed === '') : ?>
+                        <div class="pausatf-filter-group">
+                            <label for="<?php echo esc_attr($table_id); ?>-division"><?php esc_html_e('Division', 'pausatf-results'); ?></label>
+                            <select id="<?php echo esc_attr($table_id); ?>-division" name="<?php echo esc_attr($key); ?>[division]" class="pausatf-filter" data-filter="division"
+                                    <?php if ($invalid_division): ?>aria-invalid="true" aria-describedby="<?php echo esc_attr($table_id); ?>-error"<?php endif; ?>>
+                                <option value=""><?php esc_html_e('All divisions', 'pausatf-results'); ?></option>
+                                <?php foreach ($summary['divisions'] as $div) : ?>
+                                    <option value="<?php echo esc_attr($div); ?>" <?php selected($division, $div); ?>><?php echo esc_html($div); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                    <?php endif; ?>
                     <div class="pausatf-filter-group">
-                        <label for="<?php echo esc_attr($table_id); ?>-division">Division:</label>
-                        <select id="<?php echo esc_attr($table_id); ?>-division" class="pausatf-filter" data-filter="division">
-                            <option value="">All Divisions</option>
-                            <?php foreach ($divisions as $div) : ?>
-                                <option value="<?php echo esc_attr($div); ?>"><?php echo esc_html($div); ?></option>
-                            <?php endforeach; ?>
-                        </select>
+                        <label for="<?php echo esc_attr($table_id); ?>-search"><?php esc_html_e('Name or club', 'pausatf-results'); ?></label>
+                        <input type="search" id="<?php echo esc_attr($table_id); ?>-search" name="<?php echo esc_attr($key); ?>[q]"
+                               class="pausatf-filter" value="<?php echo esc_attr($search); ?>" data-filter="search"
+                               <?php if ($invalid_search): ?>aria-invalid="true" aria-describedby="<?php echo esc_attr($table_id); ?>-error"<?php endif; ?>>
                     </div>
-
-                    <div class="pausatf-filter-group">
-                        <label for="<?php echo esc_attr($table_id); ?>-search">Search:</label>
-                        <input type="text" id="<?php echo esc_attr($table_id); ?>-search" class="pausatf-filter"
-                               placeholder="Search by name or club..." data-filter="search">
-                    </div>
+                    <button type="submit" data-action="apply"><?php esc_html_e('Apply filters', 'pausatf-results'); ?></button>
 
                     <?php if ($atts['exportable'] === 'true' && class_exists(DataExporter::class, false)) : ?>
                         <div class="pausatf-export-buttons">
                             <a href="<?php echo esc_url(DataExporter::get_export_url('csv', $event_id)); ?>"
-                               class="pausatf-btn pausatf-btn-sm"><?php esc_html_e('Export CSV', 'pausatf-results'); ?></a>
+                               class="pausatf-btn pausatf-btn-sm"><?php esc_html_e('Export full event CSV', 'pausatf-results'); ?></a>
                             <a href="<?php echo esc_url(DataExporter::get_export_url('pdf', $event_id)); ?>"
-                               class="pausatf-btn pausatf-btn-sm" target="_blank" rel="noopener"><?php esc_html_e('Print/PDF (opens in a new tab)', 'pausatf-results'); ?></a>
+                               class="pausatf-btn pausatf-btn-sm" target="_blank" rel="noopener"><?php esc_html_e('Print full event (opens in a new tab)', 'pausatf-results'); ?></a>
                         </div>
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
 
-            <div class="pausatf-results-count">
-                Showing <span class="pausatf-visible-count"><?php echo count($results); ?></span>
-                of <?php echo count($results); ?> results
+            <div class="pausatf-filter-error" id="<?php echo esc_attr($table_id); ?>-error" role="alert"><?php
+                if ($invalid) {
+                    esc_html_e('Invalid results filters.', 'pausatf-results');
+                    if ($invalid_search) {
+                        echo ' ' . esc_html__('Enter a name or club of 255 characters or fewer.', 'pausatf-results');
+                    }
+                    if ($invalid_division) {
+                        echo ' ' . esc_html__('Select a division from the list.', 'pausatf-results');
+                    }
+                }
+            ?></div>
+            <?php if (!$invalid): ?>
+            <div class="pausatf-results-count" role="status" aria-atomic="true">
+                <?php esc_html_e('Results shown', 'pausatf-results'); ?>
+                <span class="pausatf-visible-count"><?php echo count($results); ?></span>
+                <?php esc_html_e('Total', 'pausatf-results'); ?>
+                <span class="pausatf-total-count"><?php echo (int) $summary['total']; ?></span>
             </div>
 
-            <table class="pausatf-table <?php echo $atts['sortable'] === 'true' ? 'pausatf-sortable' : ''; ?>" id="<?php echo esc_attr($table_id); ?>">
-                <thead>
-                    <tr>
-                        <th data-sort="place" class="sortable">Place</th>
-                        <th data-sort="name" class="sortable">Name</th>
-                        <th data-sort="age">Age</th>
-                        <th data-sort="division">Division</th>
-                        <th data-sort="time" class="sortable">Time</th>
-                        <th data-sort="points" class="sortable">Points</th>
-                        <th data-sort="club">Club</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($results as $result) : ?>
-                        <tr data-division="<?php echo esc_attr($result['division'] ?? ''); ?>"
-                            data-name="<?php echo esc_attr(strtolower($result['athlete_name'])); ?>"
-                            data-club="<?php echo esc_attr(strtolower($result['club'] ?? '')); ?>">
-                            <td><?php echo esc_html($result['place'] ?? '-'); ?></td>
-                            <td>
-                                <strong><?php echo esc_html($result['athlete_name']); ?></strong>
-                                <?php if ($this->is_pr($result)) : ?>
-                                    <span class="pausatf-badge pausatf-badge-pr" title="Personal Record">PR</span>
-                                <?php endif; ?>
-                            </td>
-                            <td><?php echo esc_html($result['athlete_age'] ?? '-'); ?></td>
-                            <td><?php echo esc_html($result['division'] ?? '-'); ?></td>
-                            <td><?php echo esc_html($result['time_display'] ?? '-'); ?></td>
-                            <td><?php echo is_numeric($result['points'] ?? null) ? number_format($result['points'], 1) : '-'; ?></td>
-                            <td><?php echo esc_html($result['club'] ?? '-'); ?></td>
+            <div class="pausatf-table-scroll" tabindex="0" role="region" aria-labelledby="<?php echo esc_attr($table_id); ?>-caption">
+                <table class="pausatf-table <?php echo $sortable ? 'pausatf-sortable' : ''; ?>" id="<?php echo esc_attr($table_id); ?>">
+                    <caption id="<?php echo esc_attr($table_id); ?>-caption"><?php
+                        echo esc_html($event->post_title . ($fixed !== '' ? ' – ' . $fixed : ''));
+                    ?></caption>
+                    <thead>
+                        <tr>
+                            <?php foreach ($columns as $column => $label) :
+                                $can_sort = $sortable && in_array($column, ['place', 'name', 'time', 'points'], true);
+                                $active = ltrim($sort, '-') === $column;
+                                $direction = $sort === $column ? 'ascending' : 'descending';
+                                ?>
+                                <th scope="col" data-sort="<?php echo esc_attr($column); ?>" class="<?php echo $can_sort ? 'sortable' : ''; ?>"
+                                    <?php if ($active) : ?>aria-sort="<?php echo esc_attr($direction); ?>"<?php endif; ?>>
+                                    <?php if ($paged && $can_sort) : ?>
+                                        <button type="submit" name="<?php echo esc_attr($key); ?>[sort]"
+                                                value="<?php echo esc_attr($sort === $column ? '-' . $column : $column); ?>"><?php echo esc_html($label); ?></button>
+                                    <?php else : ?>
+                                        <?php echo esc_html($label); ?>
+                                    <?php endif; ?>
+                                </th>
+                            <?php endforeach; ?>
                         </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody><?php echo $this->render_results_rows($results); ?></tbody>
+                </table>
+            </div>
 
-            <?php if (count($results) > $per_page) : ?>
+            <?php if ($paged && ($page > 1 || $more)) : ?>
                 <div class="pausatf-pagination">
-                    <button type="button" hidden class="pausatf-btn" data-action="show-more">Show More</button>
+                    <?php if ($page > 1) : ?>
+                        <button name="<?php echo esc_attr($key); ?>[page]" value="<?php echo $page - 1; ?>"><?php esc_html_e('Previous page', 'pausatf-results'); ?></button>
+                    <?php endif; ?>
+                    <?php
+                    // translators: %s is the results page number.
+                    echo esc_html(sprintf(__('Page %s', 'pausatf-results'), number_format_i18n($page)));
+                    ?>
+                    <?php if ($more) : ?>
+                        <button name="<?php echo esc_attr($key); ?>[page]" value="<?php echo $page + 1; ?>"><?php esc_html_e('Next page', 'pausatf-results'); ?></button>
+                    <?php endif; ?>
+                </div>
+            <?php elseif (!$paged && count($results) > $per_page) : ?>
+                <div class="pausatf-pagination">
+                    <button type="button" hidden class="pausatf-btn" data-action="show-more"><?php esc_html_e('Show More', 'pausatf-results'); ?></button>
                 </div>
             <?php endif; ?>
+            <?php endif; ?>
+        </form>
         </div>
         <?php
-        return ob_get_clean();
+        return ob_get_clean() ?: '';
+    }
+
+    private static function filter_text(mixed $field, int $limit): ?string {
+        if (!is_string($field)) {
+            return null;
+        }
+        $text = trim(wp_unslash($field));
+        return preg_match('/^.{0,' . $limit . '}$/usD', $text) ? $text : null;
     }
 
     /**
@@ -411,21 +522,38 @@ class FrontendDisplay {
     public function ajax_filter_results(): void {
         check_ajax_referer('pausatf_frontend', 'nonce');
 
-        $event_id = absint($_POST['event_id'] ?? 0);
-        $division = sanitize_text_field($_POST['division'] ?? '');
-        $search = sanitize_text_field($_POST['search'] ?? '');
-
-        $results = PublicResults::rows($event_id, $division, $search);
-
-        wp_send_json_success([
-            'count' => count($results),
-            'html' => $this->render_results_rows($results),
+        $event_id = filter_var($_POST['event_id'] ?? 0, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1],
         ]);
+        $division = self::filter_text($_POST['division'] ?? '', 50);
+        $search = self::filter_text($_POST['search'] ?? '', 255);
+        if (!$event_id || $division === null || $search === null) {
+            wp_send_json_error(['message' => __('Invalid results filters.', 'pausatf-results')], 400);
+        }
+
+        $results = PublicResults::table_rows($event_id, $division, $search, 501);
+        $more = count($results) > 500;
+        if ($more) {
+            array_pop($results);
+        }
+        $response = ['count' => count($results), 'has_more' => $more];
+        if (($_POST['format'] ?? '') === 'rows') {
+            foreach ($results as $index => $row) {
+                $results[$index]['points_label'] = self::points_label($row['points'] ?? null);
+            }
+            $response['rows'] = $results;
+        } else {
+            // Keep the original HTML response for existing third-party callers.
+            $response['html'] = $this->render_results_rows($results);
+        }
+        wp_send_json_success($response);
     }
 
-    /**
-     * Render results table rows HTML
-     */
+    private static function points_label(mixed $points): string {
+        return is_numeric($points) ? number_format_i18n((float) $points, 1) : '-';
+    }
+
+    /** @param list<array<string,mixed>> $results */
     private function render_results_rows(array $results): string {
         ob_start();
         foreach ($results as $result) {
@@ -438,20 +566,14 @@ class FrontendDisplay {
                 <td><?php echo esc_html($result['athlete_age'] ?? '-'); ?></td>
                 <td><?php echo esc_html($result['division'] ?? '-'); ?></td>
                 <td><?php echo esc_html($result['time_display'] ?? '-'); ?></td>
-                <td><?php echo is_numeric($result['points'] ?? null) ? number_format($result['points'], 1) : '-'; ?></td>
+                <td data-value="<?php echo esc_attr($result['points'] ?? ''); ?>"><?php
+                    echo esc_html(self::points_label($result['points'] ?? null));
+                ?></td>
                 <td><?php echo esc_html($result['club'] ?? '-'); ?></td>
             </tr>
             <?php
         }
-        return ob_get_clean();
-    }
-
-    /**
-     * Check if result is a PR (placeholder)
-     */
-    private function is_pr(array $result): bool {
-        // TODO: Implement PR checking via PerformanceTracker
-        return false;
+        return ob_get_clean() ?: '';
     }
 }
 

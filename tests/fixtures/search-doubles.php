@@ -17,7 +17,3 @@ function wp_unslash($value): string {
 function _n($single, $plural, $count, $domain): string {
     return $count === 1 ? $single : $plural;
 }
-
-function number_format_i18n($number): string {
-    return number_format($number);
-}

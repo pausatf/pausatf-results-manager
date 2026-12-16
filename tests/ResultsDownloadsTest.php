@@ -22,6 +22,12 @@ final class ResultsDownloadsTest extends TestCase {
         require_once __DIR__ . '/../includes/class-public-results.php';
         require_once __DIR__ . '/../includes/class-event-date.php';
         $db = new \Pdo\Sqlite('sqlite::memory:');
+        // MySQL text functions used for ordering clock values on the server.
+        $db->createFunction('regexp', static fn($pattern, $text) => preg_match('~' . $pattern . '~', $text ?? ''), 2);
+        $db->createFunction('substring_index', static function ($text, $delimiter, $count) {
+            $segments = explode($delimiter, $text);
+            return implode($delimiter, $count > 0 ? array_slice($segments, 0, $count) : array_slice($segments, $count));
+        }, 3);
         $GLOBALS['wpdb'] = new PublicResultsWpdb($db);
         $db->exec("CREATE TABLE wp_posts (ID INTEGER PRIMARY KEY, post_type TEXT, post_status TEXT, post_password TEXT, post_title TEXT);
             INSERT INTO wp_posts VALUES (1,'pausatf_event','publish','','Mile & Relay'),
@@ -30,7 +36,7 @@ final class ResultsDownloadsTest extends TestCase {
             CREATE TABLE wp_postmeta (post_id INTEGER, meta_key TEXT, meta_value TEXT);
             INSERT INTO wp_postmeta VALUES (1,'_pausatf_event_start','1998-09-12 08:00:00');
             CREATE TABLE wp_pausatf_results (id INTEGER PRIMARY KEY, event_id INTEGER, athlete_name TEXT,
-                club TEXT, bib TEXT, place INTEGER, athlete_age INTEGER, division TEXT, time_display TEXT, points INTEGER);
+                club TEXT, bib TEXT, place INTEGER, athlete_age INTEGER, division TEXT, time_display TEXT, time_seconds INTEGER, points INTEGER);
             INSERT INTO wp_pausatf_results (id,event_id,athlete_name,club,bib,place,points) VALUES
                 (1,1,'O''Neil, Lee','@Club','003',1,0),
                 (2,1,'María <Runner>','West','004',1,2),
@@ -77,6 +83,189 @@ final class ResultsDownloadsTest extends TestCase {
         $table = FrontendDisplay::instance()->render_interactive_table(['event_id' => 1]);
         self::assertStringContainsString('pausatf_export=csv', $table);
         self::assertStringContainsString('pausatf_export=pdf', $table);
+    }
+
+    public function test_table_pages_and_sorts_all_finishers_before_slicing(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $display = FrontendDisplay::instance();
+        $insert = $wpdb->db->prepare('INSERT INTO wp_pausatf_results
+            (event_id, athlete_name, club, place, division, points, time_seconds) VALUES (1,?,?,?,?,?,?)');
+        for ($i = 3; $i <= 505; ++$i) {
+            $insert->execute([sprintf('Runner %03d', $i), $i === 505 ? 'A_100%' : 'AX100X',
+                intdiv($i, 2) + 2, $i === 505 ? '0' : 'Open', $i, 600 - $i]);
+        }
+        $atts = ['event_id' => 1, 'per_page' => '50'];
+        $first = $display->render_interactive_table($atts);
+        self::assertStringContainsString('data-paged="1"', $first);
+        self::assertStringContainsString('value="0"', $first);
+        self::assertStringContainsString('class="pausatf-total-count">505', $first);
+        self::assertStringNotContainsString('Runner 051', $first);
+        self::assertSame(50, substr_count($first, '<tr data-division='));
+        self::assertStringContainsString('Next page', $first);
+        self::assertStringNotContainsString('Previous page', $first);
+
+        $_GET = ['page_id' => '45', 'pausatf_table_1' => ['page' => '11']];
+        $last = $display->render_interactive_table($atts);
+        self::assertStringContainsString('name="page_id" value="45"', $last);
+        self::assertStringContainsString('Runner 501', $last);
+        self::assertStringContainsString('Runner 505', $last);
+        self::assertSame(5, substr_count($last, '<tr data-division='));
+        self::assertStringNotContainsString('Next page', $last);
+        self::assertStringContainsString('Previous page', $last);
+
+        foreach (['time', '-points', '-place', '-name'] as $sort) {
+            $_GET = ['pausatf_table_1' => ['sort' => $sort]];
+            $html = $display->render_interactive_table($atts);
+            self::assertStringContainsString('aria-sort=', $html);
+            self::assertStringContainsString('Runner 505', $html);
+            self::assertStringNotContainsString('Runner 005', $html);
+        }
+        $_GET = ['pausatf_table_1' => ['q' => '_100%', 'division' => '0']];
+        $club = $display->render_interactive_table($atts);
+        self::assertSame(1, substr_count($club, '<tr data-division='));
+        self::assertStringContainsString('Runner 505', $club);
+        self::assertStringNotContainsString('Next page', $club);
+        self::assertSame(21, $wpdb->queries); // Post, summary and bounded page per request.
+        $external = $display->render_interactive_table($atts + ['filterable' => 'false']);
+        self::assertStringContainsString('type="hidden" name="pausatf_table_1[division]" value="0"', $external);
+        self::assertStringContainsString('type="hidden" name="pausatf_table_1[q]" value="_100%"', $external);
+        self::assertSame(1, substr_count($external, '<tr data-division='));
+        self::assertStringContainsString('Runner 505', $external);
+    }
+
+    public function test_new_finisher_at_the_boundary_still_has_a_next_page(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $wpdb->db->exec("WITH RECURSIVE entrants(n) AS (SELECT 3 UNION ALL SELECT n+1 FROM entrants WHERE n<500)
+            INSERT INTO wp_pausatf_results (event_id, athlete_name, place, division)
+            SELECT 1, 'Runner ' || n, n, 'Open' FROM entrants");
+        $wpdb->before_results = static function ($sql) use ($wpdb): void {
+            if (str_contains($sql, 'SELECT r.place,')) {
+                $wpdb->before_results = null;
+                $wpdb->db->exec("INSERT INTO wp_pausatf_results (event_id, athlete_name, place, division)
+                    VALUES (1, 'Last entrant', 501, 'Masters')");
+            }
+        };
+        $display = FrontendDisplay::instance();
+        $atts = ['event_id' => 1, 'per_page' => 50];
+        $first = $display->render_interactive_table($atts);
+        self::assertStringContainsString('data-paged="1"', $first);
+        self::assertSame(50, substr_count($first, '<tr data-division='));
+        self::assertStringContainsString('Next page', $first);
+        self::assertStringContainsString('class="pausatf-total-count">501', $first);
+        self::assertStringContainsString('value="Masters"', $first);
+        $_GET = ['pausatf_table_1' => ['page' => 11]];
+        self::assertStringContainsString('Last entrant', $display->render_interactive_table($atts));
+    }
+
+    public function test_filter_spelling_survives_grouping_and_withdrawal(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $wpdb->db->exec("UPDATE wp_pausatf_results SET division = 'Open'");
+        $display = FrontendDisplay::instance();
+        foreach (['open', 'Retired & Guest'] as $value) {
+            $_GET = ['pausatf_table_1' => ['division' => $value]];
+            $table = $display->render_interactive_table(['event_id' => 1]);
+            self::assertStringContainsString('value="' . esc_attr($value) . '" selected="selected"', $table);
+        }
+    }
+
+    public function test_oversize_search_keeps_an_editable_form_without_a_result_query(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $input = str_repeat('界', 256);
+        $_GET = ['pausatf_table_1' => ['q' => $input, 'division' => 'Masters']];
+        $html = FrontendDisplay::instance()->render_interactive_table(['event_id' => 1]);
+        self::assertSame(1, $wpdb->queries);
+        self::assertStringContainsString('value="' . $input . '"', $html);
+        self::assertStringContainsString('aria-invalid="true"', $html);
+        self::assertStringContainsString('aria-describedby=', $html);
+        self::assertStringContainsString('255', $html);
+        self::assertStringContainsString('value="Masters"', $html);
+        self::assertStringContainsString('Apply filters', $html);
+    }
+
+    public function test_fixed_division_and_zero_points_work_on_both_shortcodes(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        require __DIR__ . '/../public/class-shortcodes.php';
+        $wpdb->db->exec("UPDATE wp_pausatf_results SET division = CASE WHEN id = 1 THEN '0' ELSE 'Open' END");
+        $atts = ['event_id' => 1, 'division' => '0'];
+        $interactive = FrontendDisplay::instance()->render_interactive_table($atts);
+        self::assertStringNotContainsString('data-filter="division"', $interactive);
+        foreach ([$interactive, \PAUSATF\Results\Shortcodes::instance()->render_results($atts)] as $html) {
+            self::assertStringContainsString('Neil, Lee', $html);
+            self::assertStringContainsString('0.0', $html);
+            self::assertStringNotContainsString('María', $html);
+        }
+        self::assertStringContainsString('Event not found', FrontendDisplay::instance()->render_interactive_table(['event_id' => 3]));
+        self::assertStringContainsString('specify an event', FrontendDisplay::instance()->render_interactive_table(''));
+    }
+
+    public function test_clock_sort_uses_fractions_unformatted_seconds_and_stable_ties(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $wpdb->db->exec("INSERT INTO wp_pausatf_results (event_id,athlete_name,place,time_display,time_seconds) VALUES
+            (1,'Later',3,'1:00.7',61), (1,'Earlier',4,'1:00.2',61), (1,'Whole',5,NULL,61),
+            (1,'Equal',6,'1:00.2',60), (1,'Hours',7,'25:00:01.1',90002), (1,'No time',8,'DNF',NULL)");
+        $display = FrontendDisplay::instance();
+        $small = $display->render_interactive_table(['event_id' => 1]);
+        self::assertStringContainsString('0:01:01', $small);
+        $_GET = ['pausatf_table_1' => ['sort' => 'time']];
+        $sorted = $display->render_interactive_table(['event_id' => 1, 'per_page' => 5]);
+        preg_match_all('/<strong>(.*?)<\/strong>/', $sorted, $names);
+        self::assertSame(['Earlier', 'Equal', 'Later', 'Whole', 'Hours'], $names[1]);
+        $_GET = ['pausatf_table_1' => ['sort' => '-time']];
+        $sorted = $display->render_interactive_table(['event_id' => 1, 'per_page' => 5]);
+        preg_match_all('/<strong>(.*?)<\/strong>/', $sorted, $names);
+        self::assertSame(['Hours', 'Whole', 'Later', 'Earlier', 'Equal'], $names[1]);
+        $remote = $this->ajax_filter(['format' => 'rows', 'search' => 'Whole']);
+        self::assertSame('0:01:01', $remote['rows'][0]['time_display']);
+    }
+
+    public function test_invalid_table_inputs_do_not_query_rows(): void {
+        global $wpdb;
+        require __DIR__ . '/../public/class-frontend-display.php';
+        foreach ([['page' => [3]], ['sort' => 'other'], ['page' => (string) PHP_INT_MAX],
+            ['division' => ['Open']], ['q' => str_repeat('界', 256)], 'string'] as $input) {
+            $_GET = ['pausatf_table_1' => $input];
+            self::assertStringContainsString('Invalid results filters',
+                FrontendDisplay::instance()->render_interactive_table(['event_id' => 1]));
+        }
+        self::assertSame(6, $wpdb->queries); // Only event visibility checks.
+    }
+
+    private function ajax_filter(array $params, int $status = 200): array {
+        unset($GLOBALS['table_ajax']);
+        $_POST = $params + ['event_id' => '1', 'nonce' => 'test-pausatf_frontend'];
+        try {
+            FrontendDisplay::instance()->ajax_filter_results();
+            self::fail('Expected an AJAX response');
+        } catch (\RuntimeException $e) {
+            self::assertSame($status, $e->getCode());
+        }
+        return $GLOBALS['table_ajax'] ?? [];
+    }
+
+    public function test_ajax_exposes_only_display_fields_and_keeps_legacy_html(): void {
+        require __DIR__ . '/../public/class-frontend-display.php';
+        $params = ['format' => 'rows'];
+        $rows = $this->ajax_filter($params + ['search' => "O\\'Neil"]);
+        self::assertSame(1, $rows['count']);
+        self::assertSame('0.0', $rows['rows'][0]['points_label']);
+        self::assertEqualsCanonicalizing(['athlete_name', 'division', 'place', 'points', 'points_label',
+            'club', 'time_display', 'athlete_age'], array_keys($rows['rows'][0]));
+        self::assertArrayNotHasKey('html', $rows);
+        self::assertSame([], $this->ajax_filter($params + ['event_id' => 2])['rows']);
+        self::assertSame([], $this->ajax_filter($params + ['event_id' => 3])['rows']);
+        $legacy = $this->ajax_filter(['search' => 'West']);
+        self::assertSame(1, $legacy['count']);
+        self::assertStringContainsString('María &lt;Runner&gt;', $legacy['html']);
+        self::assertStringNotContainsString('Neil', $legacy['html']);
+        $this->ajax_filter(['division' => ['Open']], 400);
+        $this->ajax_filter(['event_id' => [1]], 400);
+        $this->ajax_filter(['nonce' => ''], 403);
     }
 
     public function test_csv_contract_and_source_values(): void {

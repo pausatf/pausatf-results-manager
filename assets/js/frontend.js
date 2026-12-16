@@ -109,10 +109,9 @@ class ResultsTable {
     #container;
     #table;
     #countDisplay;
-    #sortDirection = 'asc';
-    #currentFilters = {};
     #perPage = 50;
     #currentPage = 1;
+    #originalOrder = new WeakMap();
 
     /**
      * @param {HTMLElement} container Container element
@@ -122,56 +121,76 @@ class ResultsTable {
         this.#table = container.querySelector('.pausatf-table');
         this.#countDisplay = container.querySelector('.pausatf-visible-count');
 
-        if (this.#table) {
+        // Never sort or filter a single server page as though it were the whole event.
+        if (container.dataset.paged === '1') {
+            const pages = container.querySelector('.pausatf-pagination');
+            if (pages) {
+                container.querySelectorAll('[data-filter]').forEach((field) => {
+                    field.addEventListener('input', () => { pages.hidden = true; });
+                });
+            }
+        } else if (this.#table) {
             this.#init();
         }
     }
 
     #init() {
+        const form = this.#container.querySelector('form');
+        form?.addEventListener('submit', (event) => {
+            event.preventDefault();
+            this.#refresh();
+        });
         this.#bindFilters();
         if (this.#table.classList.contains('pausatf-sortable')) {
             this.#bindSorting();
         }
         this.#perPage = Number(this.#container.dataset.perPage) || 50;
         this.#container.querySelector('[data-action="show-more"]')?.addEventListener('click', () => {
+            const next = this.#currentPage * this.#perPage;
             this.#currentPage++;
             this.#applyFilters();
+            const first = this.#table.querySelectorAll('tbody tr:not(.hidden)')[next];
+            if (first) {
+                first.tabIndex = -1;
+                first.focus();
+            }
         });
         this.#container.addEventListener('pausatf:results-updated', () => {
             this.#clearSort();
             this.#currentPage = 1;
             this.#applyFilters();
         });
-        this.#applyFilters(false);
+        this.#applyFilters();
+    }
+
+    #refresh() {
+        cancelTableRefresh(this.#container);
+        if (this.#container.dataset.remote === '1') {
+            refreshRows(
+                this.#container,
+                this.#container.querySelector('[data-filter="division"]')?.value ?? '',
+                this.#container.querySelector('[data-filter="search"]')?.value.trim() ?? ''
+            );
+            return;
+        }
+        this.#currentPage = 1;
+        this.#applyFilters();
     }
 
     #bindFilters() {
-        // Division filter
-        const divisionFilter = this.#container.querySelector('[data-filter="division"]');
-        if (divisionFilter) {
-            divisionFilter.addEventListener('change', () => {
-                this.#currentPage = 1;
-                this.#currentFilters.division = divisionFilter.value.toLowerCase();
-                this.#applyFilters();
-            });
-        }
-
-        // Search filter with debounce
-        const searchFilter = this.#container.querySelector('[data-filter="search"]');
-        if (searchFilter) {
-            const debouncedSearch = utils.debounce((value) => {
-                this.#currentPage = 1;
-                this.#currentFilters.search = value.toLowerCase();
-                this.#applyFilters();
-            }, 300);
-
-            searchFilter.addEventListener('input', (e) => {
-                debouncedSearch(e.target.value);
-            });
-        }
+        const refresh = () => this.#refresh();
+        this.#container.querySelector('[data-filter="division"]')?.addEventListener('change', refresh);
+        const search = this.#container.querySelector('[data-filter="search"]');
+        search?.addEventListener('input', () => {
+            cancelTableRefresh(this.#container);
+            scheduledTables.set(this.#container, setTimeout(refresh, 300));
+        });
     }
 
-    #applyFilters(announce = true) {
+    #applyFilters() {
+        const local = this.#container.dataset.remote !== '1';
+        const division = local && this.#container.querySelector('[data-filter="division"]')?.value.toLowerCase();
+        const search = local && this.#container.querySelector('[data-filter="search"]')?.value.trim().toLowerCase();
         const more = this.#container.querySelector('[data-action="show-more"]');
         const limit = more ? this.#currentPage * this.#perPage : Infinity;
         let matches = 0;
@@ -182,12 +201,12 @@ class ResultsTable {
             const rowClub = (row.dataset.club || '').toLowerCase();
 
             const matchesDivision =
-                !this.#currentFilters.division || rowDivision === this.#currentFilters.division;
+                !division || rowDivision === division;
 
             const matchesSearch =
-                !this.#currentFilters.search ||
-                rowName.includes(this.#currentFilters.search) ||
-                rowClub.includes(this.#currentFilters.search);
+                !search ||
+                rowName.includes(search) ||
+                rowClub.includes(search);
 
             const match = matchesDivision && matchesSearch;
             if (match) matches++;
@@ -199,14 +218,13 @@ class ResultsTable {
         if (this.#countDisplay) {
             this.#countDisplay.textContent = String(visibleCount);
         }
-        if (announce) this.#announce(`Showing ${visibleCount} results`);
     }
 
     #bindSorting() {
         this.#table.querySelectorAll('th.sortable').forEach((th) => {
             const button = document.createElement('button');
             button.type = 'button';
-            button.textContent = th.textContent;
+            button.textContent = th.textContent.trim();
             th.replaceChildren(button);
             th.addEventListener('click', () => this.#handleSort(th));
         });
@@ -229,11 +247,9 @@ class ResultsTable {
         if (isAsc) {
             th.classList.add('sort-desc');
             th.setAttribute('aria-sort', 'descending');
-            this.#sortDirection = 'desc';
         } else {
             th.classList.add('sort-asc');
             th.setAttribute('aria-sort', 'ascending');
-            this.#sortDirection = 'asc';
         }
 
         const column = th.cellIndex;
@@ -241,42 +257,27 @@ class ResultsTable {
         // Read and parse each cell once, outside the comparison loop.
         const tbody = this.#table.tBodies[0];
         if (!tbody) return;
-        const entries = Array.from(tbody.rows, (row) => {
-            const text = row.cells[column]?.textContent.trim() ?? '';
+        const entries = Array.from(tbody.rows, (row, index) => {
+            if (!this.#originalOrder.has(row)) this.#originalOrder.set(row, index);
+            const cell = row.cells[column];
+            const text = cell?.dataset.value ?? cell?.textContent.trim() ?? '';
             let key = text;
             if (sortKey === 'place' || sortKey === 'points') {
                 key = Number.parseFloat(text.replaceAll(',', ''));
             } else if (sortKey === 'time') {
                 key = utils.parseTime(text);
             }
-            return { row, key };
+            return { row, key, index: this.#originalOrder.get(row) };
         });
-        entries.sort(({ key: a }, { key: b }) => {
+        entries.sort(({ key: a, index: left }, { key: b, index: right }) => {
             if (Number.isNaN(a) || Number.isNaN(b)) {
-                return Number.isNaN(a) - Number.isNaN(b);
+                return Number.isNaN(a) - Number.isNaN(b) || left - right;
             }
-            return (typeof a === 'string' ? a.localeCompare(b) : a - b) * direction;
+            return (typeof a === 'string' ? a.localeCompare(b) : a - b) * direction || left - right;
         });
 
         entries.forEach(({ row }) => tbody.appendChild(row));
-        this.#applyFilters(false);
-        this.#announce(`Table sorted by ${sortKey}, ${this.#sortDirection}ending`);
-    }
-
-    #announce(message) {
-        let liveRegion = this.#container.querySelector('.pausatf-sr-announce');
-
-        if (!liveRegion) {
-            liveRegion = document.createElement('div');
-            liveRegion.className = 'pausatf-sr-announce';
-            liveRegion.setAttribute('role', 'status');
-            liveRegion.setAttribute('aria-live', 'polite');
-            liveRegion.style.cssText =
-                'position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);';
-            this.#container.appendChild(liveRegion);
-        }
-
-        liveRegion.textContent = message;
+        this.#applyFilters();
     }
 }
 
@@ -450,43 +451,111 @@ class AthleteSearch {
     }
 }
 
-/**
- * AJAX Filter (for server-side filtering of large datasets)
- * Replaces the old jQuery-based pausatfAjaxFilter
- */
-async function ajaxFilter(eventId, division, search) {
-    const container = document.querySelector(`.pausatf-interactive-results[data-event-id="${eventId}"]`);
-    if (!container) return;
+const pendingTables = new WeakMap();
+const scheduledTables = new WeakMap();
 
-    container.classList.add('loading');
+function cancelTableRefresh(container) {
+    clearTimeout(scheduledTables.get(container));
+    scheduledTables.delete(container);
+    pendingTables.get(container)?.abort();
+}
 
-    const apiBase = window.pausatfFrontend?.ajaxUrl || '/wp-admin/admin-ajax.php';
-    const nonce = window.pausatfFrontend?.nonce || '';
-
-    try {
-        const formData = new FormData();
-        formData.append('action', 'pausatf_filter_results');
-        formData.append('nonce', nonce);
-        formData.append('event_id', eventId);
-        formData.append('division', division);
-        formData.append('search', search);
-
-        const response = await fetch(apiBase, {
-            method: 'POST',
-            body: formData,
-        });
-
-        const data = await response.json();
-
-        if (data.success) {
-            container.querySelector('tbody').innerHTML = data.data.html;
-            container.dispatchEvent(new Event('pausatf:results-updated'));
+function resultRow(result) {
+    const row = document.createElement('tr');
+    row.dataset.division = result.division ?? '';
+    row.dataset.name = result.athlete_name ?? '';
+    row.dataset.club = result.club ?? '';
+    for (const field of ['place', 'athlete_name', 'athlete_age', 'division', 'time_display', 'points_label', 'club']) {
+        const cell = row.insertCell();
+        const text = result[field] ?? '-';
+        if (field === 'athlete_name') {
+            const name = document.createElement('strong');
+            name.textContent = text;
+            cell.append(name);
+        } else {
+            cell.textContent = text;
         }
-    } catch (error) {
-        console.error('AJAX filter error:', error);
-    } finally {
-        container.classList.remove('loading');
+        if (field === 'points_label') cell.dataset.value = result.points ?? '';
     }
+    return row;
+}
+
+// Server pages require a new whole-event query, including when an import
+// has increased the field beyond the original table's local limit.
+function openTablePage(container, division, search) {
+    const key = container.dataset.queryKey;
+    if (!key) throw new Error('Missing results form');
+    const url = new URL(window.location.href);
+    for (const field of ['sort', 'order', 'page']) url.searchParams.delete(key + '[' + field + ']');
+    url.searchParams.set(key + '[division]', division);
+    url.searchParams.set(key + '[q]', search);
+    window.location.assign(url);
+}
+
+async function refreshRows(container, division, search) {
+    division = container.dataset.division || division;
+    if (container.dataset.paged === '1') {
+        openTablePage(container, division, search);
+        return;
+    }
+    const config = window.pausatfFrontend;
+    const error = container.querySelector('.pausatf-filter-error');
+    if (error) error.textContent = '';
+    cancelTableRefresh(container);
+    const controller = new AbortController();
+    pendingTables.set(container, controller);
+    container.classList.add('loading');
+    container.setAttribute('aria-busy', 'true');
+    try {
+        const url = new URL(config?.ajaxUrl || '/wp-admin/admin-ajax.php', window.location.href);
+        if (url.origin !== window.location.origin) throw new Error('Unexpected AJAX origin');
+        const body = new FormData();
+        body.append('action', 'pausatf_filter_results');
+        body.append('nonce', config?.nonce ?? '');
+        body.append('event_id', container.dataset.eventId);
+        body.append('division', division);
+        body.append('search', search);
+        body.append('format', 'rows');
+        const response = await fetch(url, {
+            method: 'POST', mode: 'same-origin', signal: controller.signal, body,
+        });
+        if (!response.ok) throw new Error('Results unavailable');
+        const { success, data } = await response.json();
+        if (controller.signal.aborted) return;
+        if (!success || !Array.isArray(data?.rows)) throw new Error('Invalid results');
+        if (data.has_more) {
+            openTablePage(container, division, search);
+            return;
+        }
+        const rows = data.rows.map(resultRow);
+        container.querySelector('tbody').replaceChildren(...rows);
+        container.dataset.remote = '1';
+        const select = container.querySelector('[data-filter="division"]');
+        const query = container.querySelector('[data-filter="search"]');
+        if (select) select.value = division;
+        if (query) query.value = search;
+        const total = container.querySelector('.pausatf-total-count');
+        if (total) total.textContent = String(rows.length);
+        container.dispatchEvent(new Event('pausatf:results-updated'));
+    } catch {
+        if (!controller.signal.aborted && error) {
+            error.textContent = config?.filterError ?? 'Could not refresh results.';
+        }
+    } finally {
+        if (pendingTables.get(container) === controller) {
+            pendingTables.delete(container);
+            container.classList.remove('loading');
+            container.removeAttribute('aria-busy');
+        }
+    }
+}
+
+/** Preserve the existing three-argument public entry point. */
+async function ajaxFilter(eventId, division = '', search = '') {
+    const container = Array.from(document.querySelectorAll('.pausatf-interactive-results'))
+        .find((element) => element.dataset.eventId === String(eventId));
+    if (!container) return;
+    await refreshRows(container, division, search);
 }
 
 /**

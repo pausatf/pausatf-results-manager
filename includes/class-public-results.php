@@ -30,10 +30,11 @@ final class PublicResults {
         return $rows;
     }
 
+    /** @return \WP_Post|null */
     public static function post(int $id, string $type = 'pausatf_event'): ?object {
         // In WordPress get_post(0) can return the current post.
         $post = $id > 0 ? get_post($id) : null;
-        return $post && self::is_public($post, $type) ? $post : null;
+        return is_object($post) && self::is_public($post, $type) ? $post : null;
     }
 
     private static function is_public(object $post, string $type): bool {
@@ -160,6 +161,92 @@ final class PublicResults {
         return [$day, null];
     }
 
+    /** Preserve plain permalink routing when GET forms replace the query string. */
+    public static function route_fields(): void {
+        // WordPress uses page for a split post, separately from athlete_page.
+        $page = filter_var($_GET['page'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($page !== false) {
+            printf('<input type="hidden" name="page" value="%d">', $page);
+        }
+        foreach (['page_id', 'p', 'pagename', 'post_type', 'name', 'lang'] as $key) {
+            $value = $_GET[$key] ?? '';
+            if (is_string($value) && $value !== '') {
+                printf('<input type="hidden" name="%s" value="%s">', esc_attr($key), esc_attr(wp_unslash($value)));
+            }
+        }
+    }
+
+    /** @return array{total:int,divisions:list<string>} */
+    public static function table_summary(int $event_id, string $division): array {
+        [$from, $params] = self::row_query($event_id, $division, '', '');
+        $groups = self::select_rows(
+            "SELECT r.division, COUNT(*) AS total $from GROUP BY r.division ORDER BY MIN(r.place), MIN(r.id)",
+            $params
+        );
+        $divisions = [];
+        $total = 0;
+        foreach ($groups as $group) {
+            $total += (int) $group['total'];
+            if (($group['division'] ?? '') !== '') {
+                $divisions[] = (string) $group['division'];
+            }
+        }
+        return ['total' => $total, 'divisions' => $divisions];
+    }
+
+    /**
+     * Avoid reading original imports for tables. A stable row ID breaks ties on every page.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function table_rows(
+        int $event_id,
+        string $division = '',
+        string $search = '',
+        int $limit = 500,
+        int $offset = 0,
+        string $sort = ''
+    ): array {
+        [$from, $params] = self::row_query($event_id, $division, $search, '');
+        $column = match (ltrim($sort, '-')) {
+            'place' => 'r.place',
+            'name' => 'r.athlete_name',
+            'points' => 'r.points',
+            'time' => 'elapsed',
+            default => '',
+        };
+        // Imported whole seconds can be rounded or truncated. Parse printed clock
+        // values for sorting only, retaining the stored value when no clock exists.
+        $elapsed = $column === 'elapsed' ? ",
+            CASE WHEN TRIM(r.time_display) REGEXP '^[0-9]+(:[0-9]+){0,2}([.][0-9]+)?$' THEN
+                CAST(SUBSTRING_INDEX(r.time_display, ':', -1) AS DECIMAL(32,12))
+                + CASE WHEN INSTR(r.time_display, ':') > 0
+                    THEN 60 * SUBSTRING_INDEX(SUBSTRING_INDEX(r.time_display, ':', -2), ':', 1) ELSE 0 END
+                + CASE WHEN LENGTH(r.time_display) - LENGTH(REPLACE(r.time_display, ':', '')) = 2
+                    THEN 3600 * SUBSTRING_INDEX(r.time_display, ':', 1) ELSE 0 END
+            WHEN TRIM(COALESCE(r.time_display, '')) = '' AND r.time_seconds > 0 THEN r.time_seconds END AS elapsed" : '';
+        $order = $sort === 'division' ? 'r.division, r.place, r.id' : 'r.place, r.id';
+        if ($column !== '') {
+            $direction = str_starts_with($sort, '-') ? 'DESC' : 'ASC';
+            $order = "$column IS NULL, $column $direction, r.place, r.id";
+        }
+        $params[] = $limit;
+        $params[] = $offset;
+        $rows = self::select_rows(
+            "SELECT r.place, r.athlete_name, r.athlete_age, r.division, r.time_display, r.time_seconds, r.points, r.club $elapsed
+             $from ORDER BY $order LIMIT %d OFFSET %d",
+            $params
+        );
+        foreach ($rows as &$row) {
+            $seconds = (int) ($row['time_seconds'] ?? 0);
+            if (trim((string) ($row['time_display'] ?? '')) === '' && $seconds > 0) {
+                $row['time_display'] = sprintf('%d:%02d:%02d', intdiv($seconds, 3600), intdiv($seconds, 60) % 60, $seconds % 60);
+            }
+            unset($row['time_seconds'], $row['elapsed']);
+        }
+        return $rows;
+    }
+
     /** @return list<array<string, mixed>> */
     public static function rows(
         int $event_id,
@@ -169,6 +256,27 @@ final class PublicResults {
         int $limit = 500,
         int $offset = 0
     ): array {
+        [$from, $params] = self::row_query($event_id, $division, $search, $club);
+        $params[] = $limit;
+        $params[] = $offset;
+        $rows = self::select_rows(
+            "SELECT r.* $from ORDER BY r.place, r.id LIMIT %d OFFSET %d",
+            $params
+        );
+        return self::project($rows);
+    }
+
+    /**
+     * @param list<int|string> $params
+     * @return list<array<string,mixed>>
+     */
+    private static function select_rows(string $sql, array $params): array {
+        global $wpdb;
+        return $wpdb->get_results($wpdb->prepare($sql, ...$params), ARRAY_A);
+    }
+
+    /** @return array{string, list<int|string>} */
+    private static function row_query(int $event_id, string $division, string $search, string $club): array {
         global $wpdb;
 
         $where = ['r.event_id = %d'];
@@ -187,15 +295,7 @@ final class PublicResults {
             $where[] = 'r.club LIKE %s';
             $params[] = '%' . $wpdb->esc_like($club) . '%';
         }
-        $params[] = $limit;
-        $params[] = $offset;
-
-        $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT r.* FROM {$wpdb->prefix}pausatf_results r "
-            . self::event_join() . ' WHERE ' . implode(' AND ', $where)
-            . ' ORDER BY r.place, r.id LIMIT %d OFFSET %d',
-            ...$params
-        ), ARRAY_A);
-        return self::project($rows);
+        $from = "FROM {$wpdb->prefix}pausatf_results r " . self::event_join() . ' WHERE ' . implode(' AND ', $where);
+        return [$from, $params];
     }
 }

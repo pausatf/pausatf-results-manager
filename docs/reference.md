@@ -213,6 +213,12 @@ Pass a literal directory path to `ResultsImporter::import_from_directory()`. The
 | `/sparql` | RDF and Linked Data | SELECT, CONSTRUCT, ASK and DESCRIBE, with a 10,000 row limit. |
 | `admin-post.php?action=pausatf_archive_context` | Bundled archive | Administrator form handler. |
 
+## Interactive event results
+
+Use `[pausatf_results_table event_id="123" division="Open" per_page="50"]` to restrict a table to one division. Omit `division` to offer all divisions in the event. CSV and print links cover the entire published event, including when a filter is active.
+
+Up to 500 finishers in the selected scope, JavaScript filters and sorts the loaded rows and enables Show More. Larger fields use GET requests for filters, sorting and paging. The Apply filters button also works without JavaScript. Use the column buttons to change the order. Apply new filters before paging. Search matches text in the name or club, including literal `%` and `_` characters.
+
 ## Shortcodes
 
 | Shortcode | Attributes (defaults) | Source |
@@ -221,7 +227,7 @@ Pass a literal directory path to `ResultsImporter::import_from_directory()`. The
 | `[pausatf_athlete]` | `id`, `name` | Core |
 | `[pausatf_leaderboard]` | `division`, `year`, `limit` (25) | Core |
 | `[pausatf_search]` | none | Core. The GET form accepts `athlete_search` (including single-character names), `club_search` and `athlete_page`. It shows 20 results per page and keeps the WordPress post page separate from the search page. Enter up to 255 characters for the athlete and 100 for the club. A club-only search requires at least two characters. With REST and JavaScript enabled, typing at least two characters offers name suggestions filtered by the current club. |
-| `[pausatf_results_table]` | `event_id`, `year`, `type`, `division`, `filterable`, `sortable`, `exportable` (all `true`), `per_page` (50) | Core |
+| `[pausatf_results_table]` | `event_id` (required), `division`, `filterable`, `sortable`, `exportable` (all `true`), `per_page` (50, maximum 500). Legacy `year` and `type` are accepted but do not select the event. | Core |
 | `[pausatf_upcoming]`, `[pausatf_recent_results]` | `limit` (5), `type` | Core |
 | `[pausatf_club_profile]` | `id`, `name` | Core (needs Club Manager) |
 | `[pausatf_embed]` | `event_id`, `type` (`results`), `width` (100%), `height` (400), `theme` (`light`) | Core |

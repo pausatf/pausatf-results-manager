@@ -23,6 +23,16 @@ namespace PAUSATF\Results {
         echo esc_html($text);
     }
 
+    function number_format_i18n($number, $decimals = 0): string {
+        return number_format($number, $decimals);
+    }
+
+    function selected($selected, $current): void {
+        if ((string) $selected === (string) $current) {
+            echo 'selected="selected"';
+        }
+    }
+
     function get_post_meta($id, $key, $single = false): string {
         return $GLOBALS['results_test_meta'][$id][$key] ?? '';
     }
