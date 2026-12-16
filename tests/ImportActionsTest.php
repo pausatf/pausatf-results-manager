@@ -27,7 +27,7 @@ namespace {
         function esc_url_raw($url, $allowed = ['http', 'https']) {
             // Core adds a scheme to labels unless the importer checks the input first.
             if ($url !== '' && !str_contains($url, ':') && $url[0] !== '/') {
-                $url = 'http://' . $url;
+                $url = 'https://' . $url;
             }
             return str_starts_with($url, '/') || in_array(parse_url($url, PHP_URL_SCHEME), $allowed, true) ? $url : '';
         }
