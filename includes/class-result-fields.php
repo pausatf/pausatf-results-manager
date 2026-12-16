@@ -36,6 +36,17 @@ final class ResultFields {
         return hash('sha256', json_encode(self::ordered_fields([$result, $extra]), JSON_THROW_ON_ERROR));
     }
 
+    /** @param list<string> $keys */
+    public static function batch_digest(array $keys): string {
+        // Preserve multiplicity but ignore reordering.
+        sort($keys, SORT_STRING);
+        $hash = hash_init('sha256');
+        foreach ($keys as $key) {
+            hash_update($hash, $key);
+        }
+        return hash_final($hash);
+    }
+
     /** @param array<string, mixed> $row */
     public static function valid_result(array $row): bool {
         if (!is_string($row['athlete_name'] ?? null) || sanitize_text_field($row['athlete_name']) === '') {

@@ -88,7 +88,8 @@ class CSVImporter {
             if ($event_id < 1) {
                 return $this->failure(__('Check the event ID.', 'pausatf-results'));
             }
-            return $this->save($event_id, $rows, $source, ($options['replace'] ?? false) === true);
+            return $this->save($event_id, $rows, $source, ($options['replace'] ?? false) === true,
+                director: $options['director_id'] ?? null);
         }
 
         // The portal always supplies an event ID. For site code creating a new
@@ -130,9 +131,9 @@ class CSVImporter {
     /** @param array<string,mixed> $source
      *  @return array<string,mixed>
      */
-    private function save(int $event_id, \SplTempFileObject $rows, array $source, bool $replace, bool $new = false): array {
+    private function save(int $event_id, \SplTempFileObject $rows, array $source, bool $replace, bool $new = false, ?int $director = null): array {
         $batch = (new ResultsRepository())->store_csv(
-            $event_id, $rows, $source['count'], $source['identified'], $source['digest'], $replace, $new
+            $event_id, $rows, $source['count'], $source['identified'], $source['digest'], $replace, $new, $director
         );
         if (!$batch->is_success()) {
             return $this->failure($batch->errors[0]['message'], $event_id);
@@ -256,13 +257,7 @@ class CSVImporter {
         if (!feof($handle) || !$count) {
             throw new \InvalidArgumentException(__('The file must contain at least one complete result.', 'pausatf-results'));
         }
-        // A re-sorted file is the same batch. Repeated names without bibs still count separately.
-        sort($keys, SORT_STRING);
-        $hash = hash_init('sha256');
-        foreach ($keys as $key) {
-            hash_update($hash, $key);
-        }
-        return ['columns' => array_keys($map), 'count' => $count, 'identified' => $identified, 'digest' => hash_final($hash)];
+        return ['columns' => array_keys($map), 'count' => $count, 'identified' => $identified, 'digest' => ResultFields::batch_digest($keys)];
     }
 
     /**

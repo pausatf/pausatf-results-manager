@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use PAUSATF\Results\ResultsImporter;
 use PAUSATF\Results\CSVImporter;
+use PAUSATF\Results\Integrations\HyTekImporter;
 use PAUSATF\Results\Storage\ResultCorrections;
 
 $root = getenv('PAUSATF_ARCHIVE_WP_TEST_PATH');
@@ -180,6 +181,50 @@ try {
 } finally {
     unlink($csv);
 }
+
+// Director uploads must use the current event owner, even if get_post() is cached.
+$director = (int) get_post_field('post_author', $id);
+check_import($director > 0, 'Fixture needs an event owner.');
+$options = ['event_id' => $id, 'results_only' => true, 'director_id' => $director];
+$other = (int) get_user_by('login', 'archive-subscriber')->ID;
+$notice_count = did_action('pausatf_results_imported');
+$portal_html = str_replace('New Runner', 'Portal Runner', $corrected);
+$parser = new ResultsImporter();
+check_import($wpdb->update($wpdb->posts, ['post_author' => $other], ['ID' => $id]) === 1, 'Could not transfer fixture.');
+try {
+    $denied = $parser->import_from_html($portal_html, $options + ['replace' => true]);
+    check_import(!$denied['success'] && $rows() === $all, 'Previous owner replaced results.');
+} finally {
+    check_import($wpdb->update($wpdb->posts, ['post_author' => $director], ['ID' => $id]) === 1, 'Could not restore owner.');
+    clean_post_cache($id);
+}
+check_import($parser->import_from_html($portal_html, $options)['success'], 'Director HTML append failed.');
+$appended = $rows();
+check_import(count($appended) === 307 && array_slice($appended, 0, 305) === $all, 'HTML changed earlier rows.');
+check_import(!$parser->import_from_html($portal_html, $options)['success'] && $rows() === $appended, 'HTML replay changed rows.');
+$path = tempnam(sys_get_temp_dir(), 'pausatf-meet');
+check_import($path !== false, 'Could not create meet fixture.');
+try {
+    $meet = sprintf("D1%-12s%-20s%-20s%-6sF01011990 36\n D3%-12s%-4s%-8s%-4s\n",
+        '007', 'Runner', 'Kay', 'PAC', '007', '105', '4:30.00', '1');
+    $hytek = new HyTekImporter();
+    file_put_contents($path, $meet . "\tE2relay\n");
+    check_import(!$hytek->import($path, $options + ['replace' => true])['success'] && $rows() === $appended,
+        'A partial meet replaced results.');
+    file_put_contents($path, $meet);
+    check_import($hytek->import($path, $options + ['replace' => true])['success'], 'Meet replacement failed.');
+    $finish = $rows();
+    check_import(count($finish) === 1 && $finish[0]['athlete_name'] === 'Kay Runner'
+        && (int) $finish[0]['time_seconds'] === 270 && $finish[0]['athlete_id'] === null
+        && json_decode($finish[0]['raw_data'], true)['athlete_id'] === '007', 'Meet identity or time changed.');
+    check_import(!$hytek->import($path, $options)['success'] && $rows() === $finish, 'Meet replay changed rows.');
+} finally {
+    unlink($path);
+}
+check_import((int) get_post_meta($id, '_pausatf_result_count', true) === 1
+    && did_action('pausatf_results_imported') === $notice_count + 2, 'Wrong director count or notifications.');
+check_import(get_permalink($id) === $original_url && get_the_title($id) === 'Winter 5K'
+    && get_post_status($id) === 'publish', 'Director upload changed the calendar post.');
 
 // The upload form supplies only a filename. A renamed retry has the same bytes.
 $upload = str_replace('Replacement', 'Undated ' . wp_generate_uuid4(), $corrected);

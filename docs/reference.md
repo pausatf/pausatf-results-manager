@@ -116,6 +116,14 @@ Use UTF-8 text with a header and one record per performance. The delimiter can b
 
 The repository writes `_pausatf_result_count` in the results transaction and invalidates the post meta cache after commit. Integrations should use `pausatf_results_imported` for completed imports. The importer sends WordPress post-write actions for count changes. Pre-write metadata filters and actions cannot run inside this transaction.
 
+### Director uploads
+
+Choose one of your events and check its date before uploading. The portal reads the temporary file directly. Keep your original file separately. The server upload limit and a 10 MB portal limit both apply. CSV, HTML and Hy-Tek uploads append by default. **Replace existing results** requires a complete file and discards the previous live rows. Back up the event first. The portal preserves the event title, public URL and publication status.
+
+- For Hy-Tek, use HY3, CL2 or HYV files or a ZIP containing those files. The combined limit is 10 MB uncompressed and 20,000 team, athlete and result records. Use individual results. Relay results require separate review. Meet athlete identifiers stay in the source data.
+- All supported files in a ZIP must pass validation before the first write. A portal upload saves the combined rows in one transaction. When site code omits the event ID, each meet creates a separate event. If a later write fails, check the imported count and existing events before retrying.
+- When appending, check older rows and partial overlaps manually. The importer detects repeated batches and identical identified rows when the stored source permits a match. Keep the source format consistent.
+
 ### Correct a live result
 
 1. Open **PAUSATF Results → Corrections**. Enter the event post ID and optionally part of an athlete name or an exact bib. You need `manage_options` and permission to edit the event.

@@ -259,12 +259,22 @@ class ResultsImporter {
      * Create or update event post
      */
     private function create_or_update_event(ParsedResults $parsed, array $options): int|\WP_Error {
-        // An upload from the Race Director portal must update the selected event,
-        // rather than silently creating a separate event from parsed HTML.
+        if (($options['results_only'] ?? false) === true) {
+            $selected = (int) ($options['event_id'] ?? 0);
+            if ($selected < 1) {
+                return new \WP_Error('invalid_event', __('Select an event.', 'pausatf-results'));
+            }
+            // The repository locks the selected event post before writing any rows.
+            return (new ResultsRepository())->store_upload(
+                $selected, $parsed->results, ($options['replace'] ?? false) === true, 'html',
+                $options['director_id'] ?? null
+            );
+        }
+
         if (!empty($options['event_id'])) {
             $event = get_post((int) $options['event_id']);
             if (!$event || 'pausatf_event' !== $event->post_type) {
-                return new \WP_Error('invalid_event', 'The selected event is invalid');
+                return new \WP_Error('invalid_event', __('The selected event is invalid.', 'pausatf-results'));
             }
             $existing = (int) $event->ID;
         } else {

@@ -129,6 +129,7 @@ namespace PAUSATF\Results\Tests {
         public array $series_ids = [];
         public array $event_ids = [];
         public ?int $existing_event = null;
+        public ?int $name_match = null;
         public ?string $fail_on = null;
         public string $engine = 'InnoDB';
         public array $queries = [];
@@ -144,11 +145,16 @@ namespace PAUSATF\Results\Tests {
 
         public function execute_query(string $sql, array $params): bool|object {
             if (str_starts_with($sql, 'SELECT')) {
+                $sources = [];
+                if (str_starts_with($sql, 'SELECT id, raw_data')) {
+                    $sources = array_slice(array_filter($this->results[$params[0]] ?? [],
+                        static fn($r) => $r['id'] > $params[1]), 0, 256);
+                }
                 $value = str_contains($sql, 'COUNT(*)') ? ['total' => count($this->results[$params[0]] ?? [])] : ['ID' => $params[0]];
-                return new class($value) {
-                    public function __construct(private array $value) {}
+                return new class($value, $sources) {
+                    public function __construct(private array $value, private array $sources) {}
                     public function fetch_assoc(): array { return $this->value; }
-                    public function fetch_all(int $mode): array { return []; }
+                    public function fetch_all(int $mode): array { return $this->sources; }
                 };
             }
             if (str_starts_with($sql, 'UPDATE `wp_postmeta`') || str_starts_with($sql, 'INSERT INTO `wp_postmeta`')) {
@@ -204,6 +210,9 @@ namespace PAUSATF\Results\Tests {
             if (str_contains($sql, 'information_schema.tables')) {
                 return $this->engine;
             }
+            if (str_contains($sql, '_pausatf_name_normalized')) {
+                return $this->name_match;
+            }
             return str_contains($sql, '_pausatf_event_uid') || str_contains($sql, '_pausatf_source_url')
                 ? $this->existing_event : null;
         }
@@ -247,7 +256,7 @@ namespace PAUSATF\Results\Tests {
                 return false;
             }
             if ($table === 'wp_pausatf_results') {
-                $this->results[(int) $data['event_id']][] = $data;
+                $this->results[(int) $data['event_id']][] = $data + ['id' => ++$this->insert_id];
             } elseif ($table === 'wp_pausatf_grand_prix_standings') {
                 $this->standings[] = $data;
             }
@@ -689,6 +698,134 @@ namespace PAUSATF\Results\Tests {
             self::assertSame('Runner, Ann', $this->db->results[55][0]['athlete_name']);
             self::assertSame(1020, $this->db->results[55][0]['time_seconds']);
             self::assertSame([[55, 3]], $this->fired('pausatf_results_imported'));
+        }
+
+        public function test_portal_html_only_changes_the_selected_events_rows(): void {
+            $before = $this->existing_results();
+            $options = ['event_id' => 42, 'results_only' => true, 'replace' => false];
+            $result = (new ResultsImporter())->import_from_html($this->table_html(), $options);
+            self::assertTrue($result['success']);
+            self::assertSame(42, $result['event_id']);
+            self::assertSame($before[42][0], $this->db->results[42][0]);
+            self::assertCount(3, $this->db->results[42]);
+            self::assertSame(3, get_post_meta(42, '_pausatf_result_count', true));
+            self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+            self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+            self::assertSame([[42, 2]], $this->fired('pausatf_results_imported'));
+            self::assertFalse((new ResultsImporter())->import_from_html($this->table_html(), $options)['success']);
+            self::assertCount(3, $this->db->results[42]);
+            $options['replace'] = true;
+            self::assertTrue((new ResultsImporter())->import_from_html($this->table_html(), $options)['success']);
+            self::assertSame(['Ann Runner', 'Bea Runner'], array_column($this->db->results[42], 'athlete_name'));
+            self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+        }
+
+        public function test_append_checks_legacy_html_bibs_before_writing(): void {
+            $old = ['athlete_name' => 'Ann Runner', 'bib' => '001', 'place' => 1];
+            $this->db->results[42] = [['id' => 8, 'raw_data' => json_encode($old)]];
+            $other = ['athlete_name' => 'Bea Runner', 'bib' => '002', 'place' => 2];
+            $result = (new ResultsRepository())->store_upload(42, [$other, $old], false, 'html');
+            self::assertInstanceOf(\WP_Error::class, $result);
+            self::assertCount(1, $this->db->results[42]);
+            self::assertSame([], $this->fired('pausatf_results_imported'));
+        }
+
+        private function meet(string $id, string $name, string $time = '4:30.00'): string {
+            return sprintf("D1%-12s%-20s%-20s%-6sF01011990 36\nD3%-12s%-4s%-8s%-4s\n",
+                $id, 'Runner', $name, 'PAC', $id, '1500', $time, '1');
+        }
+
+        private function import_zip(array $entries, int $event_id = 42): array {
+            if (!class_exists(\ZipArchive::class)) {
+                self::markTestSkipped('The ZIP tests require ext-zip.');
+            }
+            $path = tempnam(sys_get_temp_dir(), 'pausatf-meet');
+            try {
+                $zip = new \ZipArchive();
+                self::assertTrue($zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE));
+                foreach ($entries as $name => $content) {
+                    self::assertTrue($zip->addFromString($name, $content));
+                }
+                self::assertTrue($zip->close());
+                return (new HyTekImporter())->import($path, ['extension' => 'zip', 'event_id' => $event_id, 'replace' => true]);
+            } finally {
+                unlink($path);
+            }
+        }
+
+        public function test_all_meet_members_commit_together_and_notify_once(): void {
+            $this->existing_results();
+            $result = $this->import_zip(['first.HY3' => $this->meet('01', 'Ann'), 'second.cl2' => $this->meet('02', 'Bea')]);
+            self::assertTrue($result['success']);
+            self::assertSame(2, $result['files_processed']);
+            self::assertSame(2, $result['imported']);
+            self::assertSame(['Ann Runner', 'Bea Runner'], array_column($this->db->results[42], 'athlete_name'));
+            self::assertSame(270, $this->db->results[42][0]['time_seconds']);
+            self::assertNull($this->db->results[42][0]['athlete_id']);
+            self::assertSame('01', json_decode($this->db->results[42][0]['raw_data'], true)['athlete_id']);
+            self::assertSame([[42, 2]], $this->fired('pausatf_results_imported'));
+        }
+
+        public function test_standalone_zip_checks_each_meet_before_creating_posts(): void {
+            $first = $this->meet('01', 'Ann');
+            $second = $this->meet('01', 'Bea');
+            $repeated = $second . substr($second, strpos($second, 'D3'));
+            $bad = $this->import_zip(['a.hy3' => $first, 'b.hy3' => $repeated], 0);
+            self::assertFalse($bad['success']);
+            self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+            self::assertSame([], $this->fired('pausatf_results_imported'));
+            $good = $this->import_zip(['a.hy3' => $first, 'b.hy3' => $second], 0);
+            self::assertTrue($good['success']);
+            self::assertSame(2, $good['imported']);
+            self::assertCount(2, $GLOBALS['pausatf_test_inserted_posts']);
+        }
+
+        public function test_padded_meet_records_cannot_disappear_during_replacement(): void {
+            $this->existing_results();
+            $meet = $this->meet('01', 'Ann') . str_replace('D3', "\t D3", $this->meet('02', 'Bea'));
+            $result = $this->import_zip(['race.hy3' => $meet]);
+            self::assertTrue($result['success']);
+            self::assertSame(['Ann Runner', 'Bea Runner'], array_column($this->db->results[42], 'athlete_name'));
+            $before = $this->db->results;
+            self::assertFalse($this->import_zip(['race.hy3' => $meet . "  E2relay\n"])['success']);
+            self::assertSame($before, $this->db->results);
+            self::assertSame([[42, 2]], $this->fired('pausatf_results_imported'));
+        }
+
+        public function test_unreadable_empty_incomplete_and_duplicate_meets_cannot_replace_results(): void {
+            $original = $this->existing_results();
+            foreach (['', 'D3missing', $this->meet('01', 'Ann'), $this->meet('2', 'Bea', '3:80.00'),
+                $this->meet('2', 'Bea', 'invalid'), $this->meet('2', 'Bea') . "E2relay\n",
+                $this->meet('2', 'Bea') . "D3unknown\n", str_repeat("C1ABC\n", 19999) . $this->meet('2', 'Bea')] as $bad) {
+                $result = $this->import_zip(['first.hy3' => $this->meet('01', 'Ann'), 'bad.hyv' => $bad]);
+                self::assertFalse($result['success']);
+                self::assertSame($original, $this->db->results);
+            }
+            self::assertFalse($this->import_zip(['readme.txt' => 'unrelated'])['success']);
+            $this->db->fail_on = 'INSERT';
+            self::assertFalse($this->import_zip(['first.hy3' => $this->meet('01', 'Ann'), 'second.hy3' => $this->meet('02', 'Bea')])['success']);
+            self::assertSame($original, $this->db->results);
+            self::assertSame([], $this->fired('pausatf_results_imported'));
+        }
+
+        public function test_standalone_meet_does_not_link_an_athlete_by_name_and_legacy_replay_is_refused(): void {
+            $this->db->name_match = 32;
+            $path = tempnam(sys_get_temp_dir(), 'pausatf-meet');
+            try {
+                file_put_contents($path, $this->meet('01', 'Ann', '4:30'));
+                $result = (new HyTekImporter())->import($path);
+                self::assertTrue($result['success']);
+                $id = $result['event_id'];
+                self::assertNull($this->db->results[$id][0]['athlete_id']);
+                $this->db->results[$id][0]['raw_data'] = json_encode([
+                    'athlete_id' => '01', 'event_code' => '1500', 'event_name' => 'Unknown', 'time' => null,
+                    'time_display' => '4:30', 'place' => 1, 'heat' => 0, 'lane' => 0, 'points' => 0,
+                ]);
+                self::assertFalse((new HyTekImporter())->import($path, ['event_id' => $id])['success']);
+                self::assertCount(1, $this->db->results[$id]);
+            } finally {
+                unlink($path);
+            }
         }
 
         public function test_hytek_import_fires_once(): void {

@@ -24,6 +24,7 @@ if (!defined('ABSPATH')) {
 }
 
 require_once __DIR__ . '/class-result-corrections.php';
+require_once dirname(__DIR__) . '/class-result-fields.php';
 
 /**
  * Repository for result data storage operations
@@ -123,7 +124,8 @@ class ResultsRepository {
         }
 
         $parsed = $source instanceof ParsedResults;
-        $batch = $this->write_batch($event_id, $parsed ? $source->results : $source, true, $parsed);
+        $hytek = $parsed && ($source->metadata['source'] ?? '') === 'hytek';
+        $batch = $this->write_batch($event_id, $parsed ? $source->results : $source, true, $parsed, hytek: $hytek);
         if (!$batch->is_success()) {
             return new \WP_Error('results_storage_failed', $batch->errors[0]['message']);
         }
@@ -177,8 +179,56 @@ class ResultsRepository {
         do_action('pausatf_results_imported', $batch->event_id, $batch->inserted_records);
     }
 
-    /** @param array<int, mixed> $results */
-    private function write_batch(int $event_id, array $results, bool $replace, bool $parsed): StorageResult {
+    /**
+     * Upload finishers to the selected event without editing the calendar post.
+     * Hy-Tek athlete IDs belong to the meet, never to the WordPress posts table.
+     *
+     * @param list<array<string,mixed>> $results
+     * @return int|\WP_Error
+     */
+    public function store_upload(int $event_id, array $results, bool $replace, string $format, ?int $director = null): int|\WP_Error {
+        $keys = $identified = [];
+        foreach ($results as $i => $result) {
+            if (!ResultFields::valid_result($result) || json_encode($result) === false) {
+                return new \WP_Error('invalid_result', sprintf(
+                    /* translators: %d is a one-based result number. */
+                    __('Check the fields of result %d.', 'pausatf-results'), $i + 1
+                ));
+            }
+            $key = ResultFields::csv_fingerprint($result, [$format]);
+            $keys[] = $key;
+            if (($result['bib'] ?? '') !== '' || ($result['athlete_id'] ?? '') !== '') {
+                if (isset($identified[$key])) {
+                    return new \WP_Error('duplicate_result', sprintf(
+                        /* translators: 1: repeated result number, 2: original result number. */
+                        __('Result %1$d repeats result %2$d.', 'pausatf-results'), $i + 1, $identified[$key]
+                    ));
+                }
+                $identified[$key] = $i + 1;
+                // Older rows predate upload markers. Hy-Tek stored just the D3 result.
+                $identified[self::legacy_fingerprint($result)] = $i + 1;
+            }
+        }
+        $digest = ResultFields::batch_digest($keys);
+        foreach ($keys as $i => $key) {
+            $results[$i]['_upload'] = ['format' => $format, 'row' => $key, 'batch' => $digest];
+        }
+        $batch = $this->write_batch($event_id, $results, $replace, true, $digest, $identified, $format === 'hytek', $director);
+        if (!$batch->is_success()) {
+            return new \WP_Error('results_storage_failed', $batch->errors[0]['message']);
+        }
+        $this->notify_import($batch, true);
+        return $event_id;
+    }
+
+    /**
+     * @param array<int,mixed> $results
+     * @param array<string,int> $identified
+     */
+    private function write_batch(
+        int $event_id, array $results, bool $replace, bool $parsed, ?string $digest = null, array $identified = [],
+        bool $hytek = false, ?int $director = null
+    ): StorageResult {
         $batch = new StorageResult();
         $batch->event_id = $event_id;
         $batch->total_records = count($results);
@@ -201,11 +251,12 @@ class ResultsRepository {
                 $batch->add_error((int) $index, __('Could not preserve the source row.', 'pausatf-results'));
                 return $batch;
             }
-            $row['athlete_id'] = $this->find_athlete($result, !$parsed);
+            $row['athlete_id'] = $hytek
+                ? null : $this->find_athlete($result, !$parsed);
             $results[$index] = $row;
         }
 
-        return $this->commit_batch($batch, $results, $replace);
+        return $this->commit_batch($batch, $results, $replace, $digest, $identified, director: $director);
     }
 
     /**
@@ -213,12 +264,13 @@ class ResultsRepository {
      * @param array<string,int> $identified Source row numbers by fingerprint.
      */
     public function store_csv(
-        int $event_id, \SplTempFileObject $rows, int $count, array $identified, string $digest, bool $replace, bool $new
+        int $event_id, \SplTempFileObject $rows, int $count, array $identified, string $digest, bool $replace, bool $new,
+        ?int $director = null
     ): StorageResult {
         $batch = new StorageResult();
         $batch->event_id = $event_id;
         $batch->total_records = $count;
-        return $this->commit_batch($batch, $this->csv_rows($rows, $event_id, $digest), $replace, $digest, $identified, $new);
+        return $this->commit_batch($batch, $this->csv_rows($rows, $event_id, $digest), $replace, $digest, $identified, $new, $director);
     }
 
     /** @return \Generator<int,array<string,mixed>> */
@@ -254,19 +306,33 @@ class ResultsRepository {
         return $matched;
     }
 
+    /** @param array<string,mixed> $row */
+    private static function legacy_fingerprint(array $row): string {
+        if (isset($row['event_code'], $row['athlete_id'])) {
+            // Compare original D3 cells. Older parsers derived different seconds for the same display.
+            $row = array_intersect_key($row, array_flip([
+                'athlete_id', 'event_code', 'time_display', 'place', 'heat', 'lane', 'points',
+            ]));
+        }
+        return ResultFields::csv_fingerprint($row);
+    }
+
     /**
      * @param \mysqli $db
      * @param array<string,int> $identified
      */
-    private function check_csv_append(object $db, int $event_id, string $digest, array $identified, bool $new): void {
+    private function check_upload_append(object $db, int $event_id, string $digest, array $identified, bool $new): void {
         foreach ($this->event_sources($db, $event_id) as $raw) {
             if ($new) {
-                throw new RepeatedCsvResult();
+                throw new RepeatedUploadResult();
             }
-            $source = $raw['_csv'] ?? null;
+            $source = $raw['_csv'] ?? $raw['_upload'] ?? null;
             $key = $source['row'] ?? null;
-            if ($source === null && is_array($raw) && ($raw['bib'] ?? '') !== '') {
+            if ($source === null && is_array($raw) && (($raw['bib'] ?? '') !== '' || isset($raw['event_code'], $raw['athlete_id']))) {
                 unset($raw['strava_activity_id']);
+                if (isset($identified[self::legacy_fingerprint($raw)])) {
+                    throw new RepeatedUploadResult();
+                }
                 $legacy = array_filter($raw, static fn($value) => $value !== '' && $value !== null);
                 foreach (['athlete_age', 'place', 'division_place'] as $field) {
                     if (($legacy[$field] ?? null) === 0) {
@@ -274,18 +340,18 @@ class ResultsRepository {
                     }
                 }
                 if (self::matches_legacy_row($identified, $legacy)) {
-                    throw new RepeatedCsvResult();
+                    throw new RepeatedUploadResult();
                 }
                 // The legacy parser cast both a blank Points cell and an explicit zero to 0.
                 if (($legacy['points'] ?? null) === 0) {
                     unset($legacy['points']);
                     if (self::matches_legacy_row($identified, $legacy)) {
-                        throw new RepeatedCsvResult();
+                        throw new RepeatedUploadResult();
                     }
                 }
             }
             if (($source['batch'] ?? null) === $digest || (is_string($key) && isset($identified[$key]))) {
-                throw new RepeatedCsvResult();
+                throw new RepeatedUploadResult();
             }
         }
     }
@@ -371,19 +437,20 @@ class ResultsRepository {
      * @param array<string,int> $identified
      */
     private function commit_batch(
-        StorageResult $batch, iterable $results, bool $replace, ?string $csv = null, array $identified = [], bool $new = false
+        StorageResult $batch, iterable $results, bool $replace, ?string $digest = null, array $identified = [],
+        bool $new = false, ?int $director = null
     ): StorageResult {
         $event_id = $batch->event_id;
         $index = -1;
         $changes = [];
         try {
             $this->transaction($event_id, function ($connection) use (
-                $event_id, $replace, $batch, $results, $csv, $identified, $new, &$index, &$changes
+                $event_id, $replace, $batch, $results, $digest, $identified, $new, &$index, &$changes
             ): void {
                 if ($replace) {
                     $batch->deleted_records = $this->remove_rows($connection, $event_id);
-                } elseif ($csv !== null) {
-                    $this->check_csv_append($connection, $event_id, $csv, $identified, $new);
+                } elseif ($digest !== null) {
+                    $this->check_upload_append($connection, $event_id, $digest, $identified, $new);
                 }
 
                 $written = 0;
@@ -392,11 +459,11 @@ class ResultsRepository {
                 foreach ($results as $index => $row) {
                     $chunk[] = $row;
                     $bytes += strlen($row['raw_data']);
-                    // Existing API consumers expect individual insert IDs. CSV
+                    // Existing API consumers expect individual insert IDs. File uploads
                     // returns counts only, so amortize network round trips there.
-                    if ($csv === null || count($chunk) >= 100 || $bytes >= 384 * 1024) {
+                    if ($digest === null || count($chunk) >= 100 || $bytes >= 384 * 1024) {
                         $written += $this->insert_chunk($connection, $chunk);
-                        if ($csv === null) {
+                        if ($digest === null) {
                             $batch->result_ids[] = $connection->insert_id;
                         }
                         $chunk = [];
@@ -411,7 +478,7 @@ class ResultsRepository {
                     throw new \RuntimeException();
                 }
                 $changes = $this->write_count($connection, $event_id);
-            });
+            }, $director);
             $batch->inserted_records = $batch->total_records;
         } catch (\Throwable $error) {
             $this->record_write_failure($batch, $error, $index);
@@ -439,7 +506,7 @@ class ResultsRepository {
         $batch->failed_records = (int) ($index >= 0);
         $batch->add_error($index, match (true) {
             $error instanceof ActiveResultCorrection => __('Review active corrections before replacing results.', 'pausatf-results'),
-            $error instanceof RepeatedCsvResult => __('This file or an identified result has already been imported. Review the event before retrying.', 'pausatf-results'),
+            $error instanceof RepeatedUploadResult => __('This file or an identified result has already been imported. Review the event before retrying.', 'pausatf-results'),
             default => __('Could not confirm the results were saved. Check the event before retrying.', 'pausatf-results'),
         });
     }
@@ -764,7 +831,7 @@ class ResultsRepository {
      * @internal
      * @param callable(\mysqli):void $write
      */
-    public function transaction(int $event_id, callable $write): void {
+    public function transaction(int $event_id, callable $write, ?int $director = null): void {
         global $wpdb;
 
         foreach ([$this->results_table, $this->events_table, $wpdb->postmeta] as $table) {
@@ -783,9 +850,12 @@ class ResultsRepository {
             throw new \RuntimeException();
         }
         try {
+            // The event may have changed owner or visibility while parsing the file.
+            $scope = $director === null ? '' : " AND post_author = ? AND post_status IN ('draft','pending','publish')";
             $post = $connection->execute_query(
                 "SELECT ID FROM `{$this->events_table}` WHERE ID = ? AND post_type = 'pausatf_event'
-                 AND post_status NOT IN ('trash', 'auto-draft') FOR UPDATE", [$event_id]
+                 AND post_status NOT IN ('trash', 'auto-draft'){$scope} FOR UPDATE",
+                $director === null ? [$event_id] : [$event_id, $director]
             );
             if (!is_object($post) || !$post->fetch_assoc()) {
                 throw new \RuntimeException();
@@ -932,7 +1002,7 @@ class ResultsRepository {
     }
 }
 
-final class RepeatedCsvResult extends \RuntimeException {}
+final class RepeatedUploadResult extends \RuntimeException {}
 
 /**
  * Storage result data structure
