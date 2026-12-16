@@ -234,7 +234,7 @@ namespace PAUSATF\Results\Tests {
         }
         public function get_results(string $sql, $output = null): array {
             if (str_contains($sql, 'history_start') && $this->title_date_match) {
-                return [['event_id' => $this->title_date_match, 'history_legacy' => 'March 1, 2026']];
+                return [['event_id' => $this->title_date_match, 'history_legacy' => get_post_meta($this->title_date_match, '_pausatf_event_date', true)]];
             }
             if (str_contains($sql, 'grand_prix_events')) {
                 return array_map(static fn(int $id): array => ['event_id' => $id, 'multiplier' => 1.0,

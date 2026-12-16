@@ -139,7 +139,8 @@ final class ImportReviewTest extends TestCase
         $url = ['source_url' => self::SOURCE];
         $hash = str_repeat('0', 64);
         $current = $source->fallback_event_uid($url);
-        $legacy = 'legacy-' . md5(strtolower(self::SOURCE));
+        // Fixed identifier from the old URL format, independent of the current generator.
+        $legacy = 'legacy-3ef5f06b9cf078ae0ae40360b2ff45d4';
         $this->db->exec("INSERT INTO wp_posts VALUES (10, 'publish', 'pausatf_event', '');
             INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (9, '_pausatf_event_uid', '$current'), (10, '_pausatf_event_uid', '$legacy')");
         self::assertInstanceOf(\WP_Error::class, ResultsRepository::resolve_event($source, $url, $hash));
