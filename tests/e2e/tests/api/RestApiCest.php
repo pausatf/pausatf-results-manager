@@ -174,4 +174,29 @@ class RestApiCest
         $I->sendPost('/wp-json/pausatf/v1/events/import', json_encode(['name' => 'Unauthorized event']));
         $I->seeResponseCodeIs(401);
     }
+
+    public function importRoutesRequireAnAdministratorOverHttp(ApiTester $I): void
+    {
+        $credentials = json_decode((string) getenv('WP_REST_AUTH_JSON'), true, flags: JSON_THROW_ON_ERROR);
+        $I->haveHttpHeader('Content-Type', 'application/json');
+        $blockedSource = json_encode([
+            'url' => 'https://www.pausatf.org/data/2001/e2e-review-unavailable.html',
+        ], JSON_THROW_ON_ERROR);
+
+        foreach (['/import', '/events/import'] as $route) {
+            $I->haveHttpHeader('Authorization', 'Basic ' . base64_encode(
+                $credentials['subscriber']['username'] . ':' . $credentials['subscriber']['password']
+            ));
+            $I->sendPost('/wp-json/pausatf/v1' . $route, $route === '/import' ? $blockedSource : '{}');
+            $I->seeResponseCodeIs(403);
+        }
+
+        $I->haveHttpHeader('Authorization', 'Basic ' . base64_encode(
+            $credentials['administrator']['username'] . ':' . $credentials['administrator']['password']
+        ));
+        $I->sendPost('/wp-json/pausatf/v1/import', $blockedSource);
+        $I->seeResponseCodeIs(400);
+        $I->sendPost('/wp-json/pausatf/v1/events/import', '{}');
+        $I->seeResponseCodeIs(400);
+    }
 }

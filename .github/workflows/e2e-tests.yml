@@ -116,6 +116,15 @@ jobs:
           wp post create --post_type=pausatf_event --post_title="E2E Test Event" --post_status=publish --meta_input='{"_pausatf_event_date":"2025-01-01","_pausatf_event_location":"Test Track"}' --porcelain
           wp rewrite flush
 
+      - name: Provision REST authorization fixtures
+        run: |
+          auth_json="$(wp eval-file "$GITHUB_WORKSPACE/tests/e2e/scripts/provision-rest-auth.php" --path=/tmp/wordpress)"
+          for role in administrator subscriber; do
+            password="$(jq -r ".${role}.password" <<< "$auth_json")"
+            echo "::add-mask::$password"
+          done
+          echo "WP_REST_AUTH_JSON=$auth_json" >> "$GITHUB_ENV"
+
       - name: Start WordPress server
         run: |
           cd /tmp/wordpress
@@ -201,6 +210,13 @@ jobs:
         env:
           WP_URL: http://localhost:8080
           DB_HOST: 127.0.0.1
+
+      - name: Remove REST authorization fixtures
+        if: ${{ always() }}
+        run: |
+          if wp core is-installed --path=/tmp/wordpress; then
+            wp eval-file "$GITHUB_WORKSPACE/tests/e2e/scripts/cleanup-rest-auth.php" --path=/tmp/wordpress
+          fi
 
       - name: Restore a populated WordPress backup in the disposable MySQL service
         env:

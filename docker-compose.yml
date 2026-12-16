@@ -96,6 +96,7 @@ services:
       WP_DOMAIN: wordpress
       WP_ADMIN_USERNAME: admin
       WP_ADMIN_PASSWORD: ${RM_ADMIN_PASSWORD:?Run tests/e2e/scripts/run-docker.sh}
+      WP_REST_AUTH_JSON: ${RM_REST_AUTH_JSON:-}
       DB_HOST: db
       DB_NAME: ${RM_DB_NAME:-wordpress}
       DB_USER: wordpress

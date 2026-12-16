@@ -52,6 +52,14 @@ Run these commands from `tests/e2e` against a disposable local WordPress install
 
    Set `WEBDRIVER_HOST` to the Selenium/ChromeDriver host. Docker Compose sets it to `chrome`. Native CI uses `127.0.0.1`.
 
+   For local API tests, provision the temporary REST credentials against the disposable WordPress installation before running Codeception, then clean them up:
+   ```bash
+   export WP_REST_AUTH_JSON="$(wp --path=/path/to/disposable-wordpress eval-file "$PWD/scripts/provision-rest-auth.php")"
+   vendor/bin/codecept run api
+   WP_REST_AUTH_JSON="$WP_REST_AUTH_JSON" wp --path=/path/to/disposable-wordpress eval-file "$PWD/scripts/cleanup-rest-auth.php"
+   unset WP_REST_AUTH_JSON
+   ```
+
 ## Test Suites
 
 ### Acceptance Tests
@@ -67,6 +75,10 @@ vendor/bin/codecept run acceptance
 
 ### API Tests
 REST API and SPARQL endpoint tests.
+
+The import permission test provisions disposable WordPress application passwords
+for an administrator and a subscriber, checks both import routes over HTTP, then
+revokes the passwords and removes the subscriber.
 
 ```bash
 # Docker, from the repository root
