@@ -19,7 +19,7 @@ Toggle them under **PAUSATF Results > Settings > Features**. The choice is store
 | `grand_prix` | On | | Grand Prix series and standings. See [grand-prix.md](grand-prix.md). |
 | `performance_tracker` | On | | Personal records and performance trends. |
 | `club_manager` | On | | Club profiles, rosters and cross country team standings per race. Team standings read the `sex` column, so results with no stored sex are not scored. |
-| `race_director_portal` | On | | Race directors create events and upload results (CSV or Hy-Tek files) from `[pausatf_rd_portal]`. |
+| `race_director_portal` | On | | Race directors create events and upload results (CSV, HTML or Hy-Tek files) from `[pausatf_rd_portal]`. |
 | `csv_importer` | On | | CSV import with flexible column mapping. |
 | `data_exporter` | On | | Results export as CSV or PDF. |
 | `hytek_importer` | On | | Hy-Tek Meet Manager files. |
@@ -75,7 +75,7 @@ Settings tabs:
 | Scheduled sync and batch | `pausatf_results_sync`, `pausatf_batch_import` | `ResultsImporter` | Reads the file listing at `PAUSATF_LEGACY_SOURCE_URL`. |
 | Canonical event JSON | `POST /pausatf/v1/events/import`, the calendar command | `CanonicalEventService`, then `ResultsRepository` | Creates or updates the event by `event_uid`. Links athletes by source identifier. Sets PAUSATF Site's start, timezone and state keys when that module is loaded. |
 | CSV | Race Director Portal upload handler and site code | `CSVImporter`, then `ResultsRepository` | [Validation and recovery](reference.md#csv-imports). |
-| Hy-Tek | Race Director Portal and site code | `HyTekImporter` | |
+| Hy-Tek | Race Director Portal and site code | `HyTekImporter` | [Supported records and limits](reference.md#director-uploads). |
 | RunSignUp, Athlinks, timing systems | Code | Each class | Placement time follows the event's stated basis. |
 | UltraSignUp | Code | `UltraSignupImport` | |
 

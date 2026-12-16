@@ -517,7 +517,7 @@ class RaceDirectorPortal {
         $event_id = is_string($input) ? (int) filter_var($input, FILTER_VALIDATE_INT) : 0;
         $event = $event_id > 0 ? get_post($event_id) : null;
         if (!is_object($event) || $event->post_type !== 'pausatf_event' || (int) $event->post_author !== get_current_user_id()
-            || in_array($event->post_status, ['trash', 'auto-draft'], true)) {
+            || !in_array($event->post_status, ['draft', 'pending', 'publish'], true)) {
             wp_send_json_error(__('Select one of your events.', 'pausatf-results'), 403);
         }
 
@@ -528,40 +528,29 @@ class RaceDirectorPortal {
             wp_send_json_error(__('Upload a complete results file.', 'pausatf-results'));
         }
 
-        // Gate on the file-name extension, never $file['type'] (the spoofable client
-        // multipart Content-Type). This allowlist is what blocks .php/.phtml/.phar/.svg/
-        // .htaccess. The accepted formats are inert data (spreadsheets, timing exports,
-        // zip) plus HTML result pages, which are neutralized to a .txt store extension.
         $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
-        $allowed_ext = ['csv', 'html', 'htm', 'hy3', 'cl2', 'hyv', 'zip'];
-
-        if (!in_array($ext, $allowed_ext, true)) {
-            wp_send_json_error(__('Invalid file type. Supported formats: CSV, HTML, HY3, CL2, HYV, and ZIP.', 'pausatf-results'));
+        $format = match ($ext) {
+            'csv' => 'csv',
+            'htm', 'html' => 'html',
+            'hy3', 'cl2', 'hyv', 'zip' => 'hytek',
+            default => '',
+        };
+        if ($format === '' || !in_array($_POST['format'] ?? 'auto', ['auto', $format], true)) {
+            wp_send_json_error(__('Select the format that matches your results file.', 'pausatf-results'));
+        }
+        $size = filesize($file['tmp_name']);
+        if (!$size || $size > 10 * 1024 * 1024) {
+            wp_send_json_error(__('The file is empty or larger than 10 MB.', 'pausatf-results'));
         }
 
-        // Defense in depth: reject a data file whose bytes are actually active markup or a
-        // script (e.g. a webshell renamed to .csv). html/htm are legitimately markup and
-        // are made inert by the .txt store extension, so they skip this check.
-        if (!in_array($ext, ['html', 'htm'], true)) {
-            if (!function_exists('finfo_open')) {
-                wp_send_json_error(__('File content inspection is unavailable', 'pausatf-results'));
+        if ($format !== 'html') {
+            if (!class_exists(\finfo::class)) {
+                wp_send_json_error(__('File content inspection is unavailable.', 'pausatf-results'));
             }
-
-            $finfo = finfo_open(FILEINFO_MIME_TYPE);
-            if (false === $finfo) {
-                wp_send_json_error(__('Unable to inspect uploaded file', 'pausatf-results'));
-            }
-
-            $real_mime = finfo_file($finfo, $file['tmp_name']);
-            unset($finfo);
-            if (false === $real_mime) {
-                wp_send_json_error(__('Unable to inspect uploaded file', 'pausatf-results'));
-            }
-
-            $active_mimes = ['text/html', 'text/x-php', 'application/x-php', 'application/xhtml+xml',
-                'image/svg+xml', 'text/javascript', 'application/javascript'];
-            if (in_array($real_mime, $active_mimes, true)) {
-                wp_send_json_error(__('Invalid file type', 'pausatf-results'));
+            $type = (new \finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
+            if (!$type || in_array($type, ['text/html', 'text/x-php', 'application/x-php', 'application/xhtml+xml',
+                'image/svg+xml', 'text/javascript', 'application/javascript'], true)) {
+                wp_send_json_error(__('Check the type of the uploaded file.', 'pausatf-results'));
             }
         }
 
@@ -571,7 +560,10 @@ class RaceDirectorPortal {
 
         $options = [
             'event_id' => $event_id,
-            'format' => is_string($_POST['format'] ?? null) ? sanitize_text_field(wp_unslash($_POST['format'])) : 'auto',
+            'format' => $format,
+            'extension' => $ext,
+            'director_id' => get_current_user_id(),
+            'results_only' => true,
             'replace' => ($_POST['replace_existing'] ?? null) === '1',
         ];
 
@@ -581,11 +573,17 @@ class RaceDirectorPortal {
             }
             // The importer consumes PHP's temporary file. Do not publish the spreadsheet.
             $result = (new CSVImporter())->import_from_upload($file, $options);
+        } elseif ($format === 'hytek') {
+            if (!class_exists(HyTekImporter::class)) {
+                wp_send_json_error(__('Hy-Tek import is disabled.', 'pausatf-results'));
+            }
+            $result = (new HyTekImporter())->import($file['tmp_name'], $options);
         } else {
-            $target_path = $this->store_upload($file, $ext);
-            $result = in_array($ext, ['hy3', 'cl2', 'hyv', 'zip'], true)
-                ? (new HyTekImporter())->import($target_path, $options)
-                : (new ResultsImporter())->import_from_file($target_path, $options);
+            $html = file_get_contents($file['tmp_name']);
+            if ($html === false || strlen($html) !== $size) {
+                wp_send_json_error(__('Could not read the uploaded results.', 'pausatf-results'));
+            }
+            $result = (new ResultsImporter())->import_from_html($html, $options);
         }
 
         if (!empty($result['success'])) {
@@ -601,33 +599,6 @@ class RaceDirectorPortal {
         } else {
             wp_send_json_error($result['error'] ?? __('Import failed.', 'pausatf-results'));
         }
-    }
-
-    /** @param array<string,mixed> $file */
-    private function store_upload(array $file, string $ext): string {
-        // Move to uploads
-        $upload_dir = wp_upload_dir();
-        $target_dir = $upload_dir['basedir'] . '/pausatf-uploads/' . date('Y/m/');
-        wp_mkdir_p($target_dir);
-
-        // Result pages are parsed from their contents, not executed, so store HTML under a
-        // neutral extension: the uploads directory is web-reachable and would otherwise
-        // serve attacker markup as an active document (stored XSS).
-        $store_ext = in_array($ext, ['html', 'htm'], true) ? 'txt' : $ext;
-
-        // Collapse inner dots so a crafted name cannot smuggle a second extension.
-        $base = str_replace('.', '_', sanitize_file_name(pathinfo($file['name'], PATHINFO_FILENAME)));
-        if ('' === $base) {
-            $base = 'results';
-        }
-        $filename = uniqid('results_') . '_' . $base . '.' . $store_ext;
-        $target_path = $target_dir . $filename;
-
-        if (!move_uploaded_file($file['tmp_name'], $target_path)) {
-            wp_send_json_error(__('Upload failed.', 'pausatf-results'));
-        }
-
-        return $target_path;
     }
 
     /**

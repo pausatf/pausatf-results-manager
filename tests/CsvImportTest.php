@@ -114,6 +114,8 @@ final class CsvImportTest extends TestCase {
 
     public function test_upload_requires_authorized_event_and_explicit_replacement(): void {
         require_once __DIR__ . '/../includes/class-race-director-portal.php';
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $this->db->exec("ALTER TABLE wp_posts ADD post_author INTEGER DEFAULT 17");
         $portal = new \PAUSATF\Results\RaceDirectorPortal();
         $path = tempnam(sys_get_temp_dir(), 'pausatf-upload');
         try {
@@ -142,6 +144,12 @@ final class CsvImportTest extends TestCase {
             $_FILES['results_file']['tmp_name'] = [$path];
             self::assertSame([false, 200], $request('42'));
             $_FILES['results_file']['tmp_name'] = $path;
+            // Simulate a cached post whose ownership or visibility changed before the transaction.
+            $this->db->exec("UPDATE wp_posts SET post_author = 16 WHERE ID = 42");
+            self::assertSame([false, 200], $request('42', ['replace_existing' => '1']));
+            $this->db->exec("UPDATE wp_posts SET post_author = 17, post_status = 'private' WHERE ID = 42");
+            self::assertSame([false, 200], $request('42'));
+            $this->db->exec("UPDATE wp_posts SET post_status = 'publish' WHERE ID = 42");
             self::assertSame($before, $this->results());
             self::assertSame([true, 200], $request('42'));
             self::assertCount(4, $this->results());
