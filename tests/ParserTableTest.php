@@ -263,6 +263,25 @@ HTML;
         $this->assertCount(1, $report->repeated_headers);
     }
 
+    public function testNumberedRowsStillCheckEventsAndKeepFormattedNumbers(): void
+    {
+        $html = '<table><tr><th>Place</th><th>Name</th><th>Event</th><th>Age</th></tr>'
+            . '<tr><td>01</td><td>Runner</td><td>5K</td><td>34</td></tr>'
+            . '<tr><td>2.</td><td>Other</td><td>5K</td><td>36*</td></tr></table>';
+        $parsed = $this->parser->parse($html);
+        $this->assertSame([], $parsed->errors);
+        $this->assertSame([1, 2], array_column($parsed->results, 'place'));
+        $this->assertSame([34, 36], array_column($parsed->results, 'athlete_age'));
+        $mixed = str_replace(['>2.<', 'Other</td><td>5K'], ['>2<', 'Other</td><td>10K'], $html);
+        $this->assertTrue($this->parser->parse($mixed)->has_errors());
+
+        $changed = '<table><tr><th>Place</th><th>Name</th><th>Age</th><th>Time</th></tr>'
+            . '<tr><td>1</td><td>Runner</td><td>34</td><td>18:00</td></tr>'
+            . '<tr><td>2</td><td>Name</td><td>Event</td><td>Time</td></tr>'
+            . '<tr><td>3</td><td>Other</td><td>5K</td><td>20:00</td></tr></table>';
+        $this->assertTrue($this->parser->parse($changed)->has_errors());
+    }
+
     public function testOverallTableSeparatesAgeFromRankedAgeGroup(): void
     {
         foreach (['DIV PL', 'Division', 'Age Group'] as $label) {
