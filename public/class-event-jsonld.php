@@ -18,6 +18,9 @@ final class EventJsonLd {
         }
 
         $event_id = get_queried_object_id();
+        if (!PublicResults::post($event_id)) {
+            return;
+        }
         $start = (string) get_post_meta($event_id, '_pausatf_start_datetime', true);
         $date = EventDate::get((int) $event_id);
         $location_name = (string) get_post_meta($event_id, '_pausatf_venue_name', true);
@@ -25,7 +28,7 @@ final class EventJsonLd {
             $location_name = (string) get_post_meta($event_id, '_pausatf_event_location', true);
         }
 
-        $status = strtolower((string) (get_post_meta($event_id, '_pausatf_event_status', true) ?: 'scheduled'));
+        $status = CanonicalEventService::event_state((string) get_post_meta($event_id, '_pausatf_event_status', true));
         $status_map = [
             'scheduled' => 'EventScheduled',
             'postponed' => 'EventPostponed',
@@ -73,12 +76,14 @@ final class EventJsonLd {
             $data['organizer'] = [
                 '@type' => 'Organization',
                 'name' => $organizer,
-                'url' => get_post_meta($event_id, '_pausatf_organizer_url', true) ?: home_url('/'),
+                'url' => CanonicalEventService::public_link(get_post_meta($event_id, '_pausatf_organizer_url', true)) ?: home_url('/'),
             ];
         }
 
-        $registration = get_post_meta($event_id, '_pausatf_registration_url', true);
-        if ($registration !== '') {
+        $registration = CanonicalEventService::public_link(get_post_meta($event_id, '_pausatf_registration_url', true));
+        $state = strtolower(trim((string) get_post_meta($event_id, '_pausatf_registration_status', true)));
+        if ($registration !== '' && in_array($state, ['', 'open'], true)
+            && in_array($status, ['', 'scheduled', 'rescheduled'], true)) {
             $data['offers'] = [
                 '@type' => 'Offer',
                 'url' => $registration,
@@ -86,7 +91,7 @@ final class EventJsonLd {
             ];
         }
 
-        echo '<script type="application/ld+json">' . wp_json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . '</script>' . "\n";
+        echo '<script type="application/ld+json">' . wp_json_encode($data, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . '</script>' . "\n";
     }
 }
 

@@ -130,56 +130,57 @@ final class Plugin {
 
     /** Register the canonical event data contract in the WordPress REST schema. */
     private function register_event_meta(): void {
+        require_once PAUSATF_RESULTS_DIR . 'includes/class-canonical-event-service.php';
         $fields = [
-            'event_uid' => ['type' => 'string', 'description' => 'Stable canonical event identifier.'],
-            'start_datetime' => ['type' => 'string', 'description' => 'Event start in ISO 8601 format.'],
-            'end_datetime' => ['type' => 'string', 'description' => 'Event end in ISO 8601 format.'],
-            'event_status' => ['type' => 'string', 'description' => 'Event status such as scheduled, postponed, or cancelled.'],
-            'attendance_mode' => ['type' => 'string', 'description' => 'In-person, online, or mixed attendance.'],
-            'venue_name' => ['type' => 'string', 'description' => 'Venue name.'],
-            'address_locality' => ['type' => 'string', 'description' => 'Venue city.'],
-            'address_region' => ['type' => 'string', 'description' => 'Venue state or region.'],
-            'postal_code' => ['type' => 'string', 'description' => 'Venue postal code.'],
-            'country' => ['type' => 'string', 'description' => 'Venue country code.'],
-            'map_url' => ['type' => 'string', 'format' => 'uri', 'description' => 'Verified map URL.'],
-            'registration_url' => ['type' => 'string', 'format' => 'uri', 'description' => 'Verified registration URL.'],
-            'registration_status' => ['type' => 'string', 'description' => 'Registration state.'],
-            'organizer_name' => ['type' => 'string', 'description' => 'Organizer name.'],
-            'organizer_url' => ['type' => 'string', 'format' => 'uri', 'description' => 'Organizer URL.'],
-            'source_url' => ['type' => 'string', 'format' => 'uri', 'description' => 'Authoritative source URL.'],
-            'source_site' => ['type' => 'string', 'description' => 'Source site name.'],
-            'source_hash' => ['type' => 'string', 'description' => 'Hash of the canonical source record.'],
-            'import_confidence' => ['type' => 'number', 'description' => 'Extraction confidence from 0 to 1.'],
-            'review_status' => ['type' => 'string', 'description' => 'Import review state.'],
-            'last_synced_at' => ['type' => 'string', 'description' => 'Last canonical sync timestamp.'],
+            'event_uid' => ['type' => 'string', 'description' => __('Stable canonical event identifier.', 'pausatf-results')],
+            'start_datetime' => ['type' => 'string', 'description' => __('Event start in ISO 8601 format.', 'pausatf-results')],
+            'end_datetime' => ['type' => 'string', 'description' => __('Event end in ISO 8601 format.', 'pausatf-results')],
+            'event_status' => ['type' => 'string', 'description' => __('Event status such as scheduled, postponed, or cancelled.', 'pausatf-results')],
+            'attendance_mode' => ['type' => 'string', 'description' => __('In-person, online, or mixed attendance.', 'pausatf-results')],
+            'venue_name' => ['type' => 'string', 'description' => __('Venue name.', 'pausatf-results')],
+            'address_locality' => ['type' => 'string', 'description' => __('Venue city.', 'pausatf-results')],
+            'address_region' => ['type' => 'string', 'description' => __('Venue state or region.', 'pausatf-results')],
+            'postal_code' => ['type' => 'string', 'description' => __('Venue postal code.', 'pausatf-results')],
+            'country' => ['type' => 'string', 'description' => __('Venue country code.', 'pausatf-results')],
+            'map_url' => ['type' => 'string', 'format' => 'uri', 'description' => __('Verified map URL.', 'pausatf-results')],
+            'registration_url' => ['type' => 'string', 'format' => 'uri', 'description' => __('Verified registration URL.', 'pausatf-results')],
+            'registration_status' => ['type' => 'string', 'description' => __('Registration state.', 'pausatf-results')],
+            'organizer_name' => ['type' => 'string', 'description' => __('Organizer name.', 'pausatf-results')],
+            'organizer_url' => ['type' => 'string', 'format' => 'uri', 'description' => __('Organizer URL.', 'pausatf-results')],
+            'source_url' => ['type' => 'string', 'format' => 'uri', 'description' => __('Authoritative source URL.', 'pausatf-results')],
+            'source_site' => ['type' => 'string', 'description' => __('Source site name.', 'pausatf-results')],
+            'source_hash' => ['type' => 'string', 'description' => __('Hash of the canonical source record.', 'pausatf-results')],
+            'import_confidence' => ['type' => 'number', 'description' => __('Extraction confidence from 0 to 1.', 'pausatf-results')],
+            'review_status' => ['type' => 'string', 'description' => __('Import review state.', 'pausatf-results')],
+            'last_synced_at' => ['type' => 'string', 'description' => __('Last canonical sync timestamp.', 'pausatf-results')],
         ];
 
+        // Core checks edit_post separately. Check the requested user even during delegated checks.
+        $can_edit = static fn($allowed, $key, $post_id, $user_id): bool => user_can($user_id, 'edit_posts');
         foreach ($fields as $name => $args) {
             register_post_meta('pausatf_event', '_pausatf_' . $name, [
                 'type' => $args['type'],
                 'description' => $args['description'],
                 'single' => true,
                 'show_in_rest' => true,
-                // WordPress supplies extra arguments. Keep percent escapes in the source path.
+                // Text sanitization removes percent escapes from paths and query strings.
                 'sanitize_callback' => match (true) {
-                    $name === 'source_url' => static fn($value): string => is_string($value) ? esc_url_raw($value, ['http', 'https']) : '',
+                    $name === 'source_url' => static fn($value): string => CanonicalEventService::public_link($value, false),
+                    ($args['format'] ?? '') === 'uri' => static fn($value): string => CanonicalEventService::public_link($value),
                     $args['type'] === 'number' => static fn($value): float => (float) $value,
                     default => 'sanitize_text_field',
                 },
-                'auth_callback' => static fn() => current_user_can('edit_posts'),
+                'auth_callback' => $can_edit,
             ]);
         }
 
-        register_post_meta('pausatf_athlete', '_pausatf_athlete_uid', [
-            'type' => 'string', 'single' => true, 'show_in_rest' => true,
-            'sanitize_callback' => 'sanitize_text_field',
-            'auth_callback' => static fn() => current_user_can('edit_posts'),
-        ]);
-        register_post_meta('pausatf_athlete', '_pausatf_name_normalized', [
-            'type' => 'string', 'single' => true, 'show_in_rest' => true,
-            'sanitize_callback' => 'sanitize_text_field',
-            'auth_callback' => static fn() => current_user_can('edit_posts'),
-        ]);
+        foreach (['athlete_uid', 'name_normalized'] as $name) {
+            register_post_meta('pausatf_athlete', '_pausatf_' . $name, [
+                'type' => 'string', 'single' => true, 'show_in_rest' => true,
+                'sanitize_callback' => 'sanitize_text_field',
+                'auth_callback' => $can_edit,
+            ]);
+        }
     }
 
     private function register_post_types(): void {
@@ -405,7 +406,6 @@ final class Plugin {
         require_once PAUSATF_RESULTS_DIR . 'includes/class-placement-time.php';
         require_once PAUSATF_RESULTS_DIR . 'includes/class-results-importer.php';
         require_once PAUSATF_RESULTS_DIR . 'includes/storage/class-results-repository.php';
-        require_once PAUSATF_RESULTS_DIR . 'includes/class-canonical-event-service.php';
         require_once PAUSATF_RESULTS_DIR . 'includes/class-public-results.php';
         require_once PAUSATF_RESULTS_DIR . 'includes/class-athlete-database.php';
 

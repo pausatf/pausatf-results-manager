@@ -18,6 +18,26 @@ namespace {
 }
 
 namespace PAUSATF\Results {
+    function is_singular($type): bool {
+        return $type === 'pausatf_event';
+    }
+
+    function get_queried_object_id(): int {
+        return $GLOBALS['linked_event_id'];
+    }
+
+    function get_the_title($id): string {
+        return get_post($id)->post_title;
+    }
+
+    function esc_url_raw($url, $protocols): string {
+        return $url;
+    }
+
+    function wp_json_encode($value, $flags = 0): string {
+        return json_encode($value, $flags | JSON_THROW_ON_ERROR);
+    }
+
     function did_action($name): int {
         return 0;
     }
