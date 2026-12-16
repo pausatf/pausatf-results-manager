@@ -267,7 +267,7 @@ class FeatureManager {
 
         self::register_feature('timing_systems', [
             'name' => __('Timing Systems Import', 'pausatf-results'),
-            'description' => __('Import from ChronoTrack, MYLAPS, Webscorer, and RaceTab timing systems.', 'pausatf-results'),
+            'description' => __('Import results from ChronoTrack, MYLAPS and Webscorer.', 'pausatf-results'),
             'category' => 'integration',
             'default' => true,
             'toggleable' => true,

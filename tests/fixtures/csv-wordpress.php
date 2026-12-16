@@ -1,11 +1,11 @@
 <?php
-/** WordPress boundaries for the CSV tests, loaded in an isolated process. */
+/** WordPress boundaries for the file and provider tests, loaded in an isolated process. */
 namespace PAUSATF\Results;
 
 function get_option($key, $default = null) {
     return $key === ListedSex::SCHEMA_OPTION ? ListedSex::SCHEMA_VERSION : $default;
 }
-function get_current_user_id() { return 17; }
+function get_current_user_id() { return $GLOBALS['provider_user'] ?? 17; }
 function add_option($key, $value, $deprecated, $autoload) {
     if (isset($GLOBALS['locks'][$key])) {
         return false;
@@ -14,6 +14,7 @@ function add_option($key, $value, $deprecated, $autoload) {
     return true;
 }
 function delete_option($key) { unset($GLOBALS['locks'][$key]); }
+function get_post_stati() { return ['draft', 'publish', 'trash']; }
 function get_posts($args) {
     $q = $GLOBALS['wpdb']->db->prepare('SELECT post_id FROM wp_postmeta WHERE meta_key = ? AND meta_value = ?');
     $q->execute([$args['meta_key'], $args['meta_value']]);
@@ -63,7 +64,14 @@ function check_ajax_referer($action, $field) {
 }
 function user_can($user, $cap) { return $GLOBALS['director'] && $cap === 'pausatf_race_director'; }
 function current_user_can($cap) { return $GLOBALS['upload'] && $cap === 'upload_files'; }
+function wp_specialchars_decode($text, $mode) { return htmlspecialchars_decode($text, $mode); }
 function get_post($id) {
+    if ($id === 43 && isset($GLOBALS['created'][0])) {
+        return (object) [
+            'post_author' => 17, 'post_type' => 'pausatf_event', 'post_status' => get_post_status($id),
+            'post_title' => stripslashes($GLOBALS['created'][0]['post_title']), 'post_content' => '', 'post_excerpt' => '',
+        ];
+    }
     return (object) [
         'post_author' => $id === 7 ? 16 : 17, 'post_type' => $id === 9 ? 'post' : 'pausatf_event',
         'post_status' => $id === 8 ? 'trash' : 'publish',
@@ -79,3 +87,17 @@ function wp_send_json_error($message, $code = null) { throw new UploadResponse(f
 function wp_send_json_success($response) { throw new UploadResponse(true, $response['message']); }
 function _n($one, $many, $count, $domain) { return $count === 1 ? $one : $many; }
 function wp_unslash($s) { return stripslashes($s); }
+
+namespace PAUSATF\Results\Tests;
+
+function create_import_tables(\PDO $db): void {
+    $db->exec("CREATE TABLE wp_posts (ID INTEGER PRIMARY KEY, post_type TEXT, post_status TEXT);
+        INSERT INTO wp_posts VALUES (42,'pausatf_event','publish'), (9,'post','publish'), (8,'pausatf_event','trash');
+        CREATE TABLE wp_postmeta (meta_id INTEGER PRIMARY KEY, post_id INTEGER, meta_key TEXT, meta_value TEXT);
+        CREATE TABLE wp_pausatf_results (id INTEGER PRIMARY KEY AUTOINCREMENT, event_id INTEGER, athlete_id INTEGER,
+            athlete_name TEXT, athlete_age INTEGER, bib TEXT, place INTEGER, time_seconds INTEGER, time_display TEXT,
+            pace TEXT, club TEXT, division TEXT, division_place INTEGER, sex TEXT, sex_listed TEXT, points NUMERIC,
+            payout NUMERIC, created_at TEXT DEFAULT CURRENT_TIMESTAMP, raw_data TEXT);
+        INSERT INTO wp_pausatf_results (id, event_id, athlete_name, raw_data) VALUES (1,42,'Original Runner','{}');
+        INSERT INTO wp_postmeta (post_id, meta_key, meta_value) VALUES (42,'_pausatf_result_count','1');");
+}

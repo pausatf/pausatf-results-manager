@@ -66,6 +66,33 @@ if (!function_exists('sanitize_text_field')) {
     }
 }
 
+if (!function_exists('wp_slash')) {
+    function wp_slash($value) {
+        if (is_array($value)) {
+            return array_map('wp_slash', $value);
+        }
+        return is_string($value) ? addslashes($value) : $value;
+    }
+}
+
+if (!function_exists('add_option')) {
+    function add_option($option, $value = '', $deprecated = '', $autoload = null) {
+        if (isset($GLOBALS['pausatf_test_options'][$option])) {
+            return false;
+        }
+        $GLOBALS['pausatf_test_options'][$option] = $value;
+        return true;
+    }
+}
+
+if (!function_exists('delete_option')) {
+    function delete_option($option) {
+        $exists = isset($GLOBALS['pausatf_test_options'][$option]);
+        unset($GLOBALS['pausatf_test_options'][$option]);
+        return $exists;
+    }
+}
+
 // Autoload plugin classes
 spl_autoload_register(function ($class) {
     $prefix = 'PAUSATF\\Results\\';

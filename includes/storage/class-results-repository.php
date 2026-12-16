@@ -260,6 +260,93 @@ class ResultsRepository {
     }
 
     /**
+     * A publication failure can leave a complete draft. Never publish edits,
+     * an incomplete batch or another provider's rows on an automatic retry.
+     * @internal
+     * @param list<array<string,mixed>> $results
+     */
+    public function provider_draft_size(int $event_id, array $results): ?int {
+        global $wpdb;
+        $matched = 0;
+        try {
+            $this->transaction($event_id, function ($db) use ($wpdb, $event_id, $results, &$matched): void {
+                ResultCorrections::check_replacement($db, $event_id);
+                foreach ($this->event_rows($db, $event_id, true) as $row) {
+                    if (!isset($results[$matched])) {
+                        throw new \RuntimeException();
+                    }
+                    $fields = $this->provider_row($event_id, $results[$matched]) + ['athlete_id' => null];
+                    foreach ($fields as $key => $expected) {
+                        if ($key === 'raw_data') {
+                            $saved = json_decode((string) ($row[$key] ?? ''), true, 64, JSON_THROW_ON_ERROR);
+                            $source = json_decode($expected, true, 64, JSON_THROW_ON_ERROR);
+                            if (!is_array($saved) || !is_array($source)
+                                || ResultFields::ordered_fields($saved) !== ResultFields::ordered_fields($source)) {
+                                throw new \RuntimeException();
+                            }
+                            continue;
+                        }
+                        if (!array_key_exists($key, $row) || ($row[$key] === null) !== ($expected === null)
+                            || (string) $row[$key] !== (string) $expected) {
+                            throw new \RuntimeException();
+                        }
+                    }
+                    ++$matched;
+                }
+                $count = $db->execute_query(
+                    "SELECT meta_value FROM `{$wpdb->postmeta}` WHERE post_id = ? AND meta_key = ? FOR UPDATE",
+                    [$event_id, '_pausatf_result_count']
+                );
+                if (!is_object($count)) {
+                    throw new \RuntimeException();
+                }
+                $meta = $count->fetch_all(MYSQLI_ASSOC);
+                if (($matched && count($meta) !== 1) || ($meta && (string) $matched !== (string) $meta[0]['meta_value'])) {
+                    throw new \RuntimeException();
+                }
+            }, draft: true);
+        } catch (\Throwable) {
+            return null;
+        }
+        return $matched;
+    }
+
+    /**
+     * Only the provider's original JSON belongs in raw_data. The source
+     * participant ID never identifies a WordPress athlete post.
+     *
+     * @internal
+     * @param list<array<string,mixed>> $results
+     */
+    public function store_provider_rows(int $event_id, array $results, string $digest): StorageResult {
+        $batch = new StorageResult();
+        $batch->event_id = $event_id;
+        $batch->total_records = count($results);
+        return $this->commit_batch($batch, $this->provider_rows($event_id, $results), false, $digest, new: true);
+    }
+
+    /**
+     * ProviderRace validates the feed and resolves listed sex before taking the
+     * lock. Expand only the current chunk into SQL columns, including on retries.
+     * @param list<array<string,mixed>> $results
+     * @return \Generator<int,array<string,mixed>>
+     */
+    private function provider_rows(int $event_id, array $results): \Generator {
+        foreach ($results as $result) {
+            yield $this->provider_row($event_id, $result);
+        }
+    }
+
+    /**
+     * @param array<string,mixed> $result
+     * @return array<string,mixed>
+     */
+    private function provider_row(int $event_id, array $result): array {
+        $sex = array_intersect_key($result, ['sex' => true, 'sex_listed' => true]);
+        return $this->parsed_row($event_id, $result, $sex, $result['raw_data']);
+    }
+
+    /**
      * @internal CSVImporter validates all records before creating an event.
      * @param array<string,int> $identified Source row numbers by fingerprint.
      */
@@ -293,7 +380,8 @@ class ResultsRepository {
         try {
             $this->transaction($event_id, function ($db) use ($event_id, $digest, &$matched): void {
                 ResultCorrections::check_replacement($db, $event_id);
-                foreach ($this->event_sources($db, $event_id) as $raw) {
+                foreach ($this->event_rows($db, $event_id) as $row) {
+                    $raw = json_decode((string) $row['raw_data'], true);
                     if (($raw['_csv']['batch'] ?? null) !== $digest) {
                         throw new \RuntimeException();
                     }
@@ -322,7 +410,8 @@ class ResultsRepository {
      * @param array<string,int> $identified
      */
     private function check_upload_append(object $db, int $event_id, string $digest, array $identified, bool $new): void {
-        foreach ($this->event_sources($db, $event_id) as $raw) {
+        foreach ($this->event_rows($db, $event_id) as $row) {
+            $raw = json_decode((string) $row['raw_data'], true);
             if ($new) {
                 throw new RepeatedUploadResult();
             }
@@ -370,13 +459,14 @@ class ResultsRepository {
      * still carries its original source fingerprint.
      *
      * @param \mysqli $db
-     * @return \Generator<int,mixed>
+     * @return \Generator<int,array<string,mixed>>
      */
-    private function event_sources(object $db, int $event_id): \Generator {
+    private function event_rows(object $db, int $event_id, bool $all = false): \Generator {
+        $columns = $all ? '*' : 'id, raw_data';
         $cursor = 0;
         do {
             $query = $db->execute_query(
-                "SELECT id, raw_data FROM `{$this->results_table}`
+                "SELECT {$columns} FROM `{$this->results_table}`
                  WHERE event_id = ? AND id > ? ORDER BY id LIMIT 256 FOR UPDATE", [$event_id, $cursor]
             );
             if (!is_object($query)) {
@@ -385,7 +475,7 @@ class ResultsRepository {
             $page = $query->fetch_all(MYSQLI_ASSOC);
             foreach ($page as $row) {
                 $cursor = (int) $row['id'];
-                yield json_decode((string) $row['raw_data'], true);
+                yield $row;
             }
         } while (count($page) === 256);
     }
@@ -478,7 +568,7 @@ class ResultsRepository {
                     throw new \RuntimeException();
                 }
                 $changes = $this->write_count($connection, $event_id);
-            }, $director);
+            }, $director, $new);
             $batch->inserted_records = $batch->total_records;
         } catch (\Throwable $error) {
             $this->record_write_failure($batch, $error, $index);
@@ -541,13 +631,13 @@ class ResultsRepository {
      * @param array<string,?string>|null $sex Listed columns prepared before the transaction.
      * @return array<string, mixed>
      */
-    private function parsed_row(int $event_id, array $result, ?array $sex = null): array {
+    private function parsed_row(int $event_id, array $result, ?array $sex = null, ?string $raw = null): array {
         $data = ['event_id' => $event_id];
         foreach (['athlete_name', 'athlete_age', 'place', 'division', 'division_place', 'time_seconds',
             'time_display', 'points', 'payout', 'club', 'bib', 'pace'] as $field) {
             $data[$field] = $result[$field] ?? null;
         }
-        $data['raw_data'] = json_encode($result);
+        $data['raw_data'] = $raw ?? json_encode($result);
         return $data + ($sex ?? ListedSex::columns($result['sex'] ?? null));
     }
 
@@ -831,7 +921,7 @@ class ResultsRepository {
      * @internal
      * @param callable(\mysqli):void $write
      */
-    public function transaction(int $event_id, callable $write, ?int $director = null): void {
+    public function transaction(int $event_id, callable $write, ?int $director = null, bool $draft = false): void {
         global $wpdb;
 
         foreach ([$this->results_table, $this->events_table, $wpdb->postmeta] as $table) {
@@ -852,6 +942,9 @@ class ResultsRepository {
         try {
             // The event may have changed owner or visibility while parsing the file.
             $scope = $director === null ? '' : " AND post_author = ? AND post_status IN ('draft','pending','publish')";
+            if ($draft) {
+                $scope .= " AND post_status = 'draft'";
+            }
             $post = $connection->execute_query(
                 "SELECT ID FROM `{$this->events_table}` WHERE ID = ? AND post_type = 'pausatf_event'
                  AND post_status NOT IN ('trash', 'auto-draft'){$scope} FOR UPDATE",

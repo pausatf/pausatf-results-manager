@@ -34,7 +34,17 @@ namespace {
             return '2026-01-01 00:00:00';
         }
     }
-    require_once __DIR__ . '/fixtures/import-posts.php';
+    if (!function_exists('get_post_meta')) {
+        function get_post_meta($post_id, $key = '', $single = false) {
+            return $GLOBALS['pausatf_test_post_meta'][$post_id][$key] ?? '';
+        }
+    }
+    if (!function_exists('update_post_meta')) {
+        function update_post_meta($post_id, $key, $value) {
+            $GLOBALS['pausatf_test_post_meta'][$post_id][$key] = $value;
+            return true;
+        }
+    }
     if (!function_exists('delete_post_meta')) {
         function delete_post_meta($post_id, $key, $value = '') {
             unset($GLOBALS['pausatf_test_post_meta'][$post_id][$key]);
@@ -61,6 +71,7 @@ namespace {
             return json_encode($data);
         }
     }
+    require_once __DIR__ . '/fixtures/import-posts.php';
     if (!function_exists('get_posts')) {
         // Answers with the IDs a test stored for the queried post type.
         function get_posts($args = []) {

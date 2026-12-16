@@ -71,7 +71,7 @@ Rule 165.16 lets the Games Committee of a Masters LDR championship, or of an LDR
 - **Missing time.** If the chosen time is absent, `choose()` falls back to the other one and reports which was used, so the displayed time matches the stored one. Rule 165.16 leaves a missing start or finish time to the Referee; the fallback only keeps the provider's other time on record.
 - **Official time.** Races outside the stadium are read to 0.01 s and converted to the next longer whole second (Rule 165.11(c)); hand times round up the same way (Rule 165.7). `PlacementTime::official_seconds()` does this, and the result is what `time_seconds` stores. The rounding happens after ranking: Rule 165.16 ranks places on the unrounded time, so equal raw times tie and times that round to the same second do not. RM stores the provider's place and only the rounded time, so it cannot rebuild a tie from `time_seconds` alone.
 
-Callers: the RunSignUp, Athlinks and ChronoTrack importers choose the basis per event. The UltraSignUp importer and the MYLAPS client round up with `official_seconds()` directly. The legacy HTML, CSV, Hy-Tek, Webscorer and RaceTab paths store the time as parsed.
+Callers: the RunSignUp, Athlinks and ChronoTrack importers choose the basis per event. The UltraSignUp importer and the MYLAPS client round up with `official_seconds()` directly. The legacy HTML, CSV, Hy-Tek and Webscorer paths store the time as parsed. RaceTab is unavailable.
 
 The default of gun time is stated in the code as Rule 165.4. The verified reading of Rule 165 does not include a sentence that makes gun time the default, so the default is RM's choice, not a quotation of the rule.
 

@@ -45,7 +45,7 @@ Masters now start at 35 for track and field and race walking and at 40 for long 
 
 ### Placement time
 
-ChronoTrack and Athlinks imports used chip time whenever it existed. They now follow the event's stated basis and default to gun time, and the ChronoTrack, Athlinks, MYLAPS, RunSignUp and UltraSignUp importers round up to the next whole second, where they used to truncate or round to nearest. Results already imported are not changed. Re-import an event to apply the new rule. To set a basis for an event, set its `_pausatf_placement_time` meta to `gun`, `net` or `combination`, or supply it with the `pausatf_results_placement_time` filter.
+ChronoTrack and Athlinks imports used chip time whenever it existed. They now follow the event's stated basis and default to gun time, and the ChronoTrack, Athlinks, MYLAPS, RunSignUp and UltraSignUp importers round up to the next whole second, where they used to truncate or round to nearest. Results already imported are not changed. Review historical times before applying the new rule. [Timing system imports](reference.md#timing-system-imports) preserve published events and reject a repeat race ID. Use the correction history for individual changes. To set a basis for an event, set its `_pausatf_placement_time` meta to `gun`, `net` or `combination`, or supply it with the `pausatf_results_placement_time` filter.
 
 ### Age grading
 

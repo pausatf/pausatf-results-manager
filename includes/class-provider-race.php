@@ -1,0 +1,187 @@
+<?php
+/** Import one complete race from a provider without overwriting a calendar event. */
+declare(strict_types=1);
+
+namespace PAUSATF\Results;
+
+use PAUSATF\Results\Storage\ResultsRepository;
+
+defined('ABSPATH') || exit;
+
+final class ProviderRace {
+    /**
+     * @param array<string,string> $event
+     * @param list<array<string,mixed>> $results
+     * @param callable(array<string,mixed>,string):array<string,mixed> $map
+     * @return array<string,mixed>
+     */
+    public static function import(string $source, string $race_id, array $event, array $results, callable $map): array {
+        if (!in_array($source, ['chronotrack', 'mylaps', 'webscorer'], true)
+            || !self::valid_id($race_id) || !$results || !array_is_list($results)
+            || sanitize_text_field($event['name'] ?? '') === '') {
+            return self::failure(__('Check the race details and results.', 'pausatf-results'));
+        }
+
+        $rows = $seen = [];
+        $hash = hash_init('sha256');
+        hash_update($hash, serialize([$source, $race_id, $event]));
+        foreach ($results as $index => $raw) {
+            try {
+                if (!is_array($raw) || array_is_list($raw)) {
+                    throw new \InvalidArgumentException();
+                }
+                $json = json_encode($raw, JSON_THROW_ON_ERROR, 64);
+                $row = $map($raw, PlacementTime::GUN);
+                if (strlen($json) > 65535 || !ResultFields::valid_result($row)) {
+                    throw new \InvalidArgumentException();
+                }
+                // Preserve tied or unnamed-bib performances and distinct heats.
+                $key = ResultFields::csv_fingerprint($raw);
+                $identity = $key;
+                if (isset($raw['resultId'])) {
+                    $id = $raw['resultId'];
+                    if ((!is_string($id) && !is_int($id)) || !self::valid_id((string) $id)) {
+                        throw new \InvalidArgumentException();
+                    }
+                    $identity = 'id:' . $id;
+                }
+                if (($row['bib'] ?? '') !== '' || isset($raw['resultId'])) {
+                    if (isset($seen[$identity])) {
+                        return self::failure(sprintf(
+                            /* translators: 1: repeated result number, 2: original result number. */
+                            __('Result %1$d repeats result %2$d.', 'pausatf-results'), $index + 1, $seen[$identity]
+                        ));
+                    }
+                    $seen[$identity] = $index + 1;
+                }
+                hash_update($hash, $key);
+                $rows[] = ListedSex::columns($row['sex'] ?? null) + $row + ['raw_data' => $json];
+            } catch (\InvalidArgumentException | \JsonException) {
+                return self::failure(sprintf(
+                    /* translators: %d is a one-based result number. */
+                    __('Check the provider fields for result %d.', 'pausatf-results'), $index + 1
+                ));
+            }
+        }
+
+        unset($seen);
+
+        // Claim the race before looking up its post. An event lock alone cannot
+        // serialize two first imports when the WordPress post does not exist yet.
+        $lock = 'pausatf_race_create_' . hash('sha256', $source . ':' . strtolower($race_id));
+        if (!add_option($lock, '1', '', false)) {
+            return self::failure(__('Check for another import of this race.', 'pausatf-results'));
+        }
+        try {
+            $key = '_pausatf_' . $source . '_id';
+            $digest = hash_final($hash);
+            // A trashed event can still be restored with its original results.
+            $existing = get_posts([
+                'post_type' => 'pausatf_event', 'post_status' => array_values(get_post_stati()), 'fields' => 'ids',
+                'posts_per_page' => 2, 'meta_key' => $key, 'meta_value' => $race_id,
+                'cache_results' => false,
+            ]);
+            global $wpdb;
+            if (!empty($wpdb->last_error) || count($existing) > 1) {
+                return self::failure(__('Could not identify a single event for this race. Review the event list.', 'pausatf-results'));
+            }
+            $meta = [
+                $key => $race_id,
+                '_pausatf_provider_pending' => $digest,
+                '_pausatf_import_source' => $source,
+                '_pausatf_event_date' => $event['date'] ?? '',
+                '_pausatf_event_location' => sanitize_text_field($event['location'] ?? ''),
+            ];
+            $id = $existing ? (int) $existing[0] : wp_insert_post(wp_slash([
+                'post_type' => 'pausatf_event',
+                'post_title' => sanitize_text_field($event['name']),
+                'post_status' => 'draft',
+                'meta_input' => $meta,
+            ]), true);
+            if (is_wp_error($id) || !$id) {
+                return self::failure(__('Could not create the race draft.', 'pausatf-results'));
+            }
+            if (!self::untouched_draft($id, $event, $meta)) {
+                return self::failure(__('Review the existing event before importing this race again.', 'pausatf-results'), $id);
+            }
+
+            // Placement filters need the actual event ID. Validate both source times
+            // before creating the draft, then apply the stated basis once it exists.
+            $basis = PlacementTime::basis($id);
+            if ($source === 'chronotrack' && $basis !== PlacementTime::GUN) {
+                foreach ($results as $i => $raw) {
+                    $selected = $map($raw, $basis);
+                    $rows[$i]['time_seconds'] = $selected['time_seconds'];
+                    $rows[$i]['time_display'] = $selected['time_display'];
+                }
+            }
+            $repo = new ResultsRepository();
+            if ($existing) {
+                $stored = $repo->provider_draft_size($id, $rows);
+                if ($stored === count($rows)) {
+                    return self::publish($id, $source, $stored);
+                }
+                if ($stored !== 0) {
+                    return self::failure(__('The draft results have changed. Review the event before retrying.', 'pausatf-results'), $id);
+                }
+            }
+            $batch = $repo->store_provider_rows($id, $rows, $digest);
+            if (!$batch->is_success()) {
+                return self::failure($batch->errors[0]['message'], $id);
+            }
+
+            // WordPress count listeners can edit the calendar after the rows commit.
+            if (!self::untouched_draft($id, $event, $meta)) {
+                return self::failure(__('Review changes to the draft before retrying.', 'pausatf-results'), $id)
+                    + ['imported' => $batch->inserted_records];
+            }
+            return self::publish($id, $source, $batch->inserted_records);
+        } finally {
+            delete_option($lock);
+        }
+    }
+
+    /**
+     * @param array<string,string> $event
+     * @param array<string,string> $meta
+     */
+    private static function untouched_draft(int $id, array $event, array $meta): bool {
+        foreach ($meta as $field => $value) {
+            if (get_post_meta($id, $field, true) !== $value) {
+                return false;
+            }
+        }
+        $post = get_post($id);
+        return is_object($post) && $post->post_type === 'pausatf_event' && $post->post_status === 'draft'
+            && (int) $post->post_author === get_current_user_id()
+            && wp_specialchars_decode($post->post_title, ENT_QUOTES) === wp_specialchars_decode(sanitize_text_field($event['name']), ENT_QUOTES)
+            && $post->post_content === '' && $post->post_excerpt === ''
+            && EventDate::get($id) === ($event['date'] ?? '');
+    }
+
+    /** @return array<string,mixed> */
+    private static function publish(int $id, string $source, int $count): array {
+        $updated = wp_update_post(['ID' => $id, 'post_status' => 'publish'], true);
+        if ($updated !== $id || get_post_status($id) !== 'publish') {
+            return self::failure(__('The draft contains results. Check publication before retrying.', 'pausatf-results'), $id)
+                + ['imported' => $count];
+        }
+        delete_post_meta($id, '_pausatf_provider_pending');
+        do_action('pausatf_results_imported', $id, $count);
+        return ['success' => true, 'event_id' => $id, 'source' => $source, 'imported' => $count];
+    }
+
+    public static function valid_id(string $id): bool {
+        return trim($id) === $id && $id !== '' && $id !== '.' && $id !== '..'
+            && !preg_match('/[\x00-\x1f\x7f]/', $id) && mb_check_encoding($id, 'UTF-8');
+    }
+
+    /** @return array{success:false,error:string,event_id?:int} */
+    public static function failure(string $message, int $id = 0): array {
+        $result = ['success' => false, 'error' => $message];
+        if ($id) {
+            $result['event_id'] = $id;
+        }
+        return $result;
+    }
+}
