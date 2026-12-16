@@ -91,9 +91,11 @@ final class SyncOptionsTest extends TestCase
             $GLOBALS['pausatf_test_options']['cron'][$time][self::HOOK] = [];
         }
         wp_schedule_event($first + 60, 'daily', 'other_hook');
+        wp_schedule_event($first + 60, 'weekly', self::HOOK, [42]);
         self::assertTrue(SyncScheduler::reconcile_schedule());
         self::assertSame([$first], array_keys($GLOBALS['sync_events'][self::HOOK]));
         self::assertSame($first + 60, wp_get_scheduled_event('other_hook')->timestamp);
+        self::assertSame('weekly', wp_get_scheduled_event(self::HOOK, [42], $first + 60)->schedule);
     }
 
     public function testMalformedOrUnauthorisedFormWritesNothing(): void

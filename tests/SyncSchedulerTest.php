@@ -97,6 +97,7 @@ namespace PAUSATF\Results\Tests {
             };
             $body = '<a href="old.html">old</a><a href="index.html">index</a>'
                 . '<a href="one.html">new</a><a href="./one.html">copy</a><a href="%6Fne.html">encoded</a>'
+                . '<a href="sub/./one.html">dot</a><a href="sub/../other.html">parent</a>'
                 . '<a href="../other.html">up</a><a href="/other.html">root</a><a href="flyer.html">flyer</a>'
                 . '<a href="https://example.invalid/a.html">external</a><div data-href="not-a-link.html"></div>';
             $inventory = fopen(dirname(__DIR__) . '/docs/2026-results-sources.csv', 'r');

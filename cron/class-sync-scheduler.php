@@ -150,7 +150,8 @@ class SyncScheduler {
                 $file = substr($file, 2);
             }
             $path = rawurldecode($file);
-            if (preg_match('~(?:^/|(?:^|/)\.{1,2}/|[:?#\\\\\x00-\x1F\x7F])~', $path)
+            if (str_starts_with($path, '/') || array_intersect(['.', '..'], explode('/', $path))
+                || preg_match('~[:?#\\\\\x00-\x1F\x7F]~', $path)
                 || in_array(strtolower(basename($path)), self::REVIEW_PAGES, true)
                 || ResultsImporter::should_skip_file(basename($path))
                 || preg_match('/grant|application/i', basename($path))) {

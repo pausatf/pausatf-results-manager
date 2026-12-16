@@ -28,22 +28,27 @@ function wp_get_schedules() {
     return array_fill_keys(['hourly', 'twicedaily', 'daily', 'weekly'], []);
 }
 
+function sync_event_key($hook, $args) {
+    return $args ? $hook . ':' . serialize($args) : $hook;
+}
+
 function wp_get_scheduled_event($hook, $args = [], $timestamp = null) {
     if ($args && isset($GLOBALS['batch_jobs'][$hook][$args[0]])) {
         return (object) ['timestamp' => $GLOBALS['batch_jobs'][$hook][$args[0]]];
     }
-    $events = $GLOBALS['sync_events'][$hook] ?? [];
+    $events = $GLOBALS['sync_events'][sync_event_key($hook, $args)] ?? [];
     ksort($events);
     return $timestamp === null ? reset($events) : ($events[$timestamp] ?? false);
 }
 
-function wp_schedule_event($timestamp, $recurrence, $hook) {
+function wp_schedule_event($timestamp, $recurrence, $hook, $args = [], $wp_error = false) {
     $GLOBALS['sync_writes'][] = $recurrence;
     if (!empty($GLOBALS['reject_schedule'])) {
         return false;
     }
     if (empty($GLOBALS['ignore_schedule'])) {
-        $GLOBALS['sync_events'][$hook][$timestamp] = (object) ['timestamp' => $timestamp, 'schedule' => $recurrence];
+        $key = sync_event_key($hook, $args);
+        $GLOBALS['sync_events'][$key][$timestamp] = (object) ['timestamp' => $timestamp, 'schedule' => $recurrence];
     }
     return true;
 }
