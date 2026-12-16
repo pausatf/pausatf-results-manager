@@ -526,12 +526,12 @@ class GrandPrix {
         ], $atts);
 
         if (empty($atts['series'])) {
-            return '<p>Please specify a series.</p>';
+            return '<p>' . esc_html(__('Please specify a series.', 'pausatf-results')) . '</p>';
         }
 
         $series = $this->get_series($atts['series'], (int) $atts['year']);
         if (!$series) {
-            return '<p>Series not found.</p>';
+            return '<p>' . esc_html(__('Series not found.', 'pausatf-results')) . '</p>';
         }
 
         $standings = $this->get_standings($series['id'], [
@@ -553,15 +553,15 @@ class GrandPrix {
             <?php endif; ?>
 
             <div class="series-info">
-                <span>Events: <?php echo count($events); ?></span>
-                <span>Min Races: <?php echo esc_html($series['min_races']); ?></span>
+                <span><?php echo esc_html(__('Events:', 'pausatf-results')); ?> <?php echo esc_html((string) count($events)); ?></span>
+                <span><?php echo esc_html(__('Min Races:', 'pausatf-results')); ?> <?php echo esc_html($series['min_races']); ?></span>
                 <?php if ($series['drop_worst']): ?>
-                    <span>Drop Worst: <?php echo esc_html($series['drop_worst']); ?></span>
+                    <span><?php echo esc_html(__('Drop Worst:', 'pausatf-results')); ?> <?php echo esc_html($series['drop_worst']); ?></span>
                 <?php endif; ?>
             </div>
 
             <?php if (empty($standings)): ?>
-                <p>No standings available yet.</p>
+                <p><?php echo esc_html(__('No standings available yet.', 'pausatf-results')); ?></p>
             <?php else: ?>
                 <?php
                 // Group by division
@@ -582,10 +582,10 @@ class GrandPrix {
                         <table class="standings-table">
                             <thead>
                                 <tr>
-                                    <th>Rank</th>
-                                    <th>Athlete</th>
-                                    <th>Races</th>
-                                    <th>Points</th>
+                                    <th><?php echo esc_html(__('Rank', 'pausatf-results')); ?></th>
+                                    <th><?php echo esc_html(__('Athlete', 'pausatf-results')); ?></th>
+                                    <th><?php echo esc_html(__('Races', 'pausatf-results')); ?></th>
+                                    <th><?php echo esc_html(__('Points', 'pausatf-results')); ?></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -618,10 +618,10 @@ class GrandPrix {
     /** Heading word for a standings group's sex. X rows have no listed sex and are not called Men. */
     public static function sex_label(string $gender, string $division = ''): string {
         return match (true) {
-            $gender === 'M' => 'Men',
-            $gender === 'F' => 'Women',
+            $gender === 'M' => __('Men', 'pausatf-results'),
+            $gender === 'F' => __('Women', 'pausatf-results'),
             $division === 'OVERALL' => '',
-            default => 'Sex not listed',
+            default => __('Sex not listed', 'pausatf-results'),
         };
     }
 
