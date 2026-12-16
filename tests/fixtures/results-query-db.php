@@ -25,13 +25,18 @@ final class PublicResultsWpdb {
         }, $sql);
     }
 
-    public function get_results(string $sql, $mode): array {
+    public function get_results(string $sql, $mode = 'OBJECT'): array {
         ++$this->queries;
         $this->last_query = $sql;
-        return $this->db->query($sql)->fetchAll(\PDO::FETCH_ASSOC);
+        return $this->db->query($sql)->fetchAll($mode === ARRAY_A ? \PDO::FETCH_ASSOC : \PDO::FETCH_OBJ);
     }
 
-    public function get_row(string $sql, $mode): ?array {
+    public function get_var(string $sql): mixed {
+        ++$this->queries;
+        return $this->db->query($sql)->fetchColumn();
+    }
+
+    public function get_row(string $sql, $mode = 'OBJECT'): array|object|null {
         return $this->get_results($sql, $mode)[0] ?? null;
     }
 }

@@ -23,6 +23,7 @@ class RdfApiCest
         $I->seeResponseCodeIs(200);
         $I->assertStringStartsWith('text/turtle', $I->grabHttpHeader('Content-Type'));
         $I->seeResponseContains('@prefix');
+        $I->assertStringContainsString('no-cache', $I->grabHttpHeader('Cache-Control'));
     }
 
     public function canGetEventsAsRdfXml(ApiTester $I): void
@@ -111,6 +112,49 @@ class RdfApiCest
         $I->seeResponseContains('http://rdfs.org/ns/void#Dataset');
     }
 
+    public function eventPublicationControlsItsResults(ApiTester $I): void
+    {
+        $now = gmdate('Y-m-d H:i:s', time() - 60);
+        $I->haveHttpHeader('Accept', 'text/turtle');
+        $previous = null;
+        foreach (['publish', 'publish', 'draft'] as $status) {
+            $name = 'Fixture-' . bin2hex(random_bytes(6));
+            $event = $I->haveInDatabase('wp_posts', [
+                'post_type' => 'pausatf_event',
+                'post_status' => $status,
+                'post_title' => $name,
+                'post_name' => strtolower($name),
+                'post_date' => $now,
+                'post_date_gmt' => $now,
+                'post_modified' => $now,
+                'post_modified_gmt' => $now,
+                'post_content' => '',
+                'post_excerpt' => '',
+                'post_content_filtered' => '',
+                'to_ping' => '',
+                'pinged' => '',
+            ]);
+            $result = $I->haveInDatabase('wp_pausatf_results', [
+                'event_id' => $event,
+                'athlete_name' => $name,
+                'place' => 1,
+            ]);
+            foreach (['/rdf/events/' . $event, '/rdf/results/' . $result, '/rdf/results'] as $path) {
+                $I->sendGet($path);
+                $I->seeResponseCodeIs(200);
+                if ($previous !== null && $path !== '/rdf/results') {
+                    $I->dontSeeResponseContains($previous);
+                }
+                if ($status === 'publish') {
+                    $I->seeResponseContains($name);
+                } else {
+                    $I->dontSeeResponseContains($name);
+                }
+            }
+            $previous = $name;
+        }
+    }
+
     public function contentNegotiationWorks(ApiTester $I): void
     {
         $I->wantTo('verify content negotiation works');
@@ -180,5 +224,14 @@ class RdfApiCest
         $I->seeResponseCodeIs(200);
         $I->seeResponseContains('@base <');
         $I->seeResponseContains('schema:SportsEvent');
+    }
+
+    public function rejectsInvalidFormats(ApiTester $I): void
+    {
+        foreach (['events', 'events/1'] as $resource) {
+            $I->sendGet('/wp-json/pausatf/v1/rdf/' . $resource, ['format' => ['turtle']]);
+            $I->seeResponseCodeIs(400);
+            $I->seeResponseContainsJson(['code' => 'rest_invalid_param']);
+        }
     }
 }

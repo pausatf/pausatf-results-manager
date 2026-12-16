@@ -138,6 +138,11 @@ class SPARQLEndpoint {
             return;
         }
 
+        if (!is_string($query) || (isset($_GET['format']) && !is_string($_GET['format']))) {
+            $this->output_results(['error' => __('Invalid query or format.', 'pausatf-results')], 'json');
+            return;
+        }
+
         // Execute query
         $result = $this->execute_query($query);
 
@@ -185,8 +190,8 @@ class SPARQLEndpoint {
         $query = $request->get_param('query');
         $format = $request->get_param('format') ?? 'json';
 
-        if (empty($query)) {
-            return new \WP_REST_Response(['error' => 'No query provided'], 400);
+        if (!is_string($query) || trim($query) === '' || !is_string($format)) {
+            return new \WP_REST_Response(['error' => __('Invalid query or format.', 'pausatf-results')], 400);
         }
 
         $result = $this->execute_query($query);
@@ -199,6 +204,7 @@ class SPARQLEndpoint {
         $response->set_headers([
             'Content-Type' => $this->get_content_type($format),
             'Access-Control-Allow-Origin' => '*',
+            'Cache-Control' => 'no-cache',
         ]);
 
         return $response;
@@ -612,37 +618,27 @@ class SPARQLEndpoint {
      * Load triples into memory
      */
     private function load_triples(): void {
-        if (!empty($this->triples)) {
-            return; // Already loaded
-        }
+        // A REST batch can change visibility between requests to the same endpoint.
+        $this->triples = [];
 
         global $wpdb;
 
         // Load events
-        $events = get_posts([
-            'post_type' => 'pausatf_event',
-            'posts_per_page' => -1,
-            'post_status' => 'publish',
-        ]);
+        $events = PublicResults::linked_posts('pausatf_event');
 
         foreach ($events as $event) {
             $this->add_event_triples($event);
         }
 
         // Load athletes
-        $athletes = get_posts([
-            'post_type' => 'pausatf_athlete',
-            'posts_per_page' => -1,
-            'post_status' => 'publish',
-        ]);
+        $athletes = PublicResults::linked_posts('pausatf_athlete');
 
         foreach ($athletes as $athlete) {
             $this->add_athlete_triples($athlete);
         }
 
         // Load results
-        $table = $wpdb->prefix . 'pausatf_results';
-        $results = $wpdb->get_results("SELECT * FROM $table");
+        $results = $wpdb->get_results(PublicResults::linked_data_select() . ' ORDER BY r.id');
 
         foreach ($results as $result) {
             $this->add_result_triples($result);
@@ -662,12 +658,12 @@ class SPARQLEndpoint {
         $this->triples[] = [$uri, self::PREFIXES['schema'] . 'name', ['literal', $event->post_title]];
         $this->triples[] = [$uri, self::PREFIXES['dcterms'] . 'identifier', ['literal', (string) $event->ID]];
 
-        $event_date = get_post_meta($event->ID, '_event_date', true);
-        if ($event_date) {
-            $this->triples[] = [$uri, self::PREFIXES['schema'] . 'startDate', ['literal', $event_date, 'xsd:date']];
+        [$event_date, $datatype] = PublicResults::linked_data_date((int) $event->ID);
+        if ($event_date !== '') {
+            $this->triples[] = [$uri, self::PREFIXES['schema'] . 'startDate', ['literal', $event_date, $datatype]];
         }
 
-        $location = get_post_meta($event->ID, '_event_location', true);
+        $location = PublicResults::linked_data_location((int) $event->ID);
         if ($location) {
             $this->triples[] = [$uri, self::PREFIXES['pausatf'] . 'location', ['literal', $location]];
         }
@@ -738,7 +734,7 @@ class SPARQLEndpoint {
             $this->triples[] = [$uri, self::PREFIXES['pausatf'] . 'overallPlace', ['literal', (string) $result->place, 'xsd:integer']];
         }
 
-        if ($result->division) {
+        if ($result->division !== null && $result->division !== '') {
             $this->triples[] = [$uri, self::PREFIXES['pausatf'] . 'division', ['literal', $result->division]];
         }
 
@@ -1230,6 +1226,8 @@ class SPARQLEndpoint {
     private function output_results(array $result, string $format): void {
         $this->send_cors_headers();
         header('Content-Type: ' . $this->get_content_type($format));
+        header('Cache-Control: no-cache');
+        header('Vary: Accept', false);
 
         if (isset($result['error'])) {
             http_response_code(400);
@@ -1304,10 +1302,12 @@ class SPARQLEndpoint {
                     $resultEl->appendChild($bindingEl);
 
                     if ($value['type'] === 'uri') {
-                        $uri = $doc->createElement('uri', $value['value']);
+                        $uri = $doc->createElement('uri');
+                        $uri->appendChild($doc->createTextNode($value['value']));
                         $bindingEl->appendChild($uri);
                     } else {
-                        $literal = $doc->createElement('literal', $value['value']);
+                        $literal = $doc->createElement('literal');
+                        $literal->appendChild($doc->createTextNode($value['value']));
                         if (isset($value['datatype'])) {
                             $literal->setAttribute('datatype', $value['datatype']);
                         }

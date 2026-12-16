@@ -57,6 +57,56 @@ final class PublicResults {
             AND p.post_type = 'pausatf_event' AND p.post_status = 'publish' AND LENGTH(p.post_password) = 0";
     }
 
+    /** @return list<\WP_Post> */
+    public static function linked_posts(string $type): array {
+        $posts = get_posts([
+            'post_type' => $type,
+            'posts_per_page' => -1,
+            'post_status' => 'publish',
+            'has_password' => false,
+        ]);
+        return self::filter_posts($posts, $type);
+    }
+
+    public static function linked_data_location(int $id): string {
+        $location = get_post_meta($id, '_pausatf_event_location', true);
+        if (!is_string($location) || trim($location) === '') {
+            $location = get_post_meta($id, '_event_location', true);
+        }
+        return is_string($location) ? $location : '';
+    }
+
+    /** Project only linked data fields. Keep the printed result if there is no public profile. */
+    public static function linked_data_select(): string {
+        global $wpdb;
+        return "SELECT r.id, r.event_id, a.ID AS athlete_id, r.athlete_name, r.place, r.division,
+                r.division_place, r.time_seconds, r.time_display, r.athlete_age, r.club, r.bib,
+                r.points, r.pace, r.created_at
+            FROM {$wpdb->prefix}pausatf_results r " . self::event_join() . "
+            LEFT JOIN {$wpdb->posts} a ON a.ID = r.athlete_id
+                AND a.post_type = 'pausatf_athlete' AND a.post_status = 'publish' AND LENGTH(a.post_password) = 0";
+    }
+
+    /** @return array{string, ?string} Calendar day and RDF datatype, or the original historical label. */
+    public static function linked_data_date(int $id): array {
+        $day = EventDate::get($id);
+        if ($day === '') {
+            $legacy = get_post_meta($id, '_event_date', true);
+            $day = is_string($legacy) ? trim($legacy) : '';
+        }
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $day, $parts)
+            && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+            return [$day, 'xsd:date'];
+        }
+        if (preg_match('/^[a-z]+ \d{1,2}, \d{4}$/iD', $day)) {
+            $date = \DateTimeImmutable::createFromFormat('!F j, Y', $day);
+            if ($date && !\DateTimeImmutable::getLastErrors() && $date->format('Y') !== '0000') {
+                return [$date->format('Y-m-d'), 'xsd:date'];
+            }
+        }
+        return [$day, null];
+    }
+
     /** @return list<array<string, mixed>> */
     public static function rows(
         int $event_id,

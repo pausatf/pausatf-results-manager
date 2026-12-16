@@ -143,6 +143,8 @@ jobs:
               $type = $matches[1];
               $vars = ['pausatf_rdf' => $type];
               if (!empty($matches[2])) {
+                  // Match the singular query variables in the plugin rewrite rules.
+                  $vars['pausatf_rdf'] = rtrim($type, 's');
                   $vars['pausatf_rdf_id'] = $matches[2];
               }
               $set_query_vars($vars);
