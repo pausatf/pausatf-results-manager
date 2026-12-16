@@ -126,6 +126,90 @@ HTML;
         $this->assertContains('Open', $results->divisions);
     }
 
+    public function testPrintedVenueOutranksCityAndRetainsInlineText(): void
+    {
+        $heading = '<title>2026 River&nbsp;Run - Overall Results</title><h2>River Run, Davis, November 1, 2026</h2>';
+        $table = '<table><tr><th>Place</th><th>Name</th></tr><tr><td>1</td><td>Robin Example</td></tr></table>';
+        $this->assertSame('Davis', $this->parser->parse($heading . $table)->event_location);
+        $venue = '<p><b>Venue:</b> Santa <em>Clara</em>, CA | Date: October 1, 2026</p>';
+        $this->assertSame('Santa Clara, CA', $this->parser->parse($heading . $venue . $table)->event_location);
+        foreach (['2026-11-01', '11/01/2026', 'November 1st, 2026'] as $date) {
+            $report = '<p>Location: Oakland, CA, ' . $date . '</p>' . $table;
+            $this->assertSame('Oakland, CA', $this->parser->parse($report)->event_location);
+        }
+        foreach (['', ', Nov 1, 2026', ', 11/01/2026'] as $suffix) {
+            $report = '<p>Venue: Oakland, CA 94612' . $suffix . '</p>' . $table;
+            foreach ([false, true] as $background) {
+                $parsed = $this->parser->parse($report, ['background' => $background]);
+                $this->assertFalse($parsed->has_errors());
+                $this->assertSame('Oakland, CA 94612', $parsed->event_location);
+                $this->assertSame($suffix === '' ? null : '2026-11-01', $parsed->event_date);
+            }
+        }
+        $mixed = '<p>Venue: Oakland, CA 94612, 11/01/2026</p><p>Results posted November 2nd, 2026</p>';
+        foreach ([false, true] as $background) {
+            $this->assertSame('2026-11-01', $this->parser->parse($mixed . $table, ['background' => $background])->event_date);
+        }
+        $this->assertSame('King’s Park', $this->parser->parse('<h1>5K at King’s Park</h1>' . $table)->event_location);
+    }
+
+    public function testOnlyVisiblePreambleSuppliesLocations(): void
+    {
+        $ignored = '<a href="/timing"><h2>Results at Timing Company</h2></a>'
+            . '<nav>Venue: Stockton</nav><p hidden>Venue: Roseville</p><p aria-hidden="true">Location: Folsom</p>'
+            . '<div style="display: none"><p>Location: Napa</p></div><p style="visibility:hidden">Venue: Chico</p>'
+            . '<script>Location: script</script><style>Venue: style</style>';
+        $table = '<table><tr><th>Place</th><th>Name</th><th>Club</th></tr>'
+            . '<tr><td>1</td><td>Robin Example</td><td>Venue: Club</td></tr></table><p>Location: Footer</p>';
+        $this->assertNull($this->parser->parse($ignored . $table)->event_location);
+        $layout = '<table><tr><td>Location: Sacramento</td></tr></table>';
+        $this->assertSame('Sacramento', $this->parser->parse($ignored . $layout . $table)->event_location);
+        $summary = '<table><tr><td>Event Name</td><td>Start Time</td></tr></table>';
+        $this->assertSame('Sacramento', $this->parser->parse($summary . $layout . $table)->event_location);
+        $links = '<table><tr><td><a href="/list">Results</a></td></tr></table>';
+        $this->assertSame('Oakland', $this->parser->parse($links . '<p>Venue: Oakland</p>' . $table)->event_location);
+    }
+
+    public function testOverallReportUsesTheCityAfterTheEventName(): void
+    {
+        $html = '<title>2026 River Run, 10K - Overall Results</title>'
+            . '<h2>River Run, 10K, San Jos&eacute;</h2>Nov 1, 2026<br>'
+            . '<p>Race results are available at the following link</p>'
+            . '<table><tr><th>Place</th><th>Name</th><th>City</th><th>Time</th></tr>'
+            . '<tr><td>1</td><td>Robin Example</td><td>Davis</td><td>32:15</td></tr></table>';
+
+        $parsed = $this->parser->parse($html);
+        $this->assertSame('San José', $parsed->event_location);
+        $this->assertSame('2026-11-01', $parsed->event_date);
+        $this->assertSame(1, $parsed->get_result_count());
+    }
+
+    public function testDoNotInferVenueFromProseOrAthleteCells(): void
+    {
+        $table = '<table><tr><th>Place</th><th>Name</th></tr>'
+            . '<tr><td>1</td><td>Robin Example</td></tr></table>';
+        $this->assertNull($this->parser->parse($table)->event_location);
+        $this->assertNull($this->parser->parse('<p>Results at the following link</p>' . $table)->event_location);
+        $this->assertNull($this->parser->parse('<h2>Other Race, Oakland</h2>' . $table)->event_location);
+    }
+
+    public function testLegacyVenueLabelsAndHeadings(): void
+    {
+        $this->assertSame('San Francisco, CA', $this->parser->parse('<p>Venue: San Francisco, CA</p>')->event_location);
+        $this->assertSame('Oakland', $this->parser->parse('<h1>Winter Run in Oakland</h1>')->event_location);
+    }
+
+    public function testLocationEndsAtBreakAndIgnoresLinks(): void
+    {
+        $heading = '<title>2026 Mile - Overall Results</title><h2>Mile, <em>Davis</em><br>May 1, 2026</h2>';
+        $this->assertSame('Davis', $this->parser->parse($heading)->event_location);
+        $this->assertNull($this->parser->parse('<h1>Results at <a href="#">This Link</a></h1>')->event_location);
+        $this->assertNull($this->parser->parse("<p>Venue:   \nMay 1</p>")->event_location);
+        $this->assertNull($this->parser->parse('<p>Venue:&nbsp;</p>')->event_location);
+        $this->assertSame('Davis', $this->parser->parse('<p>Location:&nbsp;Davis&nbsp;</p>')->event_location);
+        $this->assertSame('Oakland, CA', $this->parser->parse("<p>Race day\nVenue: Oakland, CA</p>")->event_location);
+    }
+
     public function testGetPriority(): void
     {
         $this->assertEquals(20, $this->parser->get_priority());

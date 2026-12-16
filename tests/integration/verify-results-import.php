@@ -1021,6 +1021,21 @@ check_import($uid_first['success'] && $uid_again['success'] && $uid_first['event
     && get_post_meta($uid_first['event_id'], '_pausatf_event_uid', true) === $uid_options['event_uid'],
     'A second import lost its supplied UID.');
 
+// Do not let a results-only correction replace the venue with a finisher or a timing link.
+$venue_options = ['event_uid' => 'venue-' . wp_generate_uuid4()];
+$venue_report = '<title>2026 River Run - Overall Results</title><h2>River Run, San Jos&eacute;</h2>';
+$venue_table = '<table><tr><th>Place</th><th>Name</th><th>Time</th></tr>'
+    . '<tr><td>1</td><td>Robin Example</td><td>17:02</td></tr></table>';
+$venue_first = (new ResultsImporter())->import_from_html($venue_report . $venue_table, $venue_options);
+check_import($venue_first['success'] && get_post_meta($venue_first['event_id'], '_pausatf_event_location', true) === 'San José',
+    'The printed competition city did not reach WordPress.');
+$venue_correction = '<p>Results at the following link</p>' . str_replace('17:02', '16:59', $venue_table);
+$venue_again = (new ResultsImporter())->import_from_html($venue_correction, ['event_id' => $venue_first['event_id']]);
+check_import($venue_again['success'] && $venue_again['event_id'] === $venue_first['event_id']
+    && get_post_meta($venue_first['event_id'], '_pausatf_event_location', true) === 'San José'
+    && $wpdb->get_var($wpdb->prepare("SELECT time_display FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d",
+        $venue_first['event_id'])) === '16:59', 'A results-only update lost the venue or failed to correct the time.');
+
 // Simulate an independent writer after this request has cached the original source.
 $warm_url = 'https://example.test/' . wp_generate_uuid4() . '.html';
 $warm_id = wp_insert_post(['post_title' => 'Warm fixture', 'post_type' => 'pausatf_event', 'post_status' => 'private',
