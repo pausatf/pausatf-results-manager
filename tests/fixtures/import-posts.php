@@ -83,7 +83,7 @@ if (!function_exists('get_post')) {
             ] : null;
         }
         return (object) (['ID' => $post_id, 'post_status' => get_post_status($post_id)] + $post + [
-            'post_author' => 17, 'post_content' => '', 'post_excerpt' => '',
+            'post_author' => 17, 'post_password' => '', 'post_content' => '', 'post_excerpt' => '',
         ]);
     }
 }

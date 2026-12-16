@@ -28,6 +28,9 @@ foreach (['archive-verifier' => 'administrator', 'archive-subscriber' => 'subscr
 require_once ABSPATH . 'wp-admin/includes/plugin.php';
 $activated = activate_plugin('pausatf-results-manager/pausatf-results.php');
 if (is_wp_error($activated)) { throw new RuntimeException('Fixture plugin activation failed.'); }
+if (wp_next_scheduled('pausatf_results_sync')) {
+    throw new RuntimeException('Fresh activation scheduled a disabled sync.');
+}
 // Check before admin_init can repair a missing schema.
 $tables = $wpdb->get_col('SHOW TABLES');
 foreach (['records', 'pending_records', 'rankings', 'grand_prix_series', 'grand_prix_events', 'grand_prix_standings'] as $suffix) {

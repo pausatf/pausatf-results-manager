@@ -931,6 +931,147 @@ try {
     delete_option('pausatf_usatf_api_secret');
 }
 
+// A scheduled import must leave existing and concurrently edited competitions alone.
+$background_results = static function (string $name): array {
+    $page = '<h1>' . $name . '</h1><p>March 1, 2026</p>'
+        . '<table><tr><th>Place</th><th>Name</th><th>Time</th></tr>'
+        . '<tr><td>1</td><td>Fixture Finisher</td><td>17:02</td></tr></table>';
+    return (new ResultsImporter())->import_from_html($page, [
+        'source_url' => 'https://example.test/' . wp_generate_uuid4() . '.html',
+        'background' => true,
+    ]);
+};
+$problems = [];
+foreach ([
+    ['_pausatf_event_start' => '2026-03-02T01:00:00Z', '_pausatf_event_timezone' => 'America/Los_Angeles'],
+    ['_pausatf_event_date' => 'March 1, 2026'],
+] as $meta) {
+    $title = 'Archived ' . array_key_first($meta) . ' Race';
+    $hidden = wp_insert_post(['post_title' => $title, 'post_type' => 'pausatf_event', 'post_status' => 'private', 'meta_input' => $meta]);
+    check_import($hidden > 0, 'Could not create a withdrawn competition.');
+    $attempt = $background_results($title);
+    $copies = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type = 'pausatf_event' AND post_title = %s", $title));
+    if ($attempt['success'] || (int) $copies !== 1 || get_post_status($hidden) !== 'private') {
+        $problems[] = 'duplicate for ' . array_key_first($meta);
+    }
+}
+
+$writer = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+$results_table = $wpdb->prefix . 'pausatf_results';
+try {
+    foreach (['rows', 'before', 'after', 'title', 'date'] as $phase) {
+        $target = 0;
+        $intervene = static function (int $post_id) use (&$target, $writer, $wpdb, $phase, $results_table): void {
+            if ($target) {
+                return;
+            }
+            $target = $post_id;
+            if ($phase === 'rows') {
+                $changed = $writer->insert($results_table, ['event_id' => $post_id, 'athlete_name' => 'Earlier Finisher']);
+            } elseif ($phase === 'title') {
+                $changed = $writer->update($wpdb->posts, ['post_title' => 'Edited Draft'], ['ID' => $post_id]);
+            } elseif ($phase === 'date') {
+                $changed = $writer->update($wpdb->postmeta, ['meta_value' => '2026-04-05'], [
+                    'post_id' => $post_id, 'meta_key' => '_pausatf_event_date',
+                ]);
+            } else {
+                $changed = $writer->update($wpdb->posts, ['post_status' => 'private'], ['ID' => $post_id]);
+            }
+            check_import($changed === 1, 'The other writer could not update the fixture.');
+        };
+        $after_count = static function ($mid, $post_id, $key) use ($intervene): void {
+            if ($key === '_pausatf_result_count') {
+                $intervene($post_id);
+            }
+        };
+        if (in_array($phase, ['after', 'title', 'date'], true)) {
+            add_action('added_post_meta', $after_count, 10, 3);
+        } else {
+            add_action('save_post_pausatf_event', $intervene);
+        }
+        try {
+            $attempt = $background_results('Concurrent ' . $phase . ' Race');
+        } finally {
+            remove_action('added_post_meta', $after_count);
+            remove_action('save_post_pausatf_event', $intervene);
+        }
+        $names = $wpdb->get_col($wpdb->prepare("SELECT athlete_name FROM {$results_table} WHERE event_id = %d", $target));
+        $expected = ['rows' => ['Earlier Finisher'], 'before' => []];
+        $status = in_array($phase, ['before', 'after'], true) ? 'private' : 'draft';
+        wp_cache_delete($target, 'posts');
+        wp_cache_delete($target, 'post_meta');
+        if (!$target || $attempt['success'] || get_post_status($target) !== $status
+            || ($phase === 'title' && get_post_field('post_title', $target, 'raw') !== 'Edited Draft')
+            || ($phase === 'date' && get_post_meta($target, '_pausatf_event_date', true) !== '2026-04-05')
+            || $names !== ($expected[$phase] ?? ['Fixture Finisher'])) {
+            $problems[] = $phase . ' (' . ($attempt['error'] ?? 'published') . ')';
+        }
+    }
+} finally {
+    $writer->close();
+}
+check_import(!$problems, 'Scheduled import changed existing data at ' . implode(', ', $problems));
+$published = $background_results('New Scheduled Race');
+check_import($published['success'] && get_post_status($published['event_id']) === 'publish'
+    && $published['records_imported'] === 1, 'A new complete competition was not published.');
+
+$sync = 'pausatf_results_sync';
+check_import(has_action($sync) && has_action('pausatf_batch_import'), 'Missing background import callbacks after init.');
+check_import(!wp_next_scheduled($sync) && get_option('pausatf_sync_enabled') === false
+    && get_option('pausatf_sync_frequency') === false, 'Expected fresh sync settings.');
+// Exercise both callbacks without a logged-in user or a network request.
+$year = (int) wp_date('Y');
+$listing_url = PAUSATF_LEGACY_SOURCE_URL . $year . '/';
+$page_url = $listing_url . 'fixture-race.html';
+$requests = [];
+$serve_listing = static function ($pre, $args, $url) use (&$requests, $listing_url, $page_url, $year) {
+    $requests[] = $url;
+    $body = match ($url) {
+        $listing_url => '<a href="fixture-race.html">Results</a><a href="./fixture-race.html">Same</a>',
+        $page_url => "<h1>Scheduled Fixture</h1><p>March 2, {$year}</p>"
+            . '<table><tr><th>Place</th><th>Name</th><th>Time</th></tr>'
+            . '<tr><td>1</td><td>Scheduled Runner</td><td>17:03</td></tr></table>',
+        default => throw new RuntimeException('Unexpected fixture request.'),
+    };
+    return ['response' => ['code' => 200], 'body' => $body];
+};
+add_filter('pre_http_request', $serve_listing, 10, 3);
+$due = time() + 3600;
+try {
+    wp_set_current_user(0);
+    do_action($sync);
+    check_import($requests === [], 'Disabled sync made an HTTP request.');
+    update_option('pausatf_sync_frequency', 'weekly');
+    update_option('pausatf_sync_enabled', 1);
+    check_import(wp_get_schedule($sync) === 'weekly', 'First save missed the selected recurrence.');
+    do_action($sync);
+    do_action('pausatf_batch_import', $year);
+    $completed = $wpdb->get_col($wpdb->prepare(
+        "SELECT status FROM {$wpdb->prefix}pausatf_imports WHERE source_url = %s", $page_url
+    ));
+    check_import($requests === [$listing_url, $page_url, $listing_url] && $completed === ['completed'],
+        'The scheduled import did not complete once or the batch repeated it.');
+    $first = wp_next_scheduled($sync);
+    wp_schedule_event($due, 'daily', $sync);
+    wp_schedule_event($due, 'daily', $sync, [42]);
+    \PAUSATF\Results\SyncScheduler::update_schedule();
+    check_import(wp_next_scheduled($sync) === $first && !wp_get_scheduled_event($sync, [], $due)
+        && wp_next_scheduled($sync, [42]) === $due, 'Sync cleanup changed an unrelated job or retained a duplicate.');
+    update_option('pausatf_sync_frequency', 'hourly');
+    check_import(wp_get_schedule($sync) === 'hourly', 'Sync interval change failed.');
+    delete_option('pausatf_sync_frequency');
+    check_import(wp_get_schedule($sync) === 'daily', 'Removing the interval did not restore daily sync.');
+    delete_option('pausatf_sync_enabled');
+    check_import(!wp_next_scheduled($sync), 'Removing the switch left sync running.');
+} finally {
+    delete_option('pausatf_sync_enabled');
+    delete_option('pausatf_sync_frequency');
+    wp_clear_scheduled_hook($sync);
+    wp_clear_scheduled_hook($sync, [42]);
+    remove_filter('pre_http_request', $serve_listing, 10);
+    wp_set_current_user($administrator);
+}
+
 // The upload form supplies only a filename. A renamed retry has the same bytes.
 $upload = str_replace('Replacement', 'Undated ' . wp_generate_uuid4(), $corrected);
 $reject_existing = static fn(bool $empty, array $post): bool => $empty || !empty($post['ID']);

@@ -4,6 +4,8 @@ This page covers the changes merged since version 2.4.0 and what an operator mus
 
 ## What runs on upgrade
 
+Review **Settings > General** and queued `pausatf_batch_import` events before upgrading. Earlier versions could miss both import callbacks. Existing queued work can now run. The first administrator dashboard visit checks the recurring job against the saved switch and interval and clears redundant jobs. Confirm the next run on **Import**. [Background import rules](reference.md#cron) describe which pages need manual review.
+
 Schema changes run on `admin_init`, so they happen the first time any logged-in user loads a wp-admin page after the files change (including `admin-ajax.php` and `admin-post.php` requests). They are additive: `dbDelta()` adds columns and tables, and one obsolete index is dropped. No row is deleted, rewritten or re-scored.
 
 | Revision option | Value after upgrade | What it adds |

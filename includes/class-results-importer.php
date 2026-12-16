@@ -117,6 +117,9 @@ class ResultsImporter {
             return ['success' => false, 'error' => __('No result rows were found.', 'pausatf-results')];
         }
 
+        if (!empty($options['background']) && (!empty($options['results_only']) || !self::complete_background_results($parsed))) {
+            return ['success' => false, 'error' => __('Review the event date, finish times and result rows before importing this page.', 'pausatf-results')];
+        }
         $parsed->metadata['html_sha256'] = hash('sha256', $html);
         if (empty($options['event_id']) && empty($options['source_url'])) {
             // The upload form has no event selector. A filename alone cannot
@@ -231,7 +234,7 @@ class ResultsImporter {
             ++$results['total_files'];
 
             // Skip non-result files
-            if ($this->should_skip_file($filename)) {
+            if (self::should_skip_file($filename)) {
                 $results['skipped']++;
                 continue;
             }
@@ -253,6 +256,60 @@ class ResultsImporter {
         }
 
         return $results;
+    }
+
+    /** Keep ambiguous pages out of unattended imports. Manual imports still use their existing parsers. */
+    private static function complete_background_results(ParsedResults $parsed): bool {
+        if (trim($parsed->event_name) === '' || EventDate::calendar_day($parsed->event_date ?? '') === '' || $parsed->warnings) {
+            return false;
+        }
+        $timed = false;
+        $seen = [];
+        foreach ($parsed->results as $row) {
+            if (!ResultFields::valid_result($row) || !preg_match('/\p{L}/u', $row['athlete_name'])) {
+                return false;
+            }
+            $mark = trim($row['time_display'] ?? '');
+            try {
+                $seconds = PlacementTime::duration($mark);
+            } catch (\InvalidArgumentException $error) {
+                return false;
+            }
+            if ($mark === '' || ($seconds !== null && ($seconds <= 0 || ($row['place'] ?? 0) < 1))) {
+                return false;
+            }
+            $timed = $timed || $seconds !== null;
+            $key = ResultFields::csv_fingerprint($row);
+            if (isset($seen[$key])) {
+                return false;
+            }
+            $seen[$key] = true;
+        }
+        return $timed;
+    }
+
+    /** A stored UTC start can fall on the day after the printed local competition date. */
+    private static function background_competition(ParsedResults $parsed): int|\WP_Error|null {
+        global $wpdb;
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT r.event_id, " . EventDate::history_fields_sql() . "
+             FROM (SELECT ID AS event_id FROM {$wpdb->posts}
+                   WHERE post_type = 'pausatf_event' AND post_title = %s) r",
+            $parsed->event_name
+        ), 'ARRAY_A');
+        if (!is_array($rows) || !empty($wpdb->last_error)) {
+            return new \WP_Error('event_lookup_failed', __('Could not check for existing events.', 'pausatf-results'));
+        }
+        $day = EventDate::calendar_day($parsed->event_date ?? '');
+        foreach ($rows as $row) {
+            $existing = EventDate::calendar_day(EventDate::from_meta(
+                $row['history_start'] ?? '', $row['history_legacy'] ?? '', $row['history_timezone'] ?? ''
+            ));
+            if ($existing === '' || $existing === $day) {
+                return (int) $row['event_id'];
+            }
+        }
+        return null;
     }
 
     /**
@@ -281,6 +338,16 @@ class ResultsImporter {
             $existing = $this->find_existing_event($parsed, $options);
         }
 
+        if (is_wp_error($existing)) {
+            return $existing;
+        }
+        if ($existing && !empty($options['background'])) {
+            return new \WP_Error('event_review_needed', __(
+                'This source or competition already has an event. Review it before manually importing a replacement.',
+                'pausatf-results'
+            ));
+        }
+
         $post_data = [
             'post_type' => 'pausatf_event',
             'post_title' => $parsed->event_name ?: 'Untitled Event',
@@ -306,14 +373,15 @@ class ResultsImporter {
             $post_data['ID'] = $existing;
         }
         return (new ResultsRepository())->replace_event_results(
-            $post_data, $parsed, fn(int $id) => $this->set_event_taxonomies($id, $parsed, $options)
+            $post_data, $parsed, fn(int $id) => $this->set_event_taxonomies($id, $parsed, $options),
+            new_only: !empty($options['background'])
         );
     }
 
     /**
      * Find existing event by URL or name/date
      */
-    private function find_existing_event(ParsedResults $parsed, array $options): ?int {
+    private function find_existing_event(ParsedResults $parsed, array $options): int|\WP_Error|null {
         global $wpdb;
 
         // Check by source URL first
@@ -325,13 +393,21 @@ class ResultsImporter {
                 $options['source_url']
             ));
 
+            if (!empty($options['background']) && !empty($wpdb->last_error)) {
+                return new \WP_Error('event_lookup_failed', __('Could not check for existing events.', 'pausatf-results'));
+            }
             if ($existing) {
                 return (int) $existing;
             }
         }
 
         // Check by name and date
-        if ($parsed->event_name && $parsed->event_date) {
+        if (!empty($options['background'])) {
+            $match = self::background_competition($parsed);
+            if ($match !== null) {
+                return $match;
+            }
+        } elseif ($parsed->event_name && $parsed->event_date) {
             $existing = $wpdb->get_var($wpdb->prepare(
                 "SELECT p.ID FROM {$wpdb->posts} p
                  " . EventDate::sql_join('p.ID', 'm') . "
@@ -350,8 +426,14 @@ class ResultsImporter {
 
         // An uploaded basename like results.html can belong to many different races.
         if (!empty(trim($options['source_url'] ?? ''))) {
-            $match = Storage\ResultsRepository::find_by_uid($parsed, ['source_url' => $options['source_url']]);
-            if ($match && get_post_meta($match, '_pausatf_source_url', true) === '') {
+            $match = ResultsRepository::find_by_uid($parsed, [
+                'source_url' => $options['source_url'],
+                'background' => !empty($options['background']),
+            ]);
+            if (!empty($options['background']) && !empty($wpdb->last_error)) {
+                return new \WP_Error('event_lookup_failed', __('Could not check for existing events.', 'pausatf-results'));
+            }
+            if ($match && (!empty($options['background']) || get_post_meta($match, '_pausatf_source_url', true) === '')) {
                 return $match;
             }
         }
@@ -415,7 +497,7 @@ class ResultsImporter {
     /**
      * Check if file should be skipped
      */
-    private function should_skip_file(string $filename): bool {
+    public static function should_skip_file(string $filename): bool {
         $skip_patterns = [
             '/^index/i',
             '/schedule/i',

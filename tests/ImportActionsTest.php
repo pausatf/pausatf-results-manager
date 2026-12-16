@@ -105,6 +105,7 @@ namespace PAUSATF\Results\Tests {
         public array $series_ids = [];
         public array $event_ids = [];
         public ?int $existing_event = null;
+        public ?int $title_date_match = null;
         public ?int $name_match = null;
         public ?string $fail_on = null;
         public string $engine = 'InnoDB';
@@ -203,6 +204,9 @@ namespace PAUSATF\Results\Tests {
                 'divisions' => json_encode(['Open']), 'min_races' => 0, 'max_races' => null, 'drop_worst' => 0];
         }
         public function get_results(string $sql, $output = null): array {
+            if (str_contains($sql, 'history_start') && $this->title_date_match) {
+                return [['event_id' => $this->title_date_match, 'history_legacy' => 'March 1, 2026']];
+            }
             if (str_contains($sql, 'grand_prix_events')) {
                 return array_map(static fn(int $id): array => ['event_id' => $id, 'multiplier' => 1.0,
                     'event_name' => "Event {$id}", 'event_date' => '2026-03-01'], array_keys($this->results));
@@ -457,6 +461,60 @@ namespace PAUSATF\Results\Tests {
             self::assertSame(42, $result['event_id']);
             self::assertArrayNotHasKey('_pausatf_event_uid', $GLOBALS['pausatf_test_updated_posts'][0]['meta_input']);
             self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+        }
+
+        public function test_background_import_requires_a_complete_timed_field(): void {
+            $importer = new ResultsImporter();
+            $options = ['source_url' => 'https://example.test/results.html', 'background' => true];
+            $page = str_replace('</h1>', '</h1><p>March 1, 2026</p>', $this->table_html());
+            $heading = '<tr><td>Place</td><td>Name</td><td>Time</td></tr>';
+            foreach ([
+                'impossible date' => str_replace('March 1', 'February 30', $page),
+                'event column' => str_replace(
+                    ['Time</th>', '17:00</td>', '17:30</td>'],
+                    ['Time</th><th>Event</th>', '17:00</td><td>5K</td>', '17:30</td><td>10K</td>'],
+                    $page
+                ),
+                'entry sheet' => str_replace('<th>Time</th>', '<th>Bib</th>', $page),
+                'heading' => str_replace('</table>', $heading . '</table>', $page),
+                'missing clock' => str_replace('17:30', '', $page),
+                'invalid clock' => str_replace('17:30', '17:72', $page),
+                'duplicate row' => str_replace(['Bea', '17:30', '>2<'], ['Ann', '17:00', '>1<'], $page),
+                'undated' => $this->table_html(),
+            ] as $case => $invalid) {
+                self::assertFalse($importer->import_from_html($invalid, $options)['success'], $case);
+            }
+            self::assertEmpty($GLOBALS['pausatf_test_inserted_posts']);
+            $complete = str_replace('17:30', 'DNF', $page);
+            $saved = $importer->import_from_html($complete, $options);
+            self::assertTrue($saved['success']);
+            self::assertSame(2, $saved['records_imported']);
+        }
+
+        public function test_background_import_never_replaces_a_source_or_title_date_match(): void {
+            $importer = new ResultsImporter();
+            $html = str_replace('</h1>', '</h1><p>March 1, 2026</p>', $this->table_html());
+            $first = $importer->import_from_html($html, ['source_url' => 'https://example.test/a.html', 'background' => true]);
+            self::assertTrue($first['success']);
+            $id = $first['event_id'];
+            $before = $this->db->results;
+            $updated = $GLOBALS['pausatf_test_updated_posts'];
+            $this->db->title_date_match = $id;
+            $second = $importer->import_from_html($html, ['source_url' => 'https://example.test/b.html', 'background' => true]);
+            self::assertFalse($second['success']);
+
+            $this->db->title_date_match = null;
+            $this->db->existing_event = $id;
+            $GLOBALS['pausatf_test_post_status'][$id] = 'private';
+            $withdrawn = $importer->import_from_html($html, ['source_url' => 'https://example.test/a.html', 'background' => true]);
+            self::assertFalse($withdrawn['success']);
+            $this->db->existing_event = null;
+            $this->db->last_error = 'fixture failure';
+            self::assertFalse($importer->import_from_html($html, ['source_url' => 'https://example.test/c.html', 'background' => true])['success']);
+            self::assertSame($before, $this->db->results);
+            self::assertSame($updated, $GLOBALS['pausatf_test_updated_posts']);
+            self::assertCount(1, $GLOBALS['pausatf_test_inserted_posts']);
+            self::assertSame([[$id, 2]], $this->fired('pausatf_results_imported'));
         }
 
         public function test_failed_parse_fires_nothing(): void {

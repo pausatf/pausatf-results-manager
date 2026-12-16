@@ -37,7 +37,15 @@ function update_option($name, $value, $autoload = null) {
     if ($name === ($GLOBALS['settings_fail'] ?? null)) {
         return false;
     }
+    $previous = get_option($name);
+    if ($value === $previous) {
+        return false;
+    }
     $GLOBALS['pausatf_test_options'][$name] = $value;
+    $hook = ($previous === false ? 'add_option_' : 'update_option_') . $name;
+    foreach ($GLOBALS['pausatf_test_hooks'][$hook] ?? [] as [$callback]) {
+        $callback();
+    }
     return true;
 }
 
@@ -120,7 +128,11 @@ function esc_js($text) {
 }
 
 function render_integration_settings(array $submission = [], ?string $template = null): string {
-    $_GET = ['tab' => 'integrations'];
+    return render_results_admin('integrations', $submission, $template);
+}
+
+function render_results_admin(string $tab, array $submission = [], ?string $template = null): string {
+    $_GET = ['tab' => $tab];
     $_SERVER['REQUEST_METHOD'] = $submission ? 'POST' : 'GET';
     $_POST = wp_slash($submission);
     ob_start();

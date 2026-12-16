@@ -40,6 +40,18 @@ class FeatureManagementCest
         $I->waitForText('No integration settings changed.', 10, '#pausatf-integration-notice[role="status"]');
     }
 
+    public function syncSettingsLinkAndBounds(AcceptanceTester $I): void
+    {
+        $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-import');
+        $I->see('Automatic sync is disabled.');
+        $I->click('Configure Sync Settings');
+        $I->see('General', 'nav a[aria-current="page"]');
+        $I->seeElement('#sync_frequency');
+        $I->seeElement('#min_events[required][min="1"][max="20"][aria-describedby="minimum-help"]');
+        $I->click('Save Settings');
+        $I->waitForText('Settings saved.', 10, '#pausatf-general-notice[role="status"]');
+    }
+
     public function coreFeaturesCannotBeDisabled(AcceptanceTester $I): void
     {
         $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-settings&tab=features');

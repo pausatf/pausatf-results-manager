@@ -41,7 +41,7 @@ class ParserTable implements ParserInterface {
         $results = new ParsedResults();
 
         // Extract event metadata
-        $this->parse_event_metadata($html, $results);
+        $this->parse_event_metadata($html, $results, !empty($context['background']));
 
         // Parse division sections and results
         $this->parse_divisions_and_results($html, $results, $context);
@@ -52,7 +52,7 @@ class ParserTable implements ParserInterface {
     /**
      * Extract event name, date, location from HTML
      */
-    private function parse_event_metadata(string $html, ParsedResults $results): void {
+    private function parse_event_metadata(string $html, ParsedResults $results, bool $background): void {
         // Try to find event name in headers/titles
         if (preg_match('/<(?:h[12]|title|font[^>]*size=["\']?[4-7])[^>]*>([^<]+)/i', $html, $matches)) {
             $results->event_name = trim(strip_tags($matches[1]));
@@ -68,6 +68,16 @@ class ParserTable implements ParserInterface {
 
         foreach ($date_patterns as $pattern) {
             if (preg_match($pattern, $html, $matches)) {
+                if ($background) {
+                    // strtotime normalizes impossible dates such as February 30.
+                    $day = date_parse($matches[1]);
+                    if ($day['warning_count'] || $day['error_count'] || !$day['year'] || !$day['month'] || !$day['day']) {
+                        $results->add_error(__('Check the competition date before importing this report.', 'pausatf-results'));
+                        return;
+                    }
+                    $results->event_date = sprintf('%04d-%02d-%02d', $day['year'], $day['month'], $day['day']);
+                    break;
+                }
                 $timestamp = strtotime($matches[1]);
                 if ($timestamp) {
                     $results->event_date = date('Y-m-d', $timestamp);
@@ -139,6 +149,10 @@ class ParserTable implements ParserInterface {
                 if ($is_first_row && $this->is_header_row($cell_values)) {
                     $headers = $this->normalize_headers($cell_values);
                     if (array_intersect(['athlete_name', 'name_age'], $headers)) {
+                        if (!empty($context['background']) && preg_grep('/\b(?:event|distance|race)\b/i', $cell_values)) {
+                            $results->add_error(__('Review event and distance columns before importing this report.', 'pausatf-results'));
+                            return;
+                        }
                         $place_column = array_search('place', $headers, true);
                     }
                     $is_first_row = false;

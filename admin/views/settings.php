@@ -37,19 +37,13 @@ if (isset($_POST['pausatf_save_features']) && wp_verify_nonce($nonce, 'pausatf_f
     echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__('Feature settings saved. Some changes may require page refresh.', 'pausatf-results') . '</p></div>';
 }
 
-// Handle general settings save
-if (isset($_POST['pausatf_save_settings']) && wp_verify_nonce($nonce, 'pausatf_settings')) {
-    update_option('pausatf_sync_enabled', isset($_POST['sync_enabled']) ? 1 : 0);
-    update_option('pausatf_sync_frequency', sanitize_text_field($_POST['sync_frequency'] ?? 'daily'));
-    update_option('pausatf_auto_create_athletes', isset($_POST['auto_create_athletes']) ? 1 : 0);
-    update_option('pausatf_min_events_for_athlete', absint($_POST['min_events'] ?? 3));
-
-    echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__('Settings saved.', 'pausatf-results') . '</p></div>';
-}
-
 $notice = null;
-if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['pausatf_save_integrations'])) {
-    $notice = AdminSettings::save_integrations($_POST);
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    if (isset($_POST['pausatf_save_settings'])) {
+        $notice = AdminSettings::save_general($_POST);
+    } elseif (isset($_POST['pausatf_save_integrations'])) {
+        $notice = AdminSettings::save_integrations($_POST);
+    }
 }
 
 $sync_enabled = get_option('pausatf_sync_enabled', 0);
@@ -76,6 +70,13 @@ if (!isset($tabs[$current_tab])) {
 
 <div class="wrap pausatf-settings-wrap">
     <h1><?php esc_html_e('PAUSATF Results Settings', 'pausatf-results'); ?></h1>
+
+    <?php if ($notice): ?>
+        <div id="<?php echo $current_tab === 'general' ? 'pausatf-general-notice' : 'pausatf-integration-notice'; ?>" class="notice notice-<?php echo esc_attr($notice['type']); ?>"
+             role="<?php echo $notice['type'] === 'error' ? 'alert' : 'status'; ?>">
+            <p><?php echo esc_html($notice['message']); ?></p>
+        </div>
+    <?php endif; ?>
 
     <nav class="nav-tab-wrapper" aria-label="<?php echo esc_attr(__('Results settings', 'pausatf-results')); ?>">
         <?php foreach ($tabs as $tab_id => $tab_label): ?>
@@ -249,10 +250,10 @@ if (!isset($tabs[$current_tab])) {
                         <th><?php esc_html_e('Enable Auto-Sync', 'pausatf-results'); ?></th>
                         <td>
                             <label>
-                                <input type="checkbox" name="sync_enabled" value="1" <?php checked($sync_enabled, 1); ?>>
+                                <input type="checkbox" name="sync_enabled" aria-describedby="sync-help" value="1" <?php checked($sync_enabled, 1); ?>>
                                 <?php esc_html_e('Automatically check for new results', 'pausatf-results'); ?>
                             </label>
-                            <p class="description">
+                            <p class="description" id="sync-help">
                                 <?php esc_html_e('When enabled, the plugin will periodically check pausatf.org for new results.', 'pausatf-results'); ?>
                             </p>
                         </td>
@@ -260,11 +261,11 @@ if (!isset($tabs[$current_tab])) {
                     <tr>
                         <th><label for="sync_frequency"><?php esc_html_e('Sync Frequency', 'pausatf-results'); ?></label></th>
                         <td>
-                            <select name="sync_frequency" id="sync_frequency">
-                                <option value="hourly" <?php selected($sync_frequency, 'hourly'); ?>><?php esc_html_e('Hourly', 'pausatf-results'); ?></option>
-                                <option value="twicedaily" <?php selected($sync_frequency, 'twicedaily'); ?>><?php esc_html_e('Twice Daily', 'pausatf-results'); ?></option>
-                                <option value="daily" <?php selected($sync_frequency, 'daily'); ?>><?php esc_html_e('Daily', 'pausatf-results'); ?></option>
-                                <option value="weekly" <?php selected($sync_frequency, 'weekly'); ?>><?php esc_html_e('Weekly', 'pausatf-results'); ?></option>
+                            <select name="sync_frequency" id="sync_frequency"
+                                <?php if (($notice['field'] ?? null) === 'sync_frequency'): ?>aria-invalid="true" aria-describedby="pausatf-general-notice"<?php endif; ?>>
+                                <?php foreach (AdminSettings::sync_frequencies() as $frequency => $label): ?>
+                                    <option value="<?php echo esc_attr($frequency); ?>" <?php selected($sync_frequency, $frequency); ?>><?php echo esc_html($label); ?></option>
+                                <?php endforeach; ?>
                             </select>
                         </td>
                     </tr>
@@ -279,20 +280,22 @@ if (!isset($tabs[$current_tab])) {
                         <th><?php esc_html_e('Auto-Create Athletes', 'pausatf-results'); ?></th>
                         <td>
                             <label>
-                                <input type="checkbox" name="auto_create_athletes" value="1" <?php checked($auto_create_athletes, 1); ?>>
-                                <?php esc_html_e('Automatically create athlete profiles', 'pausatf-results'); ?>
+                                <input type="checkbox" name="auto_create_athletes" aria-describedby="athlete-help" value="1" <?php checked($auto_create_athletes, 1); ?>>
+                                <?php esc_html_e('Keep the automatic profile creation preference', 'pausatf-results'); ?>
                             </label>
-                            <p class="description">
-                                <?php esc_html_e('Create athlete profiles for competitors who appear in multiple events.', 'pausatf-results'); ?>
+                            <p class="description" id="athlete-help">
+                                <?php esc_html_e('This preference is retained for compatibility. Use Create Missing Athlete Profiles in Tools to publish profiles.', 'pausatf-results'); ?>
                             </p>
                         </td>
                     </tr>
                     <tr>
                         <th><label for="min_events"><?php esc_html_e('Minimum Events', 'pausatf-results'); ?></label></th>
                         <td>
-                            <input type="number" name="min_events" id="min_events" value="<?php echo esc_attr($min_events); ?>" min="1" max="20" class="small-text">
-                            <p class="description">
-                                <?php esc_html_e('Minimum number of events before an athlete profile is created.', 'pausatf-results'); ?>
+                            <input type="number" name="min_events" id="min_events" value="<?php echo esc_attr($min_events); ?>" min="1" max="20" required class="small-text"
+                                   <?php if (($notice['field'] ?? null) === 'min_events'): ?>aria-invalid="true" aria-describedby="minimum-help pausatf-general-notice"
+                                   <?php else: ?>aria-describedby="minimum-help"<?php endif; ?>>
+                            <p class="description" id="minimum-help">
+                                <?php esc_html_e('Minimum number of events for bulk profile creation in Tools (1 to 20).', 'pausatf-results'); ?>
                             </p>
                         </td>
                     </tr>
@@ -323,12 +326,6 @@ if (!isset($tabs[$current_tab])) {
         </form>
 
     <?php elseif ($current_tab === 'integrations'): ?>
-        <?php if ($notice): ?>
-            <div id="pausatf-integration-notice" class="notice notice-<?php echo esc_attr($notice['type']); ?>"
-                 role="<?php echo $notice['type'] === 'error' ? 'alert' : 'status'; ?>">
-                <p><?php echo esc_html($notice['message']); ?></p>
-            </div>
-        <?php endif; ?>
         <?php $groups = AdminSettings::integration_groups(); ?>
         <?php if (!$groups): ?>
             <p>
