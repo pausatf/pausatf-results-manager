@@ -34,6 +34,17 @@ namespace {
             return true;
         }
     }
+    if (!function_exists('get_post_status')) {
+        function get_post_status($post = null) {
+            return 'publish';
+        }
+    }
+    if (!function_exists('delete_post_meta')) {
+        function delete_post_meta($post_id, $key, $value = '') {
+            unset($GLOBALS['pausatf_test_post_meta'][$post_id][$key]);
+            return true;
+        }
+    }
     if (!function_exists('remove_accents')) {
         function remove_accents($text) {
             return $text;
@@ -104,7 +115,7 @@ namespace PAUSATF\Results\Tests {
         'includes/class-event-date.php', 'includes/class-listed-sex.php', 'includes/class-placement-time.php',
         'includes/parsers/class-parser-detector.php', 'includes/parsers/class-parser-table.php',
         'includes/parsers/class-parser-pre.php', 'includes/parsers/class-parser-word.php',
-        'includes/class-results-importer.php', 'includes/class-csv-importer.php',
+        'includes/class-results-importer.php', 'includes/storage/class-results-repository.php', 'includes/class-csv-importer.php',
         'includes/integrations/class-hytek-importer.php', 'includes/integrations/class-runsignup-integration.php',
         'includes/integrations/class-athlinks-integration.php', 'includes/integrations/class-timing-systems.php',
         'includes/integrations/class-ultrasignup-import.php', 'includes/rules/class-usatf-age-divisions.php',
@@ -131,8 +142,23 @@ namespace PAUSATF\Results\Tests {
                 public function prepare(string $sql, ...$args): string {
                     return $sql;
                 }
+                public object $dbh;
+                public int $warning_count = 0;
+                public int $affected_rows = 0;
+                public function __construct() {
+                    $this->dbh = $this;
+                }
+                public function execute_query(string $sql, ?array $params = null): bool {
+                    if (preg_match('/^INSERT INTO `wp_pausatf_results` \((.*?)\) VALUES/', $sql, $matches)) {
+                        $this->rows[] = array_combine(explode(', ', str_replace('`', '', $matches[1])), $params);
+                    }
+                    return true;
+                }
+                public function query(string $sql): bool {
+                    return true;
+                }
                 public function get_var(string $sql) {
-                    return null;
+                    return str_contains($sql, 'information_schema.tables') ? 'InnoDB' : null;
                 }
                 public function delete(string $table, array $where): int {
                     return 0;

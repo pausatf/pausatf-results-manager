@@ -59,7 +59,7 @@ Earlier rankings were computed from placeholder factors. They carry no edition a
 
 Series with an empty `ruleset` score as before. Setting `ruleset` to `pa_road_2026`, `pa_xc_2026` or `pa_mut_2026` switches that series to the 2026 rules and the next recompute replaces the series' standing rows, including their `entry_type` and `standing_type`. Back up `pausatf_grand_prix_standings` first if you need the old rows. A `ruleset` column that is empty on every existing series is the expected state after the upgrade. See [grand-prix.md](grand-prix.md).
 
-Standings are recomputed only when `calculate_standings()` runs. Nothing in RM triggers it after an import.
+After a completed import, `pausatf_results_imported` triggers a standings update for the series that include the event.
 
 ## Sanctions Manager retired
 

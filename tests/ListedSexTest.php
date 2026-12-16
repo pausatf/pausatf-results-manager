@@ -58,20 +58,6 @@ namespace PAUSATF\Results\Tests {
                 public string $prefix = 'wp_';
                 public string $posts = 'wp_posts';
                 public string $postmeta = 'wp_postmeta';
-                public string $last_error = '';
-                public int $insert_id = 1;
-                /** @var list<array{0: array<string, mixed>, 1: list<string>}> */
-                public array $inserts = [];
-                public function insert(string $table, array $data, array $formats = []): int {
-                    $this->inserts[] = [$data, $formats];
-                    return 1;
-                }
-                public function prepare(string $sql, ...$args): string {
-                    return $sql;
-                }
-                public function get_var(string $sql) {
-                    return null;
-                }
             };
         }
 
@@ -102,23 +88,20 @@ namespace PAUSATF\Results\Tests {
         public function test_repository_stores_listed_value_and_category(): void {
             $GLOBALS['pausatf_test_options'][ListedSex::SCHEMA_OPTION] = ListedSex::SCHEMA_VERSION;
 
-            [$w, $w_formats] = $this->insert(['athlete_name' => 'Ann Runner', 'sex' => 'W']);
-            [$x] = $this->insert(['athlete_name' => 'Sam Runner', 'sex' => 'X']);
+            $w = $this->row(['athlete_name' => 'Ann Runner', 'sex' => 'W']);
+            $x = $this->row(['athlete_name' => 'Sam Runner', 'sex' => 'X']);
 
             self::assertSame('F', $w['sex']);
             self::assertSame('W', $w['sex_listed']);
-            self::assertCount(count($w), $w_formats);
-            self::assertSame('%s', $w_formats[array_search('sex_listed', array_keys($w), true)]);
             self::assertNull($x['sex']);
             self::assertSame('X', $x['sex_listed']);
         }
 
         public function test_repository_skips_the_column_until_the_schema_is_upgraded(): void {
-            [$row, $formats] = $this->insert(['athlete_name' => 'Ann Runner', 'sex' => 'W']);
+            $row = $this->row(['athlete_name' => 'Ann Runner', 'sex' => 'W']);
 
             self::assertArrayNotHasKey('sex_listed', $row);
             self::assertSame('F', $row['sex']);
-            self::assertCount(count($row), $formats);
         }
 
         public function test_table_parser_keeps_the_listed_value(): void {
@@ -132,11 +115,9 @@ namespace PAUSATF\Results\Tests {
             self::assertSame('W', $results[1]['sex']);
         }
 
-        /** @return array{0: array<string, mixed>, 1: list<string>} */
-        private function insert(array $result): array {
+        private function row(array $result): array {
             $repo = new ResultsRepository();
-            (new \ReflectionMethod($repo, 'insert_single_result'))->invoke($repo, 7, $result);
-            return end($GLOBALS['wpdb']->inserts);
+            return (new \ReflectionMethod($repo, 'canonical_row'))->invoke($repo, 7, $result);
         }
     }
 }

@@ -126,7 +126,8 @@ class ParserTable implements ParserInterface {
             $headers = [];
             $is_first_row = true;
 
-            foreach ($rows as $row) {
+            $place_column = null;
+            foreach ($rows as $row_number => $row) {
                 $cells = $xpath->query('.//td|.//th', $row);
                 $cell_values = [];
 
@@ -137,6 +138,9 @@ class ParserTable implements ParserInterface {
                 // Detect header row
                 if ($is_first_row && $this->is_header_row($cell_values)) {
                     $headers = $this->normalize_headers($cell_values);
+                    if (array_intersect(['athlete_name', 'name_age'], $headers)) {
+                        $place_column = array_search('place', $headers, true);
+                    }
                     $is_first_row = false;
                     continue;
                 }
@@ -151,6 +155,12 @@ class ParserTable implements ParserInterface {
                 $result = $this->parse_result_row($cell_values, $headers, $current_division, $current_sex);
                 if ($result) {
                     $results->add_result($result);
+                } elseif (is_int($place_column) && preg_match('/^\d+\.?$/D', $cell_values[$place_column] ?? '')) {
+                    // A numbered finisher must not silently disappear during replacement.
+                    $results->add_error(sprintf(
+                        /* translators: %d is the row number in a results table. */
+                        __('Missing athlete name in table row %d.', 'pausatf-results'), $row_number + 1
+                    ));
                 }
             }
         }

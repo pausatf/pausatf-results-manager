@@ -94,81 +94,192 @@ class ResultsRepository {
      * Store individual results for an event
      *
      * @param int $event_id The event post ID
-     * @param array $results Array of result data
+     * @param array<int, array<string, mixed>> $results Array of result data
      * @param bool $replace Whether to replace existing results
      * @return StorageResult
      */
     public function store_results(int $event_id, array $results, bool $replace = true): StorageResult {
-        global $wpdb;
-
-        $storage_result = new StorageResult();
-        $storage_result->event_id = $event_id;
-        $storage_result->total_records = count($results);
-
-        // Start transaction
-        $wpdb->query('START TRANSACTION');
-
-        try {
-            if ($replace) {
-                $deleted = $wpdb->delete($this->results_table, ['event_id' => $event_id]);
-                $storage_result->deleted_records = $deleted ?: 0;
-            }
-
-            foreach ($results as $index => $result) {
-                $insert_result = $this->insert_single_result($event_id, $result);
-
-                if ($insert_result['success']) {
-                    $storage_result->inserted_records++;
-                    $storage_result->result_ids[] = $insert_result['id'];
-                } else {
-                    $storage_result->failed_records++;
-                    $storage_result->add_error($index, $insert_result['error']);
-                }
-            }
-
-            // Commit transaction
-            $wpdb->query('COMMIT');
-
-            // Update event meta with result count
-            update_post_meta($event_id, '_pausatf_result_count', $storage_result->inserted_records);
-
-            /**
-             * Fires after results are stored
-             *
-             * @param int $event_id The event post ID
-             * @param StorageResult $storage_result The storage result details
-             */
-            do_action('pausatf_results_stored', $event_id, $storage_result);
-
-            /** Fires once per event after its results are committed (event ID, rows stored). */
-            do_action('pausatf_results_imported', $event_id, $storage_result->inserted_records);
-
-        } catch (\Exception $e) {
-            $wpdb->query('ROLLBACK');
-            $storage_result->add_error(-1, $e->getMessage());
+        $batch = $this->write_batch($event_id, $results, $replace, false);
+        if ($batch->is_success()) {
+            $this->notify_import($batch, false);
         }
-
-        return $storage_result;
+        return $batch;
     }
 
     /**
-     * Insert a single result record
+     * Update the WordPress event only after its replacement rows have committed.
+     *
+     * @param array<string, mixed> $post
+     * @param array<int, array<string, mixed>>|ParsedResults $source
+     * @param callable(int): void $set_terms
      */
-    private function insert_single_result(int $event_id, array $result): array {
-        global $wpdb;
-
-        // Validate required fields
-        if (empty($result['athlete_name'])) {
-            return ['success' => false, 'error' => 'Missing athlete name'];
+    public function replace_event_results(array $post, array|ParsedResults $source, callable $set_terms): int|\WP_Error {
+        $event_id = $post['ID'] ?? wp_insert_post(['post_status' => 'draft'] + $post, true);
+        if (is_wp_error($event_id)) {
+            return $event_id;
         }
 
+        $parsed = $source instanceof ParsedResults;
+        $batch = $this->write_batch($event_id, $parsed ? $source->results : $source, true, $parsed);
+        if (!$batch->is_success()) {
+            return new \WP_Error('results_storage_failed', __('Could not save the complete results. Check the event before retrying.', 'pausatf-results'));
+        }
+
+        $post['ID'] = $event_id;
+        $updated = wp_update_post($post, true);
+        if (is_wp_error($updated) || !$updated || get_post_status($event_id) !== $post['post_status']) {
+            // WordPress publication filters can keep a post in draft even on a positive ID.
+            update_post_meta($event_id, '_pausatf_pending_result_update', [
+                'rows' => $batch->inserted_records,
+                'requested_status' => $post['post_status'],
+                'time' => current_time('mysql', true),
+            ]);
+            if ($source instanceof ParsedResults && isset($source->metadata['html_sha256'])) {
+                update_post_meta($event_id, '_pausatf_pending_html_sha256', $source->metadata['html_sha256']);
+            }
+            return new \WP_Error('event_update_failed', sprintf(
+                /* translators: %d is the WordPress event ID. */
+                __('Results were saved, but event %d could not be updated. Check its status and retry the import.', 'pausatf-results'),
+                $event_id
+            ));
+        }
+        $set_terms($event_id);
+        delete_post_meta($event_id, '_pausatf_pending_result_update');
+        delete_post_meta($event_id, '_pausatf_pending_html_sha256');
+        $this->notify_import($batch, $parsed);
+        return $event_id;
+    }
+
+    private function notify_import(StorageResult $batch, bool $parsed): void {
+        if (!$parsed) {
+            do_action('pausatf_results_stored', $batch->event_id, $batch);
+        }
+        do_action('pausatf_results_imported', $batch->event_id, $batch->inserted_records);
+    }
+
+    /** @param array<int, mixed> $results */
+    private function write_batch(int $event_id, array $results, bool $replace, bool $parsed): StorageResult {
+        global $wpdb;
+
+        $batch = new StorageResult();
+        $batch->event_id = $event_id;
+        $batch->total_records = count($results);
+        if ($event_id < 1 || !$results) {
+            $batch->add_error(-1, __('An event and at least one result are required.', 'pausatf-results'));
+            return $batch;
+        }
+
+        // Finish WordPress lookups and filters before taking any database locks.
+        foreach ($results as $index => $result) {
+            if (!is_array($result) || !is_string($result['athlete_name'] ?? null)
+                || sanitize_text_field($result['athlete_name']) === '') {
+                $batch->failed_records++;
+                $batch->add_error((int) $index, __('Missing athlete name.', 'pausatf-results'));
+                return $batch;
+            }
+            $row = $parsed ? $this->parsed_row($event_id, $result) : $this->canonical_row($event_id, $result);
+            if ($row['raw_data'] === false || strlen($row['raw_data']) > 65535) {
+                $batch->failed_records++;
+                $batch->add_error((int) $index, __('Could not preserve the source row.', 'pausatf-results'));
+                return $batch;
+            }
+            $row['athlete_id'] = $this->find_athlete($result, !$parsed);
+            $results[$index] = $row;
+        }
+
+        $engine = $wpdb->get_var($wpdb->prepare(
+            'SELECT ENGINE FROM information_schema.tables
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND @@session.autocommit = 1',
+            $this->results_table
+        ));
+        // wpdb::query() can replay a failed DELETE on a new autocommit connection.
+        // Bind all writes, including COMMIT and ROLLBACK, to the original handle.
+        /** @var \mysqli|null $connection */
+        $connection = $wpdb->dbh;
+        if ($engine !== 'InnoDB' || !is_object($connection) || !is_callable([$connection, 'execute_query'])
+            || !preg_match('/^[a-zA-Z0-9_]+$/D', $this->results_table)) {
+            $batch->add_error(-1, __('Results require a writable InnoDB table.', 'pausatf-results'));
+            return $batch;
+        }
+
+        $owned = false;
+        $index = -1;
+        try {
+            // SET TRANSACTION fails inside a caller's transaction, which START would commit.
+            if (!$connection->query('SET TRANSACTION READ WRITE') || !$connection->query('START TRANSACTION')) {
+                throw new \RuntimeException();
+            }
+            $owned = true;
+            if ($replace) {
+                if (!$connection->execute_query("DELETE FROM `{$this->results_table}` WHERE event_id = ?", [$event_id])) {
+                    throw new \RuntimeException();
+                }
+                $batch->deleted_records = (int) $connection->affected_rows;
+            }
+
+            // Both row builders use fixed column names. Source keys stay in raw_data.
+            $first = reset($results);
+            $columns = implode('`, `', array_keys($first));
+            $values = implode(', ', array_fill(0, count($first), '?'));
+            $sql = "INSERT INTO `{$this->results_table}` (`{$columns}`) VALUES ({$values})";
+            foreach ($results as $index => $row) {
+                if (!$connection->execute_query($sql, array_values($row)) || $connection->warning_count > 0) {
+                    throw new \RuntimeException();
+                }
+                $batch->result_ids[] = $connection->insert_id;
+            }
+            $index = -1;
+            if (!$connection->query('COMMIT')) {
+                throw new \RuntimeException();
+            }
+            $batch->inserted_records = count($results);
+        } catch (\Throwable) {
+            $batch->deleted_records = 0;
+            $batch->result_ids = [];
+            $batch->failed_records = $index === -1 ? 0 : 1;
+            $batch->add_error((int) $index, __('Could not save results.', 'pausatf-results'));
+            if ($owned) {
+                try {
+                    if (!$connection->query('ROLLBACK')) {
+                        throw new \RuntimeException();
+                    }
+                } catch (\Throwable) {
+                    $batch->add_error(-1, __('Could not confirm rollback. Check the stored results.', 'pausatf-results'));
+                }
+            }
+            return $batch;
+        }
+
+        update_post_meta($event_id, '_pausatf_result_count', $batch->inserted_records);
+        return $batch;
+    }
+
+    /**
+     * Preserve the HTML parsers' original values, including nulls and long race times.
+     *
+     * @param array<string, mixed> $result
+     * @return array<string, mixed>
+     */
+    private function parsed_row(int $event_id, array $result): array {
+        $data = ['event_id' => $event_id];
+        foreach (['athlete_name', 'athlete_age', 'place', 'division', 'division_place', 'time_seconds',
+            'time_display', 'points', 'payout', 'club', 'bib', 'pace'] as $field) {
+            $data[$field] = $result[$field] ?? null;
+        }
+        $data['raw_data'] = json_encode($result);
+        return $data + ListedSex::columns($result['sex'] ?? null);
+    }
+
+    /**
+     * @param array<string, mixed> $result
+     * @return array<string, mixed>
+     */
+    private function canonical_row(int $event_id, array $result): array {
         // Prepare data with proper typing and sanitization
         $data = [
             'event_id' => $event_id,
             'athlete_name' => $this->sanitize_athlete_name($result['athlete_name'] ?? ''),
             'athlete_age' => $this->validate_age($result['athlete_age'] ?? null),
-            // Scoring category only (M/F or null); the listed value goes to sex_listed below.
-            'sex' => ListedSex::category(isset($result['sex']) ? (string) $result['sex'] : null),
             'place' => $this->validate_place($result['place'] ?? null),
             'division' => sanitize_text_field($result['division'] ?? ''),
             'division_place' => $this->validate_place($result['division_place'] ?? null),
@@ -183,52 +294,7 @@ class ResultsRepository {
             'created_at' => current_time('mysql'),
         ];
 
-        // Define format types for wpdb
-        $formats = [
-            '%d', // event_id
-            '%s', // athlete_name
-            '%d', // athlete_age
-            '%s', // sex
-            '%d', // place
-            '%s', // division
-            '%d', // division_place
-            '%d', // time_seconds
-            '%s', // time_display
-            '%f', // points
-            '%f', // payout
-            '%s', // club
-            '%s', // bib
-            '%s', // pace
-            '%s', // raw_data
-            '%s', // created_at
-        ];
-
-        // Keep sex exactly as listed once the column exists (Plugin::maybe_upgrade()).
-        if (ListedSex::schema_ready()) {
-            $data['sex_listed'] = ListedSex::listed(isset($result['sex']) ? (string) $result['sex'] : null);
-            $formats[] = '%s';
-        }
-
-        // Try to link to existing athlete
-        $athlete_id = $this->find_athlete($result);
-        if ($athlete_id) {
-            $data['athlete_id'] = $athlete_id;
-            $formats[] = '%d';
-        }
-
-        $inserted = $wpdb->insert($this->results_table, $data, $formats);
-
-        if ($inserted === false) {
-            return [
-                'success' => false,
-                'error' => $wpdb->last_error ?: 'Database insert failed',
-            ];
-        }
-
-        return [
-            'success' => true,
-            'id' => $wpdb->insert_id,
-        ];
+        return $data + ListedSex::columns($result['sex'] ?? null);
     }
 
     /**
@@ -368,9 +434,9 @@ class ResultsRepository {
     }
 
     /**
-     * Find athlete by name (basic matching)
+     * @param array<string, mixed> $result
      */
-    private function find_athlete(array $result): ?int {
+    private function find_athlete(array $result, bool $use_filter): ?int {
         $name = $result['athlete_name'] ?? '';
         if (empty($name)) {
             return null;
@@ -418,12 +484,12 @@ class ResultsRepository {
          * @param int|null $athlete_id The matched athlete ID or null
          * @param array $result The result data being imported
          */
-        return apply_filters('pausatf_find_athlete', null, $result);
+        return $use_filter ? apply_filters('pausatf_find_athlete', null, $result) : null;
     }
 
     private function normalize_athlete_name(string $name): string {
-        $name = remove_accents(wp_strip_all_tags($name));
-        $name = strtolower(preg_replace('/[^a-z0-9]+/', ' ', $name) ?: '');
+        $name = strtolower(remove_accents(wp_strip_all_tags($name)));
+        $name = preg_replace('/[^a-z0-9]+/', ' ', $name) ?: '';
         return trim($name);
     }
 
@@ -584,8 +650,8 @@ class ResultsRepository {
         if ($seconds === null) {
             return null;
         }
-        // Max reasonable time: 72 hours
-        return ($seconds > 0 && $seconds < 259200) ? $seconds : null;
+        // Multi-day ultras can exceed 72 hours. Keep the full unsigned INT range.
+        return ($seconds > 0 && $seconds <= 4294967295) ? $seconds : null;
     }
 
     private function validate_decimal(?float $value): ?float {
@@ -605,7 +671,9 @@ class StorageResult {
     public int $inserted_records = 0;
     public int $failed_records = 0;
     public int $deleted_records = 0;
+    /** @var list<int|string> */
     public array $result_ids = [];
+    /** @var list<array{index: int, message: string}> */
     public array $errors = [];
 
     public function add_error(int $index, string $message): void {
@@ -623,6 +691,7 @@ class StorageResult {
         return $this->inserted_records > 0 && $this->failed_records === 0;
     }
 
+    /** @return array<string, mixed> */
     public function to_array(): array {
         return [
             'event_id' => $this->event_id,

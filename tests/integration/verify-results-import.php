@@ -1,0 +1,128 @@
+<?php
+/** Run only in the fresh WordPress fixture created by wordpress-bootstrap.php. */
+declare(strict_types=1);
+
+use PAUSATF\Results\ResultsImporter;
+
+$root = getenv('PAUSATF_ARCHIVE_WP_TEST_PATH');
+$db = getenv('PAUSATF_ARCHIVE_WP_TEST_DB');
+if (PHP_SAPI !== 'cli' || !$root || !$db || !str_starts_with($db, 'archive_wordpress_test_')) {
+    throw new RuntimeException('An isolated WordPress CLI fixture is required.');
+}
+require $root . '/wp-load.php';
+if (DB_NAME !== $db || wp_get_environment_type() !== 'local' || !get_option('pausatf_archive_test_fixture')
+    || !str_starts_with(home_url(), 'http://127.0.0.1:')) {
+    throw new RuntimeException('Unexpected WordPress environment.');
+}
+
+function check_import(bool $condition, string $message): void {
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+}
+
+function import_event(array $record): WP_REST_Response {
+    $request = new WP_REST_Request('POST', '/pausatf/v1/events/import');
+    $request->set_header('Content-Type', 'application/json');
+    $request->set_body(json_encode($record, JSON_THROW_ON_ERROR));
+    return rest_do_request($request);
+}
+
+$record = [
+    'event_uid' => 'fixture-' . wp_generate_uuid4(),
+    'name' => 'Winter 5K',
+    'date' => '1996-12-01',
+    'publish' => true,
+    'results' => [
+        ['athlete_name' => 'María Runner', 'bib' => '003', 'sex' => 'W', 'place' => 1, 'time_seconds' => 990],
+        ['athlete_name' => 'Alex Runner', 'bib' => '004', 'sex' => 'X', 'place' => 2, 'time_seconds' => 1020],
+    ],
+];
+wp_set_current_user(get_user_by('login', 'archive-subscriber')->ID);
+check_import(import_event($record)->get_status() === 403, 'Subscriber import must be denied.');
+wp_set_current_user(get_user_by('login', 'archive-producer')->ID);
+$response = import_event($record);
+check_import($response->get_status() === 200 && $response->get_data()['results_imported'] === 2, 'Initial import failed.');
+$id = (int) $response->get_data()['event_id'];
+$rows = static function () use ($wpdb, $id): array {
+    return $wpdb->get_results($wpdb->prepare(
+        "SELECT * FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d ORDER BY id", $id
+    ), ARRAY_A);
+};
+$before = $rows();
+check_import(count($before) === 2 && $before[0]['bib'] === '003' && $before[1]['sex_listed'] === 'X', 'Source data changed.');
+check_import(json_decode($before[0]['raw_data'], true)['athlete_name'] === 'María Runner', 'Raw name did not round-trip.');
+$before_actions = did_action('pausatf_results_imported');
+$original_hash = get_post_meta($id, '_pausatf_source_hash', true);
+
+$record['publish'] = false;
+$record['name'] = 'Uncommitted title';
+$record['results'][] = $record['results'][0];
+check_import(import_event($record)->get_status() === 400, 'Duplicate row was accepted.');
+
+// The first INSERT succeeds. Force the second to exceed the actual VARCHAR(100) column.
+$html = '<h1>Replacement</h1><table><tr><th>Place</th><th>Name</th><th>Club</th></tr>'
+    . '<tr><td>1</td><td>New Runner</td><td>Club A</td></tr>'
+    . '<tr><td>2</td><td>Second Runner</td><td>' . str_repeat('x', 101) . '</td></tr></table>';
+$result = (new ResultsImporter())->import_from_html($html, ['event_id' => $id]);
+check_import(!$result['success'], 'Truncated result was accepted.');
+check_import($rows() === $before, 'Replacement changed original IDs, raw rows or timestamps.');
+check_import(get_post_status($id) === 'publish' && get_the_title($id) === 'Winter 5K', 'Failed import changed the post.');
+check_import(get_post_meta($id, '_pausatf_source_hash', true) === $original_hash, 'Failed import changed provenance.');
+check_import((int) get_post_meta($id, '_pausatf_result_count', true) === 2, 'Stored result count changed.');
+check_import(did_action('pausatf_results_imported') === $before_actions, 'Failed import notified listeners.');
+
+// A failed fetch or parse must remain eligible for the next scheduled sync.
+foreach ([503 => $html, 200 => '<p>Results pending</p>'] as $code => $body) {
+    $url = 'https://example.invalid/' . wp_generate_uuid4() . '.html';
+    $response_filter = static fn() => ['response' => ['code' => $code], 'body' => $body];
+    add_filter('pre_http_request', $response_filter);
+    try {
+        $failed = (new ResultsImporter())->import_from_url($url, ['event_id' => $id]);
+    } finally {
+        remove_filter('pre_http_request', $response_filter);
+    }
+    $status = $wpdb->get_var($wpdb->prepare(
+        "SELECT status FROM {$wpdb->prefix}pausatf_imports WHERE source_url = %s", $url
+    ));
+    check_import(!$failed['success'] && $status === 'failed' && $rows() === $before, 'Invalid URL import was marked complete.');
+}
+
+$corrected = str_replace(str_repeat('x', 101), 'Club B', $html);
+$reject_update = static fn(bool $empty, array $post): bool => $empty || (int) ($post['ID'] ?? 0) === $id;
+add_filter('wp_insert_post_empty_content', $reject_update, 10, 2);
+try {
+    $partial = (new ResultsImporter())->import_from_html($corrected, ['event_id' => $id]);
+} finally {
+    remove_filter('wp_insert_post_empty_content', $reject_update);
+}
+$pending = get_post_meta($id, '_pausatf_pending_result_update', true);
+check_import(!$partial['success'] && ($pending['rows'] ?? 0) === 2, 'Failed post update was not recorded.');
+check_import(did_action('pausatf_results_imported') === $before_actions, 'Partial import notified listeners.');
+
+$retry = (new ResultsImporter())->import_from_html($corrected, ['event_id' => $id]);
+check_import(!metadata_exists('post', $id, '_pausatf_pending_result_update'), 'Successful retry left a pending update.');
+check_import($retry['success'] && array_column($rows(), 'club') === ['Club A', 'Club B'], 'Corrected retry failed.');
+check_import(did_action('pausatf_results_imported') === $before_actions + 1, 'Retry must notify listeners once.');
+
+// The upload form supplies only a filename. A renamed retry has the same bytes.
+$upload = str_replace('Replacement', 'Undated ' . wp_generate_uuid4(), $corrected);
+$reject_existing = static fn(bool $empty, array $post): bool => $empty || !empty($post['ID']);
+add_filter('wp_insert_post_empty_content', $reject_existing, 10, 2);
+try {
+    $failed_upload = (new ResultsImporter())->import_from_html($upload, ['source_file' => 'results.html']);
+} finally {
+    remove_filter('wp_insert_post_empty_content', $reject_existing);
+}
+check_import(!$failed_upload['success'], 'Expected the upload publication to fail.');
+$draft = (int) $wpdb->get_var("SELECT MAX(ID) FROM {$wpdb->posts} WHERE post_type = 'pausatf_event'");
+check_import(get_post_status($draft) === 'draft' && get_post_meta($draft, '_pausatf_pending_result_update', true)['rows'] === 2,
+    'Failed upload did not preserve its draft.');
+$again = (new ResultsImporter())->import_from_html($upload, ['source_file' => 'renamed.html']);
+check_import(!$again['success'] && str_contains($again['error'], (string) $draft), 'Upload retry did not identify the pending event.');
+check_import($draft === (int) $wpdb->get_var("SELECT MAX(ID) FROM {$wpdb->posts} WHERE post_type = 'pausatf_event'"),
+    'Upload retry created a second event.');
+$resolved = (new ResultsImporter())->import_from_html($upload, ['event_id' => $draft]);
+check_import($resolved['success'] && $resolved['event_id'] === $draft && !metadata_exists('post', $draft, '_pausatf_pending_html_sha256'),
+    'Explicit upload recovery did not clear the pending digest.');
+echo "WordPress import and rollback checks passed.\n";
