@@ -320,7 +320,8 @@ class ResultsRepository {
      * @return int|\WP_Error
      */
     public function store_upload(
-        int $event_id, array $results, bool $replace, string $format, ?int $director = null, array $repeated_headers = []
+        int $event_id, array $results, bool $replace, string $format, ?int $director = null,
+        array $repeated_headers = [], bool $word_tags = false
     ): int|\WP_Error {
         $keys = $identified = [];
         foreach ($results as $i => $result) {
@@ -355,6 +356,12 @@ class ResultsRepository {
         }
         if (!$replace && $format === 'html') {
             foreach ($results as $index => $row) {
+                // Older Word cleanup could discard a surname. Check the printed rank and
+                // time even when the original report had no bib.
+                if ($word_tags && (($row['place'] ?? 0) > 0 || ($row['bib'] ?? '') !== '' || ($row['time_display'] ?? '') !== '')) {
+                    $identified['word-tags'] = 1;
+                    $identified[self::word_identity($row)] = $index + 1;
+                }
                 if (!isset($row['age_group_raw'])) {
                     continue;
                 }
@@ -766,6 +773,15 @@ class ResultsRepository {
     }
 
     /** @param array<string,mixed> $row */
+    private static function word_identity(array $row): string {
+        return 'word:' . ResultFields::csv_fingerprint([
+            'place' => $row['place'] ?? null,
+            'bib' => $row['bib'] ?? null,
+            'time' => $row['time_display'] ?? null,
+        ]);
+    }
+
+    /** @param array<string,mixed> $row */
     private static function group_identity(array $row): string {
         return 'group:' . ResultFields::csv_fingerprint(array_intersect_key($row, array_flip([
             'place', 'athlete_name', 'athlete_age', 'bib', 'time_display', 'pace',
@@ -809,6 +825,11 @@ class ResultsRepository {
             if (is_string($raw['source_line'] ?? null) && is_string($raw['sex'] ?? null)
                 && isset($identified[ResultFields::printout_key($raw['source_line'], $raw['sex'])])) {
                 throw new RepeatedUploadResult();
+            }
+            if (isset($identified['word-tags']) && is_array($raw)
+                && ($source === null || ($source['format'] ?? '') === 'html')
+                && isset($identified[self::word_identity($raw)])) {
+                throw new AmbiguousWordUpload();
             }
             if (isset($identified['grouped-table']) && is_array($raw) && !isset($raw['age_group_raw'])
                 && ($source === null || ($source['format'] ?? '') === 'html')
@@ -1059,6 +1080,7 @@ class ResultsRepository {
             $error instanceof AthleteDirectoryChanged => __('Athlete profiles changed. Retry the import.', 'pausatf-results'),
             $error instanceof ActiveResultCorrection => __('Review active corrections before replacing results.', 'pausatf-results'),
             $error instanceof IncompatibleRoadList => self::road_error(),
+            $error instanceof AmbiguousWordUpload => __('A Word result may have already been imported. Compare the source with the saved event before appending.', 'pausatf-results'),
             $error instanceof RepeatedUploadResult => __('This file or an identified result has already been imported. Review the event before retrying.', 'pausatf-results'),
             default => __('Could not confirm the results were saved. Check the event before retrying.', 'pausatf-results'),
         });
@@ -1880,6 +1902,7 @@ class ResultsRepository {
     }
 }
 
+final class AmbiguousWordUpload extends \RuntimeException {}
 final class RepeatedUploadResult extends \RuntimeException {}
 final class IncompatibleRoadList extends \RuntimeException {}
 

@@ -143,6 +143,10 @@ The table importer retains the decoded text of cells headed **City** and **State
 
 In historical overall tables, **Age** can be followed by a combined **Age Group**, **Div Pl** or **Division** cell before **Time** and **Pace** or **Heat**. For example, `7 F 40-44` records seventh in the printed F 40-44 division. The athlete’s age comes from the separate Age column. The original group cell stays in `raw_data.age_group_raw`. Check printed rank discrepancies and missing categories against the original. A truncated row, contradictory age band or conflicting category stops the import. Existing events require separate review.
 
+### Word exports
+
+Check the preview before importing. In supported reports, the importer reads names and cities inside Word smart tags, ignores empty paragraph placeholders and preserves spacing in fixed-width results. If Word markup prevents a reliable read, save the original and export one event as plain HTML. When appending a report containing Word tags, a matching place, bib and time can indicate a previous upload with incomplete names. Review the existing event before trying again, especially when any of those fields are missing. If the report lacks all three fields, compare older versions manually. The importer can still recognize an unchanged result batch.
+
 ### Fixed-width HTML results
 
 Use one race per document. The importer reads individual finishers from `<pre>` sections. It accepts UTF-8 and can convert a declared Windows-1252 or ISO-8859-1 source. Keep the original file separately. Each accepted row stores its decoded text in `raw_data.source_line`. HTML tags and original file bytes are not stored there.

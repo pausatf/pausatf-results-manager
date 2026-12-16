@@ -1628,6 +1628,69 @@ namespace PAUSATF\Results\Tests {
             }
         }
 
+        public function test_word_smart_tags_cannot_hide_an_earlier_timed_result(): void {
+            $this->existing_results();
+            $importer = new ResultsImporter();
+            $options = ['event_id' => 42, 'results_only' => true];
+            $head = '<html xmlns:w="urn:schemas-microsoft-com:office:word"><body><table>'
+                . '<tr><th>Place</th><th>Name</th><th>Bib</th><th>Time</th></tr>';
+            $row = '<tr><td>1</td><td>Alex</td><td>003</td><td>14:13</td></tr>';
+            $tail = '</table></body></html>';
+            self::assertTrue($importer->import_from_html($head . $row . $tail, $options)['success']);
+            $saved = $this->db->results[42];
+            $restored = str_replace('Alex', 'Alex <st1:PersonName>Example</st1:PersonName>', $row);
+            $other = str_replace(['>1<', '003', 'Alex'], ['>2<', '004', 'Other'], $row);
+            $replay = $importer->import_from_html($head . $restored . $other . $tail, $options);
+            self::assertFalse($replay['success']);
+            self::assertStringContainsString('already been imported', $replay['error']);
+            self::assertSame($saved, $this->db->results[42]);
+            self::assertTrue($importer->import_from_html($head . $other . $tail, $options)['success']);
+            self::assertSame(['Original Runner', 'Alex', 'Other'], array_column($this->db->results[42], 'athlete_name'));
+        }
+
+        public function test_word_surname_restoration_cannot_replay_a_bibless_table(): void {
+            $this->existing_results();
+            $importer = new ResultsImporter();
+            $options = ['event_id' => 42, 'results_only' => true];
+            $html = str_replace('<html>', '<html xmlns:w="urn:schemas-microsoft-com:office:word">', $this->table_html());
+            self::assertTrue($importer->import_from_html($html, $options)['success']);
+            $saved = $this->db->results[42];
+            $restored = str_replace('Ann Runner', 'Ann Runner <st1:PersonName>Example</st1:PersonName>', $html);
+            $replay = $importer->import_from_html($restored, $options);
+            self::assertFalse($replay['success']);
+            self::assertStringContainsString('Compare the source', $replay['error']);
+            self::assertSame($saved, $this->db->results[42]);
+        }
+
+        public function test_word_points_only_rows_without_identifiers_can_be_appended(): void {
+            $this->existing_results();
+            $importer = new ResultsImporter();
+            $options = ['event_id' => 42, 'results_only' => true];
+            $html = '<html xmlns:w="urn:schemas-microsoft-com:office:word"><table><tr><th>Name</th><th>Points</th></tr>'
+                . '<tr><td>First Runner<o:p>&nbsp;</o:p></td><td>10</td></tr></table></html>';
+            $second = str_replace('First Runner', 'Second Runner', $html);
+            self::assertTrue($importer->import_from_html($html, $options)['success']);
+            self::assertTrue($importer->import_from_html($second, $options)['success']);
+            self::assertFalse($importer->import_from_html($second, $options)['success']);
+            self::assertSame(['Original Runner', 'First Runner', 'Second Runner'], array_column($this->db->results[42], 'athlete_name'));
+        }
+
+        public function test_word_cleanup_error_prevents_partial_replacement(): void {
+            $before = $this->existing_results();
+            $html = '<html xmlns:w="urn:schemas-microsoft-com:office:word"><body><!--[if word]>'
+                . str_repeat('not a result ', 2000) . '<![endif]-->' . $this->table_html() . '</body></html>';
+            $limit = ini_set('pcre.backtrack_limit', '1000');
+            try {
+                $result = (new ResultsImporter())->import_from_html($html, ['event_id' => 42, 'results_only' => true, 'replace' => true]);
+            } finally {
+                ini_set('pcre.backtrack_limit', $limit);
+            }
+            self::assertFalse($result['success']);
+            self::assertStringContainsString('Word markup', $result['error']);
+            self::assertSame($before, $this->db->results);
+            self::assertSame([], $this->fired('pausatf_results_imported'));
+        }
+
         public function test_printed_cities_survive_without_changing_upload_identity(): void {
             $this->existing_results();
             $options = ['event_id' => 42, 'results_only' => true, 'replace' => true];

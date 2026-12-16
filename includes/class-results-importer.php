@@ -329,7 +329,7 @@ class ResultsImporter {
             // The repository locks the selected event post before writing any rows.
             return (new ResultsRepository())->store_upload(
                 $selected, $parsed->results, ($options['replace'] ?? false) === true, 'html',
-                $options['director_id'] ?? null, $parsed->repeated_headers
+                $options['director_id'] ?? null, $parsed->repeated_headers, !empty($parsed->metadata['word_tags'])
             );
         }
 
