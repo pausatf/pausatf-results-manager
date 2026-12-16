@@ -186,11 +186,11 @@ class DataExporter {
                 tr:nth-child(even) { background: #f9f9f9; }
                 .print-btn { margin: 10px 0; }
                 button { min-height: 32px; margin-block: 4px; }
-                .results-scroll { overflow-x: auto; }
+                .results-scroll[tabindex] { overflow-x: auto; }
                 :focus-visible { outline: 3px solid #174885; outline-offset: 2px; }
                 @media print {
                     .print-btn { display: none; }
-                    .results-scroll { overflow: visible; }
+                    .results-scroll[tabindex] { overflow: visible; }
                 }
             </style>
         </head>
@@ -207,7 +207,7 @@ class DataExporter {
                 echo esc_html(sprintf(__('Generated on %s', 'pausatf-results'), wp_date(get_option('date_format') . ' ' . get_option('time_format'))));
             ?></p>
 
-            <div class="results-scroll" role="region" aria-labelledby="results-caption" tabindex="0">
+            <section class="results-scroll" aria-labelledby="results-caption">
             <table>
                 <caption id="results-caption"><?php esc_html_e('Competition results', 'pausatf-results'); ?></caption>
                 <thead>
@@ -235,8 +235,28 @@ class DataExporter {
                     <?php endforeach; ?>
                 </tbody>
             </table>
-            </div>
+            </section>
         </main>
+        <script>
+            // Without scripting the document itself can scroll to the last column.
+            const region = document.querySelector('.results-scroll');
+            const table = region.querySelector('table');
+            function updateScrollFocus() {
+                if (table.scrollWidth > region.clientWidth) {
+                    region.tabIndex = 0;
+                } else {
+                    region.removeAttribute('tabindex');
+                }
+            }
+            updateScrollFocus();
+            if ('ResizeObserver' in window) {
+                const observer = new ResizeObserver(updateScrollFocus);
+                observer.observe(region);
+                observer.observe(table);
+            } else {
+                window.addEventListener('resize', updateScrollFocus);
+            }
+        </script>
         </body>
         </html>
         <?php
