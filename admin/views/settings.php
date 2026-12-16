@@ -340,7 +340,7 @@ if (!isset($tabs[$current_tab])) {
             <?php wp_nonce_field('pausatf_integrations'); ?>
             <p id="pausatf-integration-help"><?php esc_html_e('Leave a field blank to keep its saved value. To remove a value, leave the field blank and select Remove.', 'pausatf-results'); ?></p>
             <?php foreach ($groups as $id => $group): ?>
-                <div class="pausatf-section">
+                <div class="pausatf-section pausatf-integration">
                     <h2>
                         <span class="dashicons <?php echo esc_attr($group['icon']); ?>" aria-hidden="true"></span>
                         <?php echo esc_html($group['name']); ?>
@@ -360,39 +360,33 @@ if (!isset($tabs[$current_tab])) {
                     <?php endif; ?>
                     <input type="hidden" name="pausatf_revision[<?php echo esc_attr($id); ?>]"
                            value="<?php echo esc_attr(AdminSettings::integration_revision($group['fields'])); ?>">
-                    <table class="form-table" role="presentation">
-                        <?php foreach ($group['fields'] as $field => $label): ?>
-                            <?php
-                            $saved = get_option('pausatf_' . $field, '');
-                            $invalid = ($notice['field'] ?? null) === $field;
-                            $description = $field . '-status pausatf-integration-help' . ($invalid ? ' pausatf-integration-notice' : '');
-                            ?>
-                            <tr>
-                                <th>
-                                    <label for="<?php echo esc_attr($field); ?>">
-                                        <?php echo esc_html($label); ?>
-                                        <span class="screen-reader-text"><?php echo esc_html($group['name']); ?></span>
-                                    </label>
-                                </th>
-                                <td>
-                                    <input type="password" autocomplete="new-password" class="regular-text"
-                                           name="<?php echo esc_attr($field); ?>" id="<?php echo esc_attr($field); ?>"
-                                           <?php if ($invalid): ?>aria-invalid="true"<?php endif; ?>
-                                           aria-describedby="<?php echo esc_attr($description); ?>">
-                                    <span id="<?php echo esc_attr($field); ?>-status">
-                                        <?php echo $saved !== '' ? esc_html__('Saved', 'pausatf-results') : esc_html__('Not saved', 'pausatf-results'); ?>
-                                    </span>
-                                    <?php if ($saved !== ''): ?>
-                                        <label>
-                                            <input type="checkbox" name="pausatf_remove[<?php echo esc_attr($field); ?>]" value="1">
-                                            <?php esc_html_e('Remove', 'pausatf-results'); ?>
-                                            <span class="screen-reader-text"><?php echo esc_html($group['name'] . ' ' . $label); ?></span>
-                                        </label>
-                                    <?php endif; ?>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </table>
+                    <?php foreach ($group['fields'] as $field => $label): ?>
+                        <?php
+                        $saved = get_option('pausatf_' . $field, '');
+                        $invalid = ($notice['field'] ?? null) === $field;
+                        $description = $field . '-status pausatf-integration-help' . ($invalid ? ' pausatf-integration-notice' : '');
+                        ?>
+                        <p>
+                            <label for="<?php echo esc_attr($field); ?>">
+                                <?php echo esc_html($label); ?>
+                                <span class="screen-reader-text"><?php echo esc_html($group['name']); ?></span>
+                            </label><br>
+                            <input type="password" autocomplete="new-password" class="regular-text"
+                                   name="<?php echo esc_attr($field); ?>" id="<?php echo esc_attr($field); ?>"
+                                   <?php if ($invalid): ?>aria-invalid="true"<?php endif; ?>
+                                   aria-describedby="<?php echo esc_attr($description); ?>">
+                            <span id="<?php echo esc_attr($field); ?>-status">
+                                <?php echo $saved !== '' ? esc_html__('Saved', 'pausatf-results') : esc_html__('Not saved', 'pausatf-results'); ?>
+                            </span>
+                            <?php if ($saved !== ''): ?>
+                                <label>
+                                    <input type="checkbox" name="pausatf_remove[<?php echo esc_attr($field); ?>]" value="1">
+                                    <?php esc_html_e('Remove', 'pausatf-results'); ?>
+                                    <span class="screen-reader-text"><?php echo esc_html($group['name'] . ' ' . $label); ?></span>
+                                </label>
+                            <?php endif; ?>
+                        </p>
+                    <?php endforeach; ?>
                 </div>
             <?php endforeach; ?>
             <p class="submit">
