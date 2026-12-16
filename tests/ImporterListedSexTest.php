@@ -130,11 +130,16 @@ namespace PAUSATF\Results\Tests {
                     }
                     if (preg_match('/^INSERT INTO `wp_pausatf_results` \((.*?)\) VALUES/', $sql, $matches)) {
                         $keys = explode(', ', str_replace('`', '', $matches[1]));
-                        $this->affected_rows = 0;
-                        foreach (array_chunk($params, count($keys)) as $values) {
-                            $this->rows[] = array_combine($keys, $values);
-                            ++$this->affected_rows;
+                        if (!$params || count($params) % count($keys) !== 0) {
+                            $this->affected_rows = 0;
+                            return false;
                         }
+                        $rows = array_map(
+                            static fn(array $cells): array => array_combine($keys, $cells),
+                            array_chunk($params, count($keys))
+                        );
+                        $this->affected_rows = count($rows);
+                        array_push($this->rows, ...$rows);
                     }
                     return true;
                 }
