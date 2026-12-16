@@ -65,6 +65,10 @@ fi
 wp eval 'if (true !== apply_filters("pre_wp_mail", null, [])) { WP_CLI::error("Mail suppression not loaded."); }' \
     --path=/var/www/html --allow-root
 
+# Confirm the review test cannot fall through to a live results page.
+wp eval 'if (!is_array(apply_filters("pre_http_request", false, [], "https://www.pausatf.org/data/2001/e2e-review.html"))) { WP_CLI::error("Source fixture not loaded."); }' \
+    --path=/var/www/html --allow-root
+
 # Configure WordPress for testing
 echo "Configuring WordPress..."
 wp option update permalink_structure '/%postname%/' --path=/var/www/html --allow-root

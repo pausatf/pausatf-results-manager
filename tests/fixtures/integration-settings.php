@@ -131,8 +131,8 @@ function render_integration_settings(array $submission = [], ?string $template =
     return render_results_admin('integrations', $submission, $template);
 }
 
-function render_results_admin(string $tab, array $submission = [], ?string $template = null): string {
-    $_GET = ['tab' => $tab];
+function render_results_admin(string $tab, array $submission = [], ?string $template = null, array $query = []): string {
+    $_GET = ['tab' => $tab] + $query;
     $_SERVER['REQUEST_METHOD'] = $submission ? 'POST' : 'GET';
     $_POST = wp_slash($submission);
     ob_start();

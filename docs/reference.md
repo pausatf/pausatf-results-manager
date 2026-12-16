@@ -103,6 +103,18 @@ HTML, CSV and canonical imports require InnoDB for posts, post meta and results,
 - If WordPress rejects the event update after the rows commit, the error includes the event ID. The new rows are already stored. Check the title, dates, source and publication status. The private post meta `_pausatf_pending_result_update` records the count, requested status and UTC time. Correct the event and retry with the same event ID or original URL. For a file upload, use the existing event ID. Uploading identical bytes without a target stops while the update is pending, even after a rename. A successful replacement clears the marker and notifies listeners.
 - A failed URL fetch or parse remains eligible for scheduled sync. A successful replacement changes the live result rows. For historical corrections, retain the original evidence and use the [reviewed archive workflow](archive-context.md) provided by the active archive owner.
 
+### Review import sources
+
+With `manage_options`, open **Import → Review import sources**. Select **Completed**, **Failed** or **Pending**. Each page shows up to 20 distinct source URLs with the latest entry for each URL in that status. A source can appear under several statuses. **Recorded rows** comes from that log entry.
+
+Choose **Check source** to download and parse one page. With JavaScript enabled, **Check this page** runs the eligible checks in sequence. **Stop after this source** pauses the batch. Continue on the same page or retry an individual check. Leaving the page clears the messages. Checks never replace results, queue work or update the log.
+
+The checker accepts HTML files (`.htm` or `.html`) under a four-digit year at `PAUSATF_LEGACY_SOURCE_URL`. It skips uploads, other providers and URLs with query strings. It rejects redirects and pages larger than 10 MiB. For a new URL, **Analyze Only** previews the parser output without importing results.
+
+Compare the row count and warnings with the original page. If exactly one published, password-free event links to that URL, **Source only** and **Live only** count unmatched performances, including repeated rows. The comparison uses name, bib, division, place, displayed time and club. A changed time counts once on each side. Zero unmatched performances tells you nothing about other fields. Review those separately before [correcting a live result](#correct-a-live-result).
+
+The `pausatf_reparse_all` AJAX action accepts POST with the settings nonce. Without `pausatf_check_source` it returns a message and `review_url`. Supply an import log ID in `pausatf_check_source` to check one source.
+
 ### Fixed-width HTML results
 
 Use one race per document. The importer reads individual finishers from `<pre>` sections. It accepts UTF-8 and can convert a declared Windows-1252 or ISO-8859-1 source. Keep the original file separately. Each accepted row stores its decoded text in `raw_data.source_line`. HTML tags and original file bytes are not stored there.

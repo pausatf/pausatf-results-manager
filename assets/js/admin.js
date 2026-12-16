@@ -5,63 +5,95 @@
 (function($) {
     'use strict';
 
-    // Import form handling
-    $('#pausatf-import-form').on('submit', function(e) {
-        var $form = $(this);
-        var $btn = $form.find('button[type="submit"]');
-        var $spinner = $form.find('.spinner');
+    // Each request checks one logged source. Ordinary POST forms work without JavaScript.
+    const $forms = $('#pausatf-source-review .pausatf-source-form');
+    const $page = $('#pausatf-check-page');
+    const $progress = $('#pausatf-review-progress');
+    const startLabel = $page.text().trim();
+    let running = false;
+    let stopping = false;
+    let index = 0;
 
-        $btn.prop('disabled', true);
-        $spinner.addClass('is-active');
-    });
-
-    // URL analysis
-    $('#pausatf-analyze-btn').on('click', function(e) {
-        e.preventDefault();
-
-        var url = $('#import_url').val();
-        if (!url) {
-            alert('Please enter a URL');
-            return;
-        }
-
-        var $btn = $(this);
-        var $spinner = $btn.next('.spinner');
-        var $results = $('#pausatf-analysis-results');
-
-        $btn.prop('disabled', true);
-        $spinner.addClass('is-active');
-
+    function checkSource($form, done) {
+        const $result = $form.find('.pausatf-source-result');
+        $result.text($progress.attr('data-working'));
         $.post(pausatfResults.ajaxUrl, {
-            action: 'pausatf_analyze_url',
-            url: url,
-            _wpnonce: pausatfResults.nonce
-        }, function(response) {
-            $btn.prop('disabled', false);
-            $spinner.removeClass('is-active');
-
-            if (response.success) {
-                var html = '<table class="widefat">';
-                html += '<tr><td><strong>Parser</strong></td><td>' + (response.data.selected_parser || 'None') + '</td></tr>';
-                html += '<tr><td><strong>Has Tables</strong></td><td>' + (response.data.has_tables ? 'Yes' : 'No') + '</td></tr>';
-                html += '<tr><td><strong>Has PRE</strong></td><td>' + (response.data.has_pre ? 'Yes' : 'No') + '</td></tr>';
-                html += '<tr><td><strong>Word HTML</strong></td><td>' + (response.data.is_word_html ? 'Yes' : 'No') + '</td></tr>';
-                html += '</table>';
-                $results.html(html).show();
-            } else {
-                $results.html('<p class="error">' + response.data + '</p>').show();
-            }
+            action: 'pausatf_reparse_all',
+            _wpnonce: $page.attr('data-nonce'),
+            pausatf_check_source: $form.find('[name="pausatf_check_source"]').val()
+        }).done(function(response) {
+            const data = response && response.data;
+            const message = typeof data === 'string' ? data : data && data.message;
+            const valid = typeof message === 'string' && message.length > 0;
+            $result.text(valid ? message : $progress.attr('data-failed'));
+            // A source can fail independently. Stop on session and request failures.
+            done(valid && typeof data === 'object' && typeof data.success === 'boolean');
+        }).fail(function() {
+            $result.text($progress.attr('data-failed'));
+            done(false);
         });
-    });
+    }
 
-    // Re-parse all events
-    $('#pausatf-reparse-all').on('click', function() {
-        if (!confirm('This will re-download and parse all previously imported events. This may take a long time. Continue?')) {
+    function setRunning(value) {
+        running = value;
+        if (!value) {
+            $page.removeAttr('aria-disabled');
+        }
+        $forms.find('button').attr('aria-disabled', String(value));
+    }
+
+    function nextSource() {
+        if (index === $forms.length || stopping) {
+            const finished = index === $forms.length;
+            if (finished) {
+                index = 0;
+            }
+            $progress.text($progress.attr(finished ? 'data-done' : 'data-stopped'));
+            $page.text(finished ? startLabel : $page.attr('data-continue'));
+            setRunning(false);
             return;
         }
+        $progress.text((index + 1) + ' / ' + $forms.length);
+        checkSource($forms.eq(index), function(received) {
+            if (!received) {
+                $progress.text($progress.attr('data-failed'));
+                $page.text($page.attr('data-continue'));
+                setRunning(false);
+                return;
+            }
+            index++;
+            window.setTimeout(nextSource, 1000);
+        });
+    }
 
-        alert('Batch re-parse has been queued. Check the import history for progress.');
-    });
+    if ($forms.length && window.pausatfResults && pausatfResults.ajaxUrl) {
+        $page.prop('hidden', false).on('click', function() {
+            if ($page.attr('aria-disabled') === 'true') {
+                return;
+            }
+            if (running) {
+                stopping = true;
+                $page.attr('aria-disabled', 'true').text($page.attr('data-stopping'));
+                return;
+            }
+            stopping = false;
+            setRunning(true);
+            $page.text($page.attr('data-stop'));
+            nextSource();
+        });
+
+        $forms.on('submit', function(event) {
+            event.preventDefault();
+            if (running) {
+                return;
+            }
+            setRunning(true);
+            $page.attr('aria-disabled', 'true');
+            checkSource($(this), function() {
+                setRunning(false);
+            });
+        });
+    }
 
     // File upload preview
     $('#results_file').on('change', function() {

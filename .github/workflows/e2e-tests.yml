@@ -107,10 +107,12 @@ jobs:
           cp -R "$GITHUB_WORKSPACE" /tmp/wordpress/wp-content/plugins/pausatf-results-manager
           cd /tmp/wordpress
           install -Dm644 "$GITHUB_WORKSPACE/tests/e2e/mu-plugins/suppress-mail.php" wp-content/mu-plugins/suppress-mail.php
+          install -Dm644 "$GITHUB_WORKSPACE/tests/e2e/mu-plugins/review-source.php" wp-content/mu-plugins/review-source.php
+          wp eval 'if (!is_array(apply_filters("pre_http_request", false, [], "https://www.pausatf.org/data/2001/e2e-review.html"))) { WP_CLI::error("Source fixture not loaded."); }'
           wp eval 'if (true !== apply_filters("pre_wp_mail", null, [])) { WP_CLI::error("Mail suppression not loaded."); }'
           wp plugin activate pausatf-results-manager
           wp option update permalink_structure '/%postname%/'
-          wp eval 'update_option("pausatf_features", ["rest_api" => true, "rdf_support" => true, "club_manager" => true, "records_database" => true, "ranking_system" => true, "performance_tracker" => true, "csv_importer" => true, "data_exporter" => true]);'
+          wp eval 'update_option("pausatf_features", ["runsignup_integration" => true, "rest_api" => true, "rdf_support" => true, "club_manager" => true, "records_database" => true, "ranking_system" => true, "performance_tracker" => true, "csv_importer" => true, "data_exporter" => true]);'
           wp post create --post_type=pausatf_event --post_title="E2E Test Event" --post_status=publish --meta_input='{"_pausatf_event_date":"2025-01-01","_pausatf_event_location":"Test Track"}' --porcelain
           wp rewrite flush
 

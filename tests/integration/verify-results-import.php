@@ -2,6 +2,7 @@
 /** Run only in the fresh WordPress fixture created by wordpress-bootstrap.php. */
 declare(strict_types=1);
 
+use PAUSATF\Results\Admin\AdminImport;
 use PAUSATF\Results\Admin\AdminSettings;
 use PAUSATF\Results\Integrations\USATFVerification;
 use PAUSATF\Results\ResultsImporter;
@@ -1014,6 +1015,49 @@ check_import(!$problems, 'Scheduled import changed existing data at ' . implode(
 $published = $background_results('New Scheduled Race');
 check_import($published['success'] && get_post_status($published['event_id']) === 'publish'
     && $published['records_imported'] === 1, 'A new complete competition was not published.');
+
+// Serve a synthetic page through WordPress's HTTP API. Preview must leave all rows in place.
+require_once PAUSATF_RESULTS_DIR . 'admin/class-admin-import.php';
+$review_url = PAUSATF_LEGACY_SOURCE_URL . '2001/fixture-' . wp_generate_uuid4() . '.html';
+$review_page = '<h1>Review fixture</h1><table><tr><th>Place</th><th>Name</th><th>Time</th></tr>'
+    . '<tr><td>1</td><td>Review Runner</td><td>15:30</td></tr></table>';
+$serve_review = static function ($pre, $args, $url) use ($review_url, &$review_page) {
+    return $url === $review_url ? ['response' => ['code' => 200], 'body' => $review_page] : new WP_Error('unexpected_request');
+};
+add_filter('pre_http_request', $serve_review, 10, 3);
+try {
+    $original = (new ResultsImporter())->import_from_url($review_url);
+    check_import($original['success'], 'Could not create source review fixture.');
+    $log_snapshot = static fn() => $wpdb->get_results("SELECT * FROM {$wpdb->prefix}pausatf_imports ORDER BY id DESC", ARRAY_A);
+    $log = $log_snapshot();
+    $review_id = (string) $log[0]['id'];
+    $event = (int) $original['event_id'];
+    $saved_rows = static fn() => $wpdb->get_results($wpdb->prepare(
+        "SELECT * FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d ORDER BY id", $event
+    ), ARRAY_A);
+    $saved = $saved_rows();
+    $actions = did_action('pausatf_results_imported');
+    $repository = new \PAUSATF\Results\Storage\ResultsRepository();
+    $sources = $repository->review_sources('completed');
+    check_import(!is_wp_error($sources) && (string) $sources['rows'][0]['id'] === $review_id, 'Missing latest completed source.');
+    wp_set_current_user($subscriber);
+    check_import(!AdminImport::check_source($review_id)['success'], 'Subscriber could review the import log.');
+    wp_set_current_user($administrator);
+    $unchanged = AdminImport::check_source($review_id);
+    check_import($unchanged['success'] && str_contains($unchanged['message'], 'Source only: 0. Live only: 0.'), 'Unchanged source differed.');
+    check_import($wpdb->update($wpdb->posts, ['post_password' => ' '], ['ID' => $event]) === 1, 'Could not protect review fixture.');
+    check_import(str_contains(AdminImport::check_source($review_id)['message'], 'No unique public event'),
+        'The review included a password-protected event.');
+    check_import($wpdb->update($wpdb->posts, ['post_password' => ''], ['ID' => $event]) === 1, 'Could not restore review fixture.');
+    $review_page = str_replace('15:30', '15:31', $review_page);
+    $check = AdminImport::check_source($review_id);
+    check_import($check['success'] && str_contains($check['message'], 'Source only: 1. Live only: 1.'), 'Changed performance missed.');
+    check_import($log === $log_snapshot() && $saved === $saved_rows() && did_action('pausatf_results_imported') === $actions,
+        'Source review modified history or notified listeners.');
+} finally {
+    remove_filter('pre_http_request', $serve_review, 10);
+    wp_set_current_user($administrator);
+}
 
 $sync = 'pausatf_results_sync';
 check_import(has_action($sync) && has_action('pausatf_batch_import'), 'Missing background import callbacks after init.');

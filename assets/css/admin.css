@@ -530,3 +530,33 @@ input:checked + .pausatf-slider:before {
         margin-top: 5px;
     }
 }
+
+#pausatf-source-review .button[hidden] {
+    display: none;
+}
+
+#pausatf-source-review .button[aria-current="page"] {
+    text-decoration: underline;
+    font-weight: 700;
+}
+
+.pausatf-review-scroll {
+    overflow-x: auto;
+    margin: 1em 0;
+    overflow-wrap: anywhere;
+}
+
+.pausatf-review-scroll:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+.pausatf-review-scroll caption {
+    text-align: start;
+    font-weight: 600;
+    padding-block: .5em;
+}
+
+.pausatf-review-scroll .pausatf-source-result {
+    display: block;
+}

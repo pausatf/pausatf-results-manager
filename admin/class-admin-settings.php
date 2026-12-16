@@ -309,31 +309,23 @@ class AdminSettings {
         wp_send_json_success($result);
     }
 
-    /**
-     * Re-parse all events
-     */
+    /** Retain the AJAX action. Each request now checks one source without changing the log. */
     public static function ajax_reparse_all(): void {
-        if (!self::verify_nonce()) {
-            return;
+        self::verify_nonce();
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            wp_send_json_error(__('Submit the review form to check a source.', 'pausatf-results'));
         }
-
-        // This would typically be a background process
-        // For now, we'll just mark all imports as pending
-        global $wpdb;
-        $table = $wpdb->prefix . 'pausatf_imports';
-
-        $updated = $wpdb->update(
-            $table,
-            ['status' => 'pending'],
-            ['status' => 'completed']
-        );
-
-        wp_send_json_success([
-            'message' => sprintf(
-                __('Marked %d imports for re-processing. Run the sync to process them.', 'pausatf-results'),
-                $updated ?: 0
-            ),
-        ]);
+        if (!isset($_POST['pausatf_check_source'])) {
+            wp_send_json_success([
+                'message' => __('Open Review import sources on the Import page to check completed imports.', 'pausatf-results'),
+                'review_url' => admin_url('admin.php?page=pausatf-results-import&review=completed'),
+            ]);
+        }
+        $result = AdminImport::check_source($_POST['pausatf_check_source']);
+        if (!$result['success']) {
+            wp_send_json_error($result);
+        }
+        wp_send_json_success($result);
     }
 
     /**

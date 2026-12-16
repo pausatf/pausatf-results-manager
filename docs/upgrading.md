@@ -28,6 +28,10 @@ The upgrade does not run from WP-CLI alone, because WP-CLI does not fire `admin_
 
 ## Changes that alter what you see
 
+### Import history
+
+**Re-parse All Events** previously marked completed imports as pending. The upgrade preserves existing statuses, including rows already marked pending. Use [Review import sources](reference.md#review-import-sources) to check those rows against the original pages. Update any automation that expected `pausatf_reparse_all` to change the log. A check leaves the live event and its history intact.
+
 ### Event dates
 
 RM now takes an event's competition date from `_pausatf_event_start` (PAUSATF Site's wall-clock start in the event timezone) and falls back to the legacy `_pausatf_event_date`. Before, RM read only the legacy key, so events created in PAUSATF Site had no date in Grand Prix series, rankings, club and athlete histories, exports, certificates, webhooks, REST, GraphQL or JSON-LD.
