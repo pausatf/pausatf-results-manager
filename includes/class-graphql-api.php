@@ -161,6 +161,10 @@ class GraphQLAPI {
 
     /**
      * Resolve events query
+     *
+     * @param array<string,mixed> $args
+     * @param array<string,mixed> $variables
+     * @return list<array<string,mixed>>
      */
     private function resolve_events(array $args, array $variables): array {
         $query_args = [
@@ -186,13 +190,24 @@ class GraphQLAPI {
             ];
         }
 
+        /** @var \WP_Post[] $events */
         $events = PublicResults::filter_posts(get_posts($query_args));
-
-        return array_map([$this, 'format_event'], $events);
+        $counts = PublicResults::event_counts(array_column($events, 'ID'));
+        $formatted = [];
+        foreach ($events as $event) {
+            if (isset($counts[$event->ID])) {
+                $formatted[] = $this->format_event($event, $counts[$event->ID]);
+            }
+        }
+        return $formatted;
     }
 
     /**
      * Resolve single event
+     *
+     * @param array<string,mixed> $args
+     * @param array<string,mixed> $variables
+     * @return array<string,mixed>|null
      */
     private function resolve_event(array $args, array $variables): ?array {
         $id = (int) ($args['id'] ?? $variables['id'] ?? 0);
@@ -207,7 +222,11 @@ class GraphQLAPI {
             return null;
         }
 
-        $formatted = $this->format_event($event);
+        $counts = PublicResults::event_counts([$id]);
+        if (!isset($counts[$id])) {
+            return null;
+        }
+        $formatted = $this->format_event($event, $counts[$id]);
 
         // Include results if requested
         if (in_array('results', $args['_fields'] ?? [])) {
@@ -219,10 +238,13 @@ class GraphQLAPI {
 
     /**
      * Format event for response
+     *
+     * @return array<string,mixed>
      */
-    private function format_event(\WP_Post $event): array {
-        $types = wp_get_object_terms($event->ID, 'pausatf_event_type', ['fields' => 'names']);
-        $seasons = wp_get_object_terms($event->ID, 'pausatf_season', ['fields' => 'names']);
+    private function format_event(\WP_Post $event, int $count): array {
+        // WordPress primes term relationships for the entire event collection.
+        $types = get_the_terms($event, 'pausatf_event_type');
+        $seasons = get_the_terms($event, 'pausatf_season');
 
         return [
             'id' => $event->ID,
@@ -230,9 +252,9 @@ class GraphQLAPI {
             'slug' => $event->post_name,
             'date' => EventDate::get((int) $event->ID),
             'location' => get_post_meta($event->ID, '_pausatf_event_location', true),
-            'type' => !empty($types) ? $types[0] : null,
-            'season' => !empty($seasons) ? $seasons[0] : null,
-            'resultCount' => (int) get_post_meta($event->ID, '_pausatf_result_count', true),
+            'type' => is_array($types) ? ($types[0]->name ?? null) : null,
+            'season' => is_array($seasons) ? ($seasons[0]->name ?? null) : null,
+            'resultCount' => $count,
             'url' => get_permalink($event->ID),
         ];
     }

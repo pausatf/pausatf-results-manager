@@ -146,6 +146,32 @@ final class PublicResults {
         ));
     }
 
+    /**
+     * Site retains legacy migration counts even after a reset. Count live rows
+     * by indexed event ID and recheck visibility in the same statement. A
+     * public event with no finishers has zero rows. A withdrawn event is absent.
+     *
+     * @param list<int> $ids
+     * @return array<int,int>
+     */
+    public static function event_counts(array $ids): array {
+        global $wpdb;
+        $counts = [];
+        foreach (array_chunk(array_unique($ids), 250) as $batch) {
+            $placeholders = implode(',', array_fill(0, count($batch), '%d'));
+            $rows = self::select_rows(
+                "SELECT p.ID AS event_id,
+                    (SELECT COUNT(*) FROM {$wpdb->prefix}pausatf_results r WHERE r.event_id = p.ID) AS total
+                 FROM {$wpdb->posts} p WHERE p.ID IN ($placeholders) AND " . self::PUBLIC_EVENT,
+                $batch
+            );
+            foreach ($rows as $row) {
+                $counts[(int) $row['event_id']] = (int) $row['total'];
+            }
+        }
+        return $counts;
+    }
+
     /** @return list<\WP_Post> */
     public static function linked_posts(string $type): array {
         $posts = get_posts([

@@ -247,6 +247,10 @@ A committed import, correction, reversal or result deletion invalidates that eve
 
 ## Shortcodes
 
+The recent results widget and the GraphQL `event` and `events` queries count current rows for each published, password-free event. An empty event has `resultCount` zero and no count label in the widget. PAUSATF Site can retain the earlier import count for migration after a reset.
+
+Run `php tests/performance/live-event-counts.php` with PDO SQLite to compare 100 events before and after clearing 50,000 synthetic results in memory. It measures the event and count queries only. The WordPress integration test also checks taxonomy reads, the shortcode and stored counts after reset.
+
 | Shortcode | Attributes (defaults) | Source |
 | --- | --- | --- |
 | `[pausatf_results]` | `event_id`, `year`, `type`, `division`, `limit` (100) | Core |

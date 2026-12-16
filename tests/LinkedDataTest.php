@@ -47,6 +47,67 @@ final class LinkedDataTest extends TestCase {
         ];
     }
 
+    public function test_live_event_counts_survive_stale_migration_metadata_without_per_event_reads(): void {
+        global $wpdb;
+        require_once __DIR__ . '/fixtures/search-doubles.php';
+        require_once __DIR__ . '/../includes/class-graphql-api.php';
+        require_once __DIR__ . '/../public/class-frontend-display.php';
+        $api = new \PAUSATF\Results\GraphQLAPI();
+        $collection = new \ReflectionMethod($api, 'resolve_events');
+        $single = new \ReflectionMethod($api, 'resolve_event');
+        $widget = \PAUSATF\Results\FrontendDisplay::instance();
+        $GLOBALS['linked_meta'][1]['_pausatf_result_count'] = '4500';
+        $wpdb->db->exec("INSERT INTO wp_posts VALUES (20,'pausatf_event','publish','','Empty meet')");
+        $events = $collection->invoke($api, [], []);
+        self::assertSame([1 => 2, 20 => 0], array_column($events, 'resultCount', 'id'));
+        self::assertSame(2, $wpdb->queries);
+        self::assertSame(2, $single->invoke($api, ['id' => 1], [])['resultCount']);
+        $html = $widget->render_recent_results([]);
+        self::assertSame($html, $widget->render_recent_results(''));
+        self::assertStringContainsString('2 results', $html);
+        self::assertStringContainsString('https://example.test/?p=1"', $html);
+        self::assertStringNotContainsString('4,500', $html);
+        $wpdb->db->exec('DELETE FROM wp_pausatf_results WHERE id=2');
+        self::assertStringContainsString('1 result', $widget->render_recent_results([]));
+        $wpdb->db->exec('DELETE FROM wp_pausatf_results WHERE event_id=1');
+        self::assertSame(0, $single->invoke($api, ['id' => 1], [])['resultCount']);
+        self::assertStringNotContainsString('&bull;', $widget->render_recent_results([]));
+        self::assertSame('4500', $GLOBALS['linked_meta'][1]['_pausatf_result_count']);
+        $GLOBALS['event_terms']['pausatf_event_type'] = [(object) ['name' => 'Road'], (object) ['name' => 'Trail']];
+        self::assertSame('Road', $single->invoke($api, ['id' => 1], [])['type']);
+        $GLOBALS['event_terms']['pausatf_season'] = new \WP_Error('missing_taxonomy');
+        self::assertNull($single->invoke($api, ['id' => 1], [])['season']);
+    }
+
+    public function test_event_withdrawn_between_collection_and_count_is_omitted(): void {
+        global $wpdb;
+        require_once __DIR__ . '/../includes/class-graphql-api.php';
+        $api = new \PAUSATF\Results\GraphQLAPI();
+        $collection = new \ReflectionMethod($api, 'resolve_events');
+        $wpdb->before_results = static function ($sql) use ($wpdb): void {
+            if (str_contains($sql, 'wp_pausatf_results')) {
+                $wpdb->db->exec("UPDATE wp_posts SET post_password=' ' WHERE ID=1");
+            }
+        };
+        self::assertSame([], $collection->invoke($api, [], []));
+        self::assertSame(2, $wpdb->queries);
+    }
+
+    public function test_batch_counts_keep_zeroes_and_recheck_withdrawals_and_passwords(): void {
+        global $wpdb;
+        $counts = [\PAUSATF\Results\PublicResults::class, 'event_counts'];
+        self::assertSame([], $counts([]));
+        self::assertSame(0, $wpdb->queries);
+        self::assertSame([1 => 2], $counts([1, 1, 2, 3, 4, 5, 99]));
+        $wpdb->db->exec("UPDATE wp_posts SET post_status='draft' WHERE ID=1;
+            INSERT INTO wp_posts VALUES (250,'pausatf_event','publish','','No results'),
+                (251,'pausatf_event','publish','','One finisher');
+            INSERT INTO wp_pausatf_results(id,event_id) VALUES (8,251)");
+        $before = $wpdb->queries;
+        self::assertSame([250 => 0, 251 => 1], $counts(range(1, 251)));
+        self::assertSame(2, $wpdb->queries - $before);
+    }
+
     public function test_single_resources_match_public_post_visibility(): void {
         $rdf = new RDFExporter();
         foreach ([0, 2, 3, 4, 5, 99] as $id) {
