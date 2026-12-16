@@ -45,6 +45,13 @@ namespace {
             public function get_data(): array {
                 return $this->data;
             }
+            private array $headers = [];
+            public function header($name, $value): void {
+                $this->headers[$name] = $value;
+            }
+            public function get_headers(): array {
+                return $this->headers;
+            }
             public function get_status(): int {
                 return $this->status;
             }

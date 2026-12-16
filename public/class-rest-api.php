@@ -188,26 +188,24 @@ class RestAPI {
 
     /** Search by athlete name, club or both. */
     public function search_athletes(\WP_REST_Request $request): \WP_REST_Response {
-        $query = trim((string) $request->get_param('q'));
-        $club = trim((string) $request->get_param('club'));
-        if (preg_match('/^.{2}/us', $query !== '' ? $query : $club) !== 1) {
+        $result = PublicResults::athlete_page(
+            (string) $request->get_param('q'),
+            (string) $request->get_param('club'),
+            (int) ($request->get_param('page') ?? 1),
+            (int) ($request->get_param('limit') ?? 20)
+        );
+        if (isset($result['errors'])) {
             return new \WP_REST_Response([
                 'code' => 'rest_invalid_param',
-                'message' => __('Enter at least two characters for the athlete or club.', 'pausatf-results'),
+                'message' => implode(' ', $result['errors']),
                 'data' => ['status' => 400],
             ], 400);
         }
-        $limit = min((int) ($request->get_param('limit') ?? 20), 50);
-        $page = (int) ($request->get_param('page') ?? 1);
-        $athlete_db = new AthleteDatabase(public_only: true);
-        $results = $athlete_db->search($query, $limit + 1, $club, ($page - 1) * $limit);
 
-        return new \WP_REST_Response([
-            'athletes' => array_slice($results, 0, $limit),
-            'count' => min(count($results), $limit),
-            'page' => $page,
-            'has_more' => count($results) > $limit,
-        ]);
+        $response = new \WP_REST_Response($result);
+        // Published events may be withdrawn or corrected between searches.
+        $response->header('Cache-Control', 'private, no-store');
+        return $response;
     }
 
     /**

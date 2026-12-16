@@ -26,7 +26,11 @@ class FrontendDisplay {
 
     private function __construct() {
         add_action('wp_enqueue_scripts', [$this, 'enqueue_assets']);
-        // Keep localized data and the existing handle on WordPress 6.0 and later.
+        // WordPress only applies wp_script_attributes to enqueued scripts since 6.4.
+        global $wp_version;
+        if (version_compare($wp_version ?? '6.0', '6.4', '<')) {
+            add_filter('script_loader_tag', [self::class, 'legacy_module_tag'], 10, 2);
+        }
         add_filter('wp_script_attributes', static function (array $attributes): array {
             if (($attributes['id'] ?? '') === 'pausatf-frontend-js') {
                 $attributes['type'] = 'module';
@@ -42,6 +46,22 @@ class FrontendDisplay {
         // AJAX handlers
         add_action('wp_ajax_pausatf_filter_results', [$this, 'ajax_filter_results']);
         add_action('wp_ajax_nopriv_pausatf_filter_results', [$this, 'ajax_filter_results']);
+    }
+
+    /** Preserve the inline configuration and other attributes on older loaders. */
+    public static function legacy_module_tag(string $tag, string $handle): string {
+        if ($handle !== 'pausatf-frontend') {
+            return $tag;
+        }
+        return preg_replace_callback(
+            '~<script\b[^>]*\sid=(["\'])pausatf-frontend-js\1[^>]*>~i',
+            static function (array $match): string {
+                $opening = preg_replace('~\s+type=(["\'])[^"\']*\1~i', '', $match[0]);
+                return '<script type="module"' . substr($opening ?? $match[0], 7);
+            },
+            $tag,
+            1
+        ) ?? $tag;
     }
 
     /**
@@ -65,6 +85,14 @@ class FrontendDisplay {
 
         wp_localize_script('pausatf-frontend', 'pausatfFrontend', [
             'ajaxUrl' => admin_url('admin-ajax.php'),
+            'searchUrl' => class_exists(RestAPI::class, false) ? rest_url('pausatf/v1/athletes/search') : '',
+            'searchMessages' => [
+                'label' => __('Athlete suggestions', 'pausatf-results'),
+                'available' => __('Suggestions available. Use the arrow keys to explore and Enter to select.', 'pausatf-results'),
+                'empty' => __('No athletes found.', 'pausatf-results'),
+                'failed' => __('Suggestions unavailable. Submit the form to search.', 'pausatf-results'),
+                'events' => __('Events', 'pausatf-results'),
+            ],
             'nonce' => wp_create_nonce('pausatf_frontend'),
         ]);
     }

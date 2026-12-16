@@ -287,166 +287,165 @@ class ResultsTable {
 class AthleteSearch {
     #input;
     #dropdown;
-    #cache = new Map();
-    #abortController = null;
+    #club;
+    #status;
+    #messages;
+    #timer;
+    #request;
+    #active = -1;
+    static #sequence = 0;
 
-    /**
-     * @param {HTMLInputElement} input Search input element
-     */
     constructor(input) {
+        const config = window.pausatfFrontend;
+        if (config?.searchUrl === '') return;
         this.#input = input;
-        this.#init();
-    }
-
-    #init() {
-        this.#createDropdown();
-        this.#bindEvents();
-    }
-
-    #createDropdown() {
+        this.#club = input.form?.querySelector('input[name="club_search"]');
+        this.#messages = config?.searchMessages ?? {};
         this.#dropdown = document.createElement('div');
+        this.#dropdown.id = 'pausatf-suggestions-' + ++AthleteSearch.#sequence;
         this.#dropdown.className = 'pausatf-athlete-search-dropdown';
         this.#dropdown.setAttribute('role', 'listbox');
+        this.#dropdown.setAttribute('aria-label', this.#messages.label ?? 'Athlete suggestions');
         this.#dropdown.hidden = true;
-        this.#input.parentNode.appendChild(this.#dropdown);
-    }
-
-    #bindEvents() {
-        const debouncedSearch = utils.debounce((value) => this.#search(value), 300);
-
-        this.#input.addEventListener('input', (e) => {
-            const value = e.target.value.trim();
-            if (value.length < 2) {
-                this.#hideDropdown();
-                return;
-            }
-            debouncedSearch(value);
-        });
-
-        this.#input.addEventListener('keydown', (e) => this.#handleKeydown(e));
-        this.#input.addEventListener('blur', () => {
-            setTimeout(() => this.#hideDropdown(), 200);
-        });
+        this.#status = document.createElement('div');
+        this.#status.setAttribute('role', 'status');
+        // Keep controls in place when blur collapses the suggestions during a click.
+        if (input.form?.closest('.pausatf-search')) {
+            input.form.append(this.#dropdown, this.#status);
+        } else {
+            input.after(this.#dropdown, this.#status);
+        }
+        input.setAttribute('role', 'combobox');
+        input.setAttribute('aria-controls', this.#dropdown.id);
+        input.setAttribute('aria-autocomplete', 'list');
+        input.setAttribute('aria-expanded', 'false');
+        input.setAttribute('autocomplete', 'off');
+        const schedule = (event) => {
+            this.#close();
+            const value = input.value.trim();
+            const length = Array.from(value).length;
+            if (event.isComposing || length < 2 || length > 255) return;
+            if (this.#club && Array.from(this.#club.value.trim()).length > 100) return;
+            this.#timer = setTimeout(() => this.#search(value), 300);
+        };
+        input.addEventListener('compositionstart', () => this.#close());
+        input.addEventListener('compositionend', schedule);
+        input.addEventListener('input', schedule);
+        input.addEventListener('keydown', (event) => this.#handleKeydown(event));
+        input.addEventListener('blur', () => this.#close());
+        this.#club?.addEventListener('input', () => this.#close());
+        input.form?.addEventListener('reset', () => this.#close());
     }
 
     async #search(query) {
-        // Check cache first
-        if (this.#cache.has(query)) {
-            this.#showResults(this.#cache.get(query));
-            return;
-        }
-
-        // Cancel previous request
-        if (this.#abortController) {
-            this.#abortController.abort();
-        }
-        this.#abortController = new AbortController();
-
-        const apiBase = window.pausatfFrontend?.apiBase || '/wp-json/pausatf/v1';
-        const nonce = window.pausatfFrontend?.nonce || '';
-
+        const controller = new AbortController();
+        this.#request = controller;
+        const config = window.pausatfFrontend;
         try {
-            const response = await fetch(`${apiBase}/athletes/search?q=${encodeURIComponent(query)}`, {
-                signal: this.#abortController.signal,
-                headers: {
-                    'X-WP-Nonce': nonce,
-                },
+            const base = config?.apiBase ?? '/wp-json/pausatf/v1';
+            const url = new URL(config?.searchUrl ?? base + '/athletes/search', window.location.href);
+            if (url.origin !== window.location.origin) throw new Error('Unexpected REST origin');
+            url.searchParams.set('q', query);
+            const club = this.#club?.value.trim();
+            if (club) url.searchParams.set('club', club);
+            const response = await fetch(url, {
+                signal: controller.signal,
+                mode: 'same-origin',
+                credentials: 'omit',
+                cache: 'no-store',
             });
-
             if (!response.ok) throw new Error('Search failed');
-
-            const athletes = await response.json();
-            this.#cache.set(query, athletes);
-            this.#showResults(athletes);
-        } catch (error) {
-            if (error.name !== 'AbortError') {
-                console.error('Athlete search error:', error);
+            const data = await response.json();
+            if (controller.signal.aborted) return;
+            const rows = Array.isArray(data) ? data : data?.athletes;
+            if (!Array.isArray(rows)) throw new Error('Invalid response');
+            this.#showResults(rows);
+        } catch {
+            if (!controller.signal.aborted) {
+                this.#status.textContent = this.#messages.failed ?? 'Suggestions unavailable.';
             }
         }
     }
 
-    #showResults(athletes) {
-        this.#dropdown.replaceChildren();
-        if (athletes.length === 0) {
-            const empty = document.createElement('div');
-            empty.className = 'pausatf-no-results';
-            empty.textContent = 'No athletes found';
-            this.#dropdown.appendChild(empty);
-        } else {
-            // Build nodes with textContent: athlete names are user-supplied
-            // and must never be interpolated into HTML.
-            for (const athlete of athletes) {
-                const option = document.createElement('div');
-                option.className = 'pausatf-athlete-option';
-                option.setAttribute('role', 'option');
-                option.tabIndex = -1;
-                option.dataset.id = String(athlete.id);
-                option.dataset.name = athlete.name;
-
-                const nameEl = document.createElement('span');
-                nameEl.className = 'pausatf-athlete-name';
-                nameEl.textContent = athlete.name;
-
-                const metaEl = document.createElement('span');
-                metaEl.className = 'pausatf-athlete-meta';
-                metaEl.textContent = `${athlete.event_count} events`;
-
-                option.append(nameEl, metaEl);
-                option.addEventListener('click', () => this.#selectAthlete(option));
-                this.#dropdown.appendChild(option);
+    #showResults(rows) {
+        for (const athlete of rows.slice(0, 50)) {
+            const name = athlete?.athlete_name ?? athlete?.name;
+            if (typeof name !== 'string' || !name.trim()) continue;
+            const option = document.createElement('div');
+            option.id = this.#dropdown.id + '-' + this.#dropdown.childElementCount;
+            option.className = 'pausatf-athlete-option';
+            option.setAttribute('role', 'option');
+            option.setAttribute('aria-selected', 'false');
+            option.dataset.id = String(athlete.athlete_id ?? athlete.id ?? '');
+            option.dataset.name = name;
+            const label = document.createElement('span');
+            label.className = 'pausatf-athlete-name';
+            label.textContent = name;
+            option.append(label);
+            const count = Number(athlete.event_count);
+            if (Number.isSafeInteger(count) && count > 0) {
+                const meta = document.createElement('span');
+                meta.className = 'pausatf-athlete-meta';
+                meta.textContent = ' (' + (this.#messages.events ?? 'Events') + ' ' + count + ')';
+                option.append(meta);
             }
+            option.addEventListener('mousedown', (event) => event.preventDefault());
+            option.addEventListener('click', () => this.#selectAthlete(option));
+            this.#dropdown.append(option);
         }
-
-        this.#dropdown.hidden = false;
+        const available = this.#dropdown.childElementCount > 0;
+        this.#dropdown.hidden = !available;
+        this.#input.setAttribute('aria-expanded', String(available));
+        this.#status.textContent = available
+            ? (this.#messages.available ?? 'Suggestions available.')
+            : (this.#messages.empty ?? 'No athletes found.');
     }
 
-    #hideDropdown() {
+    #close() {
+        clearTimeout(this.#timer);
+        this.#request?.abort();
+        this.#active = -1;
+        this.#input.removeAttribute('aria-activedescendant');
+        this.#input.setAttribute('aria-expanded', 'false');
         this.#dropdown.hidden = true;
+        this.#dropdown.replaceChildren();
+        this.#status.textContent = '';
     }
 
     #selectAthlete(option) {
-        this.#input.value = option.dataset.name;
-        this.#hideDropdown();
-
-        this.#input.dispatchEvent(
-            new CustomEvent('athlete-selected', {
-                bubbles: true,
-                detail: {
-                    id: option.dataset.id,
-                    name: option.dataset.name,
-                },
-            })
-        );
+        const { id, name } = option.dataset;
+        this.#input.value = name;
+        this.#close();
+        this.#input.dispatchEvent(new CustomEvent('athlete-selected', {
+            bubbles: true,
+            detail: { id, name },
+        }));
     }
 
-    #handleKeydown(e) {
+    #handleKeydown(event) {
+        if (event.isComposing) return;
+        if (event.key === 'Escape') {
+            if (!this.#dropdown.hidden) event.preventDefault();
+            this.#close();
+            return;
+        }
         if (this.#dropdown.hidden) return;
-
-        const options = this.#dropdown.querySelectorAll('.pausatf-athlete-option');
-        const current = this.#dropdown.querySelector('.pausatf-athlete-option:focus');
-        const currentIndex = current ? Array.from(options).indexOf(current) : -1;
-
-        switch (e.key) {
-            case 'ArrowDown':
-                e.preventDefault();
-                options[(currentIndex + 1) % options.length]?.focus();
-                break;
-
-            case 'ArrowUp':
-                e.preventDefault();
-                options[(currentIndex - 1 + options.length) % options.length]?.focus();
-                break;
-
-            case 'Enter':
-                if (current) {
-                    e.preventDefault();
-                    this.#selectAthlete(current);
-                }
-                break;
-
-            case 'Escape':
-                this.#hideDropdown();
-                break;
+        const options = this.#dropdown.children;
+        const current = options[this.#active];
+        if (event.key === 'Enter' && current) {
+            event.preventDefault();
+            this.#selectAthlete(current);
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            current?.setAttribute('aria-selected', 'false');
+            const up = event.key === 'ArrowUp';
+            this.#active = this.#active < 0
+                ? (up ? options.length - 1 : 0)
+                : (this.#active + (up ? -1 : 1) + options.length) % options.length;
+            const option = options[this.#active];
+            option.setAttribute('aria-selected', 'true');
+            this.#input.setAttribute('aria-activedescendant', option.id);
+            option.scrollIntoView({ block: 'nearest' });
         }
     }
 }
