@@ -6,6 +6,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 
 ### Fixed
 
+- Directory imports now read the selected folder literally, including brackets in its name. They distinguish missing folders from empty folders and preserve the CLI execution limit.
 - HTML and canonical imports replace an event's rows in one InnoDB transaction. An empty HTML table, a numbered finisher without a name, or a failed database write no longer counts as a completed import. See [import recovery](docs/reference.md#import-recovery).
 - Calendar updates with missing or empty results preserve the stored rows and count. Canonical imports check dates, row types, storage limits and repeated identified rows before updating the event. Multi-day race times can exceed 72 hours.
 - CSV parsing keeps its existing backslash escape behavior on PHP 8.4 and later without a deprecation warning.

@@ -167,23 +167,25 @@ class ResultsImporter {
      * Import from a local file
      *
      * @param string $file_path Path to HTML file
-     * @param array  $options Import options
-     * @return array Import result
+     * @param array<string,mixed> $options Import options
+     * @return array<string,mixed> Import result
      */
     public function import_from_file(string $file_path, array $options = []): array {
-        if (!file_exists($file_path)) {
+        if (!is_file($file_path)) {
             return [
                 'success' => false,
-                'error' => 'File not found: ' . $file_path,
+                /* translators: %s is the local results file path. */
+                'error' => sprintf(__('File not found: %s', 'pausatf-results'), $file_path),
             ];
         }
 
-        $html = file_get_contents($file_path);
+        $html = is_readable($file_path) ? file_get_contents($file_path) : false;
 
         if ($html === false) {
             return [
                 'success' => false,
-                'error' => 'Failed to read file: ' . $file_path,
+                /* translators: %s is the local results file path. */
+                'error' => sprintf(__('Failed to read file: %s', 'pausatf-results'), $file_path),
             ];
         }
 
@@ -203,8 +205,8 @@ class ResultsImporter {
      * Batch import from directory
      *
      * @param string $directory Path to directory
-     * @param array  $options Import options
-     * @return array Batch results
+     * @param array<string,mixed> $options Import options
+     * @return array{total_files:int, successful:int, failed:int, skipped:int, details:array<string,array<string,mixed>>, error?:string}
      */
     public function import_from_directory(string $directory, array $options = []): array {
         $results = [
@@ -215,11 +217,18 @@ class ResultsImporter {
             'details' => [],
         ];
 
-        $files = glob($directory . '/*.html');
-        $results['total_files'] = count($files);
+        // Brackets in an archive directory name must not select a different event.
+        $files = is_dir($directory) && is_readable($directory) ? scandir($directory) : false;
+        if ($files === false) {
+            $results['error'] = __('Could not read the results directory. Check the path and permissions.', 'pausatf-results');
+            return $results;
+        }
 
-        foreach ($files as $file) {
-            $filename = basename($file);
+        foreach ($files as $filename) {
+            if (str_starts_with($filename, '.') || !str_ends_with($filename, '.html')) {
+                continue;
+            }
+            ++$results['total_files'];
 
             // Skip non-result files
             if ($this->should_skip_file($filename)) {
@@ -227,7 +236,7 @@ class ResultsImporter {
                 continue;
             }
 
-            $import_result = $this->import_from_file($file, $options);
+            $import_result = $this->import_from_file($directory . '/' . $filename, $options);
 
             if ($import_result['success']) {
                 $results['successful']++;
@@ -237,8 +246,8 @@ class ResultsImporter {
 
             $results['details'][$filename] = $import_result;
 
-            // Prevent timeout
-            if (function_exists('set_time_limit')) {
+            // Leave the caller's CLI deadline in place, including unlimited WP-CLI runs.
+            if (PHP_SAPI !== 'cli' && function_exists('set_time_limit')) {
                 set_time_limit(30);
             }
         }

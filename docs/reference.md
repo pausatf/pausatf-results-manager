@@ -99,6 +99,10 @@ HTML and canonical replacements require InnoDB and a writable, idle MySQLi conne
 - If WordPress rejects the event update after the rows commit, the error includes the event ID. The new rows are already stored. Check the title, dates, source and publication status. The private post meta `_pausatf_pending_result_update` records the count, requested status and UTC time. Correct the event and retry with the same event ID or original URL. For a file upload, use the existing event ID. Uploading identical bytes without a target stops while the update is pending, even after a rename. A successful replacement clears the marker and notifies listeners.
 - A failed URL fetch or parse remains eligible for scheduled sync. A successful replacement changes the live result rows. For historical corrections, retain the original evidence and use the [reviewed archive workflow](archive-context.md) provided by the active archive owner.
 
+### Local HTML directories
+
+Pass a literal directory path to `ResultsImporter::import_from_directory()`. The importer reads visible `.html` entries in that directory only. If it cannot list the directory, the batch returns an `error` message with zero counts. An empty directory returns zero counts without an error. Check `failed` and `details` for individual file errors. CLI imports keep the execution limit set by the caller.
+
 ### Other endpoints
 
 | Endpoint | Feature | Notes |
