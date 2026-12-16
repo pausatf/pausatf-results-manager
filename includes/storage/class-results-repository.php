@@ -56,6 +56,9 @@ class ResultsRepository {
         if (self::reset_pending()) {
             return new \WP_Error('reset_pending', __('Cannot import during a results reset. Please try again later.', 'pausatf-results'));
         }
+        if ($parsed->event_date !== null && $parsed->event_date !== '' && EventDate::import_year($parsed->event_date) === null) {
+            return new \WP_Error('invalid_event_date', __('Check the competition date before saving the event.', 'pausatf-results'));
+        }
         if (isset($metadata['event_uid']) && trim((string) $metadata['event_uid']) === '') {
             return self::event_conflict();
         }
@@ -105,7 +108,10 @@ class ResultsRepository {
             $post_data['meta_input'] = array_filter($post_data['meta_input'],
                 static fn($value) => $value !== null && $value !== '');
             $event_id = wp_update_post($post_data, true);
-            if (!is_wp_error($event_id) && !$locks->owned()) {
+            if (is_wp_error($event_id)) {
+                return $event_id;
+            }
+            if (!$locks->owned()) {
                 return ImportLocks::interrupted($event_id);
             }
 
@@ -119,7 +125,10 @@ class ResultsRepository {
             do_action('pausatf_event_updated', $event_id, $parsed, $metadata);
         } else {
             $event_id = wp_insert_post($post_data, true);
-            if (!is_wp_error($event_id) && !$locks->reserve_event($event_id)) {
+            if (is_wp_error($event_id)) {
+                return $event_id;
+            }
+            if (!$locks->reserve_event($event_id)) {
                 return ImportLocks::interrupted($event_id);
             }
 
@@ -133,12 +142,10 @@ class ResultsRepository {
             do_action('pausatf_event_created', $event_id, $parsed, $metadata);
         }
 
-        if (!is_wp_error($event_id)) {
-            if (!$locks->owned()) {
-                return ImportLocks::interrupted($event_id);
-            }
-            $this->set_event_taxonomies($event_id, $parsed, $metadata);
+        if (!$locks->owned()) {
+            return ImportLocks::interrupted($event_id);
         }
+        $this->set_event_taxonomies($event_id, $parsed, $metadata);
 
         return $event_id;
     }
@@ -320,7 +327,8 @@ class ResultsRepository {
      * @return int|\WP_Error
      */
     public function store_upload(
-        int $event_id, array $results, bool $replace, string $format, ?int $director = null, array $repeated_headers = []
+        int $event_id, array $results, bool $replace, string $format, ?int $director = null,
+        array $repeated_headers = [], bool $word_tags = false
     ): int|\WP_Error {
         $keys = $identified = [];
         foreach ($results as $i => $result) {
@@ -351,6 +359,27 @@ class ResultsRepository {
                     $identified[ResultFields::pre_identity($result)] = $i + 1;
                     $identified[ResultFields::pre_identity($result, missing_mark: true)] = $i + 1;
                 }
+            }
+        }
+        if (!$replace && $format === 'html') {
+            foreach ($results as $index => $row) {
+                // Older Word cleanup could discard a surname. Check the printed rank and
+                // time even when the original report had no bib.
+                if ($word_tags && (($row['place'] ?? 0) > 0 || ($row['bib'] ?? '') !== '' || ($row['time_display'] ?? '') !== '')) {
+                    $identified['word-tags'] = 1;
+                    $identified[self::word_identity($row)] = $index + 1;
+                }
+                if (!isset($row['age_group_raw'])) {
+                    continue;
+                }
+                $identified[$keys[$index]] = $index + 1;
+                $identified['grouped-table'] = 1;
+                // Earlier “Division” reports retained the age. “Age Group” overwrote it
+                // with all the digits of the group cell, including the printed rank.
+                $row['athlete_age'] ??= 0; // The old parser cast an empty Age cell to zero.
+                $identified[self::group_identity($row)] = $index + 1;
+                $row['athlete_age'] = (int) preg_replace('/\D/', '', $row['age_group_raw']);
+                $identified[self::group_identity($row)] = $index + 1;
             }
         }
         $digest = ResultFields::batch_digest($keys);
@@ -741,13 +770,29 @@ class ResultsRepository {
     }
 
     /**
-     * Match uploads from before the parser retained printed hometowns.
+     * Ignore presentation differences in hometowns and the printed group. Parsed group fields remain part of the key.
      * @param array<string,mixed> $row
      * @return array<string,mixed>
      */
     private static function html_identity(array $row): array {
-        unset($row['city_raw'], $row['state_raw']);
+        unset($row['city_raw'], $row['state_raw'], $row['age_group_raw']);
         return $row;
+    }
+
+    /** @param array<string,mixed> $row */
+    private static function word_identity(array $row): string {
+        return 'word:' . ResultFields::csv_fingerprint([
+            'place' => $row['place'] ?? null,
+            'bib' => $row['bib'] ?? null,
+            'time' => $row['time_display'] ?? null,
+        ]);
+    }
+
+    /** @param array<string,mixed> $row */
+    private static function group_identity(array $row): string {
+        return 'group:' . ResultFields::csv_fingerprint(array_intersect_key($row, array_flip([
+            'place', 'athlete_name', 'athlete_age', 'bib', 'time_display', 'pace',
+        ])));
     }
 
     /** @param array<string,mixed> $row */
@@ -786,6 +831,16 @@ class ResultsRepository {
             $key = $source['row'] ?? null;
             if (is_string($raw['source_line'] ?? null) && is_string($raw['sex'] ?? null)
                 && isset($identified[ResultFields::printout_key($raw['source_line'], $raw['sex'])])) {
+                throw new RepeatedUploadResult();
+            }
+            if (isset($identified['word-tags']) && is_array($raw)
+                && ($source === null || ($source['format'] ?? '') === 'html')
+                && isset($identified[self::word_identity($raw)])) {
+                throw new AmbiguousWordUpload();
+            }
+            if (isset($identified['grouped-table']) && is_array($raw) && !isset($raw['age_group_raw'])
+                && ($source === null || ($source['format'] ?? '') === 'html')
+                && isset($identified[self::group_identity($raw)])) {
                 throw new RepeatedUploadResult();
             }
             if ($road) {
@@ -1032,6 +1087,7 @@ class ResultsRepository {
             $error instanceof AthleteDirectoryChanged => __('Athlete profiles changed. Retry the import.', 'pausatf-results'),
             $error instanceof ActiveResultCorrection => __('Review active corrections before replacing results.', 'pausatf-results'),
             $error instanceof IncompatibleRoadList => self::road_error(),
+            $error instanceof AmbiguousWordUpload => __('A Word result may have already been imported. Compare the source with the saved event before appending.', 'pausatf-results'),
             $error instanceof RepeatedUploadResult => __('This file or an identified result has already been imported. Review the event before retrying.', 'pausatf-results'),
             default => __('Could not confirm the results were saved. Check the event before retrying.', 'pausatf-results'),
         });
@@ -1406,8 +1462,8 @@ class ResultsRepository {
         }
 
         // Set year/season
-        if (!empty($parsed->event_date)) {
-            $year = date('Y', strtotime($parsed->event_date));
+        $year = EventDate::import_year($parsed->event_date);
+        if ($year !== null) {
             wp_set_object_terms($event_id, $year, 'pausatf_season');
         }
 
@@ -1853,6 +1909,7 @@ class ResultsRepository {
     }
 }
 
+final class AmbiguousWordUpload extends \RuntimeException {}
 final class RepeatedUploadResult extends \RuntimeException {}
 final class IncompatibleRoadList extends \RuntimeException {}
 

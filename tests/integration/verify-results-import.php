@@ -318,6 +318,27 @@ check_import((int) get_post_meta($id, '_pausatf_result_count', true) === 1
 check_import(get_permalink($id) === $original_url && get_the_title($id) === 'Winter 5K'
     && get_post_status($id) === 'publish', 'Director upload changed the calendar post.');
 
+// Ranked age groups must fit the original MySQL age column and retain their source spelling.
+$group_event = wp_insert_post(['post_type' => 'pausatf_event', 'post_title' => 'Age group fixture', 'post_status' => 'draft'], true);
+check_import(is_int($group_event) && $group_event > 0, 'Could not create age group fixture.');
+$group_options = ['event_id' => $group_event, 'results_only' => true];
+$group_html = '<table><tr><td>Place</td><td>Name</td><td>Age</td><td>Age Group</td><td>Time</td><td>Pace</td></tr>'
+    . '<tr><td>13</td><td>Group Fixture</td><td>47</td><td>3 F 45- 49</td><td>17:15</td><td>5:33</td></tr></table>';
+$group_import = new ResultsImporter();
+check_import($group_import->import_from_html($group_html, $group_options)['success'], 'Ranked age group rejected.');
+$group_rows = static fn() => $wpdb->get_results($wpdb->prepare(
+    "SELECT * FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d", $group_event
+), ARRAY_A);
+$group_saved = $group_rows();
+check_import(count($group_saved) === 1 && (int) $group_saved[0]['athlete_age'] === 47
+    && $group_saved[0]['sex_listed'] === 'F' && (int) $group_saved[0]['division_place'] === 3
+    && json_decode($group_saved[0]['raw_data'], true)['age_group_raw'] === '3 F 45- 49', 'Age or group changed.');
+check_import(!$group_import->import_from_html($group_html, $group_options)['success'], 'Ranked result duplicated.');
+$bad_group = str_replace('3 F 45- 49', '3 F 45-', $group_html);
+check_import(!$group_import->import_from_html($bad_group, $group_options + ['replace' => true])['success']
+    && $group_saved === $group_rows(), 'Invalid band replaced an event.');
+
+
 // No credentials or live network. Exercise WordPress publication and cache
 // invalidation with the same provider client and repository as site code.
 $timing = new class extends \PAUSATF\Results\Integrations\WebscorerClient {

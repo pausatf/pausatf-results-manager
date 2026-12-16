@@ -34,6 +34,26 @@ final class EventDate {
         add_filter('posts_clauses', [self::class, 'posts_clauses'], 10, 2);
     }
 
+    /** Use the calendar year printed on the report, even for starts with a UTC offset. */
+    public static function import_year(?string $date): ?string {
+        if ($date === null || $date === '') {
+            return null;
+        }
+        // date_parse supplies day one for a month alone. Require a printed day in
+        // ISO, numeric or written dates before accepting the parsed components.
+        if (!preg_match('~^\s*(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{8}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}'
+            . '|[a-z]+[.\s-]+\d{1,2}(?:st|nd|rd|th)?,?[\s-]+\d{4}'
+            . '|\d{1,2}[\s-]+[a-z]+[.\s-]+\d{4})(?!\d)~i', $date)) {
+            return null;
+        }
+        $parts = date_parse($date);
+        if ($parts['warning_count'] || $parts['error_count'] || isset($parts['relative'])
+            || !$parts['year'] || !$parts['month'] || !$parts['day']) {
+            return null;
+        }
+        return sprintf('%04d', $parts['year']);
+    }
+
     /**
      * Competition date of an event as stored: 'Y-m-d' from the start meta, or the
      * legacy date meta unchanged; '' when neither is set.

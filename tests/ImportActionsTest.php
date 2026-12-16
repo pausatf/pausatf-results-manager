@@ -347,6 +347,7 @@ namespace PAUSATF\Results\Tests {
 
         protected function tearDown(): void {
             $GLOBALS['wpdb'] = $this->previous_wpdb;
+            unset($GLOBALS['pausatf_test_insert_failed'], $GLOBALS['pausatf_test_terms']);
             unset($GLOBALS['count_listener'], $GLOBALS['pausatf_test_update_failed'], $GLOBALS['pausatf_test_forced_status'], $GLOBALS['pausatf_test_post_status']);
             unset($GLOBALS['pausatf_test_updated_posts'], $GLOBALS['pausatf_test_actions'], $GLOBALS['pausatf_test_hooks'], $GLOBALS['pausatf_test_inserted_posts'],
                 $GLOBALS['pausatf_test_post_meta'], $GLOBALS['pausatf_test_options']);
@@ -524,6 +525,58 @@ namespace PAUSATF\Results\Tests {
             $wrong = ['event_id' => $id, 'event_uid' => 'different'];
             self::assertFalse($importer->import_from_html($this->table_html(), $wrong)['success']);
             self::assertCount(1, $GLOBALS['pausatf_test_inserted_posts']);
+        }
+
+        public function test_repository_only_announces_successful_event_writes(): void {
+            $parsed = new \PAUSATF\Results\Parsers\ParsedResults();
+            $parsed->event_name = 'Spring 5K';
+            $repository = new ResultsRepository();
+            $source = ['event_uid' => 'spring'];
+
+            $GLOBALS['pausatf_test_insert_failed'] = true;
+            $error = $repository->store_event($parsed, $source);
+            self::assertInstanceOf(\WP_Error::class, $error);
+            self::assertSame('insert_failed', $error->get_error_code());
+            self::assertSame([], $this->fired('pausatf_event_created'));
+            self::assertSame([], $this->fired('pausatf_set_event_taxonomies'));
+            self::assertSame([], $this->db->locks);
+
+            unset($GLOBALS['pausatf_test_insert_failed']);
+            $id = $repository->store_event($parsed, $source);
+            self::assertIsInt($id);
+            self::assertSame([[$id, $parsed, $source]], $this->fired('pausatf_event_created'));
+            $this->db->event_ids['spring'] = $id;
+            $GLOBALS['pausatf_test_update_failed'] = true;
+            $error = $repository->store_event($parsed, $source);
+            self::assertInstanceOf(\WP_Error::class, $error);
+            self::assertSame('update_failed', $error->get_error_code());
+            self::assertSame([], $this->fired('pausatf_event_updated'));
+            self::assertCount(1, $this->fired('pausatf_set_event_taxonomies'));
+            self::assertSame([], $this->db->locks);
+
+            unset($GLOBALS['pausatf_test_update_failed']);
+            self::assertSame($id, $repository->store_event($parsed, $source));
+            self::assertSame([[$id, $parsed, $source]], $this->fired('pausatf_event_updated'));
+            self::assertCount(2, $this->fired('pausatf_set_event_taxonomies'));
+        }
+
+        public function test_repository_assigns_only_the_printed_competition_year(): void {
+            $parsed = new \PAUSATF\Results\Parsers\ParsedResults();
+            $parsed->event_name = 'Winter 10K';
+            $repository = new ResultsRepository();
+            $invalid = ['unconfirmed', '2026-02-29', '2026-02', 'February 2026', '2026-12-31 +1 day'];
+            foreach ([...$invalid, '2026-12-31T23:30:00-08:00', '1970-01-01'] as $date) {
+                $parsed->event_date = $date;
+                $id = $repository->store_event($parsed);
+                if (in_array($date, $invalid, true)) {
+                    self::assertInstanceOf(\WP_Error::class, $id);
+                    self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+                    self::assertSame([], $this->fired('pausatf_event_created'));
+                    continue;
+                }
+                self::assertIsInt($id);
+                self::assertSame([crc32(substr($date, 0, 4))], wp_get_object_terms($id, 'pausatf_season'));
+            }
         }
 
         public function test_repository_recognizes_an_old_uid_without_replacing_it(): void {
@@ -1399,6 +1452,18 @@ namespace PAUSATF\Results\Tests {
             self::assertSame([], $this->fired('pausatf_results_imported'));
         }
 
+        public function test_incomplete_dom_read_cannot_replace_an_event(): void {
+            $original = $this->existing_results();
+            $html = str_replace('<tr><td>2', "\0<tr><td>2", $this->table_html());
+            foreach (['', '<meta name=ProgId content=Word>'] as $prefix) {
+                $result = (new ResultsImporter())->import_from_html($prefix . $html, ['source_url' => 'https://example.test/a.html']);
+                self::assertFalse($result['success']);
+                self::assertSame($original, $this->db->results);
+                self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+                self::assertSame([], $this->fired('pausatf_results_imported'));
+            }
+        }
+
         public function test_incomplete_html_table_cannot_replace_an_event(): void {
             $original = $this->existing_results();
             $html = str_replace('Bea Runner', '', $this->table_html());
@@ -1547,6 +1612,148 @@ namespace PAUSATF\Results\Tests {
             self::assertFalse($importer->import_from_html($this->table_html(), $options)['success']);
             self::assertFalse($importer->import_from_html($html, $options)['success']);
             self::assertSame([[42, 4], [42, 2]], $this->fired('pausatf_results_imported'));
+        }
+
+        public function test_ranked_age_groups_reject_historical_replays_and_partial_replacements(): void {
+            $this->existing_results();
+            $options = ['event_id' => 42, 'results_only' => true];
+            $importer = new ResultsImporter();
+            $heading = '<tr><th>Place</th><th>Name</th><th>City</th><th>Age</th><th>Division</th><th>Time</th><th>Pace</th></tr>';
+            $row = '<tr><td>8</td><td>Ann Runner</td><td>Oakland</td><td>43</td><td>2 F 40-44</td><td>17:00</td><td>5:28</td></tr>';
+            $html = '<table>' . $heading . $row . str_replace('Division', 'Age Group', $heading) . '</table>';
+            $old = new \PAUSATF\Results\Parsers\ParsedResults();
+            $old->add_result(['place' => 8, 'athlete_name' => 'Ann Runner', 'athlete_age' => 43,
+                'division' => '2 F 40-44', 'time_display' => '17:00', 'time_seconds' => 1020, 'pace' => '5:28']);
+            $old->add_result(['place' => 0, 'athlete_name' => 'Name', 'athlete_age' => 0,
+                'division' => 'Age Group', 'time_display' => 'Time', 'pace' => 'Pace']);
+            self::assertIsInt((new ResultsRepository())->store_upload(42, $old->results, true, 'html'));
+            $saved = $this->db->results[42];
+            self::assertFalse($importer->import_from_html($html, $options)['success']);
+            self::assertSame($saved, $this->db->results[42]);
+
+            $renamed = str_replace('Division', 'Age Group', $html);
+            self::assertFalse($importer->import_from_html($renamed, $options)['success']);
+            self::assertSame($saved, $this->db->results[42]);
+            $replace = $options + ['replace' => true];
+            self::assertTrue($importer->import_from_html($html, $replace)['success']);
+            $correct = $this->db->results[42];
+            self::assertCount(1, $correct);
+            self::assertSame(43, $correct[0]['athlete_age']);
+            self::assertSame(2, $correct[0]['division_place']);
+            self::assertSame('F', $correct[0]['sex']);
+            self::assertSame('2 F 40-44', json_decode($correct[0]['raw_data'], true)['age_group_raw']);
+            self::assertFalse($importer->import_from_html(str_replace('Division', 'Age Group', $html), $options)['success']);
+            foreach (['0 F 40-44', '2 F 40-39', '2 F 50-54', '65536 F 40-44', '2 F 40-'] as $bad) {
+                self::assertFalse($importer->import_from_html(str_replace('2 F 40-44', $bad, $html), $replace)['success']);
+            }
+            $truncated = '<table>' . $heading . $row . '<tr><td>9</td><td>Other</td><td>Oakland</td><td>27</td></tr></table>';
+            self::assertFalse($importer->import_from_html($truncated, $replace)['success']);
+            self::assertSame($correct, $this->db->results[42]);
+            self::assertSame([[42, 2], [42, 1]], $this->fired('pausatf_results_imported'));
+        }
+
+        public function test_repeated_bib_is_detected_across_an_age_group_heading_change(): void {
+            $this->existing_results();
+            $old = new \PAUSATF\Results\Parsers\ParsedResults();
+            $old->add_result(['place' => 17, 'athlete_name' => 'Example', 'athlete_age' => 36, 'bib' => '007',
+                'division' => '2 F 35-39', 'time_display' => '18:00', 'time_seconds' => 1080, 'pace' => '5:48']);
+            self::assertIsInt((new ResultsRepository())->store_upload(42, $old->results, true, 'html'));
+            $saved = $this->db->results[42];
+            $head = '<table><tr><th>Place</th><th>Name</th><th>Bib No</th><th>Age</th><th>Age Group</th><th>Time</th><th>Pace</th></tr>';
+            $row = '<tr><td>17</td><td>Example</td><td>007</td><td>36</td><td>2 F 35-39</td><td>18:00</td><td>5:48</td></tr>';
+            $other = str_replace(['17', '007', 'Example'], ['18', '008', 'Other'], $row);
+            $importer = new ResultsImporter();
+            $options = ['event_id' => 42, 'results_only' => true];
+            self::assertFalse($importer->import_from_html($head . $row . $other . '</table>', $options)['success']);
+            self::assertSame($saved, $this->db->results[42]);
+            $legacy = $old->results[0];
+            $legacy['athlete_age'] = 23539;
+            $legacy['division'] = 'Open';
+            $this->db->results[42][0]['raw_data'] = json_encode($legacy);
+            self::assertFalse($importer->import_from_html($head . $row . '</table>', $options)['success']);
+            self::assertTrue($importer->import_from_html($head . $other . '</table>', $options)['success']);
+            self::assertCount(2, $this->db->results[42]);
+        }
+
+        public function test_an_empty_age_matches_the_old_zero_in_a_division_upload(): void {
+            $this->existing_results();
+            foreach (['', '007'] as $bib) {
+                $old = new \PAUSATF\Results\Parsers\ParsedResults();
+                $old->add_result(['place' => 12, 'athlete_name' => 'Runner', 'athlete_age' => 0, 'bib' => $bib ?: null,
+                    'division' => '2 F 40-44', 'time_display' => '19:00', 'time_seconds' => 1140, 'pace' => '6:07']);
+                self::assertIsInt((new ResultsRepository())->store_upload(42, $old->results, true, 'html'));
+                $saved = $this->db->results[42];
+                $html = '<table><tr><th>Place</th><th>Name</th>' . ($bib ? '<th>Bib No</th>' : '')
+                    . '<th>Age</th><th>Age Group</th><th>Time</th><th>Pace</th></tr><tr><td>12</td><td>Runner</td>'
+                    . ($bib ? '<td>007</td>' : '') . '<td></td><td>2 F 40-44</td><td>19:00</td><td>6:07</td></tr></table>';
+                $result = (new ResultsImporter())->import_from_html($html, ['event_id' => 42, 'results_only' => true]);
+                self::assertFalse($result['success']);
+                self::assertStringContainsString('already been imported', $result['error']);
+                self::assertSame($saved, $this->db->results[42]);
+            }
+        }
+
+        public function test_word_smart_tags_cannot_hide_an_earlier_timed_result(): void {
+            $this->existing_results();
+            $importer = new ResultsImporter();
+            $options = ['event_id' => 42, 'results_only' => true];
+            $head = '<html xmlns:w="urn:schemas-microsoft-com:office:word"><body><table>'
+                . '<tr><th>Place</th><th>Name</th><th>Bib</th><th>Time</th></tr>';
+            $row = '<tr><td>1</td><td>Alex</td><td>003</td><td>14:13</td></tr>';
+            $tail = '</table></body></html>';
+            self::assertTrue($importer->import_from_html($head . $row . $tail, $options)['success']);
+            $saved = $this->db->results[42];
+            $restored = str_replace('Alex', 'Alex <st1:PersonName>Example</st1:PersonName>', $row);
+            $other = str_replace(['>1<', '003', 'Alex'], ['>2<', '004', 'Other'], $row);
+            $replay = $importer->import_from_html($head . $restored . $other . $tail, $options);
+            self::assertFalse($replay['success']);
+            self::assertStringContainsString('already been imported', $replay['error']);
+            self::assertSame($saved, $this->db->results[42]);
+            self::assertTrue($importer->import_from_html($head . $other . $tail, $options)['success']);
+            self::assertSame(['Original Runner', 'Alex', 'Other'], array_column($this->db->results[42], 'athlete_name'));
+        }
+
+        public function test_word_surname_restoration_cannot_replay_a_bibless_table(): void {
+            $this->existing_results();
+            $importer = new ResultsImporter();
+            $options = ['event_id' => 42, 'results_only' => true];
+            $html = str_replace('<html>', '<html xmlns:w="urn:schemas-microsoft-com:office:word">', $this->table_html());
+            self::assertTrue($importer->import_from_html($html, $options)['success']);
+            $saved = $this->db->results[42];
+            $restored = str_replace('Ann Runner', 'Ann Runner <st1:PersonName>Example</st1:PersonName>', $html);
+            $replay = $importer->import_from_html($restored, $options);
+            self::assertFalse($replay['success']);
+            self::assertStringContainsString('Compare the source', $replay['error']);
+            self::assertSame($saved, $this->db->results[42]);
+        }
+
+        public function test_word_points_only_rows_without_identifiers_can_be_appended(): void {
+            $this->existing_results();
+            $importer = new ResultsImporter();
+            $options = ['event_id' => 42, 'results_only' => true];
+            $html = '<html xmlns:w="urn:schemas-microsoft-com:office:word"><table><tr><th>Name</th><th>Points</th></tr>'
+                . '<tr><td>First Runner<o:p>&nbsp;</o:p></td><td>10</td></tr></table></html>';
+            $second = str_replace('First Runner', 'Second Runner', $html);
+            self::assertTrue($importer->import_from_html($html, $options)['success']);
+            self::assertTrue($importer->import_from_html($second, $options)['success']);
+            self::assertFalse($importer->import_from_html($second, $options)['success']);
+            self::assertSame(['Original Runner', 'First Runner', 'Second Runner'], array_column($this->db->results[42], 'athlete_name'));
+        }
+
+        public function test_word_cleanup_error_prevents_partial_replacement(): void {
+            $before = $this->existing_results();
+            $html = '<html xmlns:w="urn:schemas-microsoft-com:office:word"><body><!--[if word]>'
+                . str_repeat('not a result ', 2000) . '<![endif]-->' . $this->table_html() . '</body></html>';
+            $limit = ini_set('pcre.backtrack_limit', '1000');
+            try {
+                $result = (new ResultsImporter())->import_from_html($html, ['event_id' => 42, 'results_only' => true, 'replace' => true]);
+            } finally {
+                ini_set('pcre.backtrack_limit', $limit);
+            }
+            self::assertFalse($result['success']);
+            self::assertStringContainsString('Word markup', $result['error']);
+            self::assertSame($before, $this->db->results);
+            self::assertSame([], $this->fired('pausatf_results_imported'));
         }
 
         public function test_printed_cities_survive_without_changing_upload_identity(): void {

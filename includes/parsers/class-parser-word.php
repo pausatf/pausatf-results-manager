@@ -51,65 +51,51 @@ class ParserWord implements ParserInterface {
     public function parse(string $html, array $context = []): ParsedResults {
         // Clean Word HTML first
         $cleaned_html = $this->clean_word_html($html);
+        if ($cleaned_html === null) {
+            $results = new ParsedResults();
+            $results->add_error(__('Could not read the Word markup. Export one event as plain HTML and try again.', 'pausatf-results'));
+            return $results;
+        }
 
-        // Delegate to table parser or PRE parser
         if ($this->table_parser->can_parse($cleaned_html)) {
-            return $this->table_parser->parse($cleaned_html, $context);
+            $parsed = $this->table_parser->parse($cleaned_html, $context);
+        } else {
+            $pre_parser = new ParserPre();
+            if (!$pre_parser->can_parse($cleaned_html)) {
+                $results = new ParsedResults();
+                $results->add_error(__('No supported results table or fixed-width report was found in the Word export.', 'pausatf-results'));
+                return $results;
+            }
+            $parsed = $pre_parser->parse($cleaned_html, $context);
         }
-
-        // Fall back to PRE parser
-        $pre_parser = new ParserPre();
-        if ($pre_parser->can_parse($cleaned_html)) {
-            return $pre_parser->parse($cleaned_html, $context);
+        if (preg_match('~<(?:st1:|o:p\b)~i', $html)) {
+            $parsed->metadata['word_tags'] = true;
         }
-
-        // If nothing works, return error
-        $results = new ParsedResults();
-        $results->add_error('Could not parse Word HTML - no suitable parser found');
-        return $results;
+        return $parsed;
     }
 
-    /**
-     * Clean Microsoft Word HTML cruft
-     */
-    private function clean_word_html(string $html): string {
-        // Remove XML declarations
-        $html = preg_replace('/<\?xml[^>]*\?>/i', '', $html);
+    /** Preserve printed text and column spacing for the delegated parser. */
+    private function clean_word_html(string $html): ?string {
+        $clean = preg_replace([
+            '~<\?xml[^>]*\?>~i',
+            '~\sxmlns:[a-z]+="[^"]*"~i',
+            '~<!--\[if[^\]]*\]>.*?<!\[endif\]-->~is',
+            '~<!--\[if[^\]]*\]>|<!\[endif\]-->~i',
 
-        // Remove Word-specific namespaces from opening tags
-        $html = preg_replace('/\s+xmlns:[a-z]+="[^"]*"/i', '', $html);
-
-        // Remove conditional comments
-        $html = preg_replace('/<!--\[if[^\]]*\]>.*?<!\[endif\]-->/is', '', $html);
-        $html = preg_replace('/<!--\[if[^\]]*\]>/i', '', $html);
-        $html = preg_replace('/<!\[endif\]-->/i', '', $html);
-
-        // Remove Word-specific elements
-        $html = preg_replace('/<o:[^>]*>.*?<\/o:[^>]*>/is', '', $html);
-        $html = preg_replace('/<w:[^>]*>.*?<\/w:[^>]*>/is', '', $html);
-        $html = preg_replace('/<st1:[^>]*>.*?<\/st1:[^>]*>/is', '', $html);
-        $html = preg_replace('/<v:[^>]*>.*?<\/v:[^>]*>/is', '', $html);
-
-        // Remove self-closing Word elements
-        $html = preg_replace('/<[owvst1]+:[^>]*\/>/i', '', $html);
-
-        // Remove Word-specific attributes
-        $html = preg_replace('/\s+class="?Mso[^"\s>]*"?/i', '', $html);
-        $html = preg_replace('/\s+style="[^"]*mso-[^"]*"/i', '', $html);
-        $html = preg_replace('/\s+lang="[^"]*"/i', '', $html);
-
-        // Remove empty spans
-        $html = preg_replace('/<span[^>]*>\s*<\/span>/i', '', $html);
-
-        // Remove empty paragraphs (but keep line breaks)
-        $html = preg_replace('/<p[^>]*>\s*(&nbsp;|\s)*\s*<\/p>/i', '<br>', $html);
-
-        // Clean up excessive whitespace
-        $html = preg_replace('/\s+/', ' ', $html);
-
-        // Remove empty style attributes
-        $html = preg_replace('/\s+style=""/i', '', $html);
-
-        return trim($html);
+            // A self-closing SmartTagType or o:p must never consume the next paired element.
+            '~<(?:o|w|v|st1):[^>]*/>~i',
+            // Word wraps visible names, cities and dates in smart tags.
+            '~</?st1:[^>]+>~i',
+            '~<(?!o:p\b)((?:o|w|v):[\w.-]+)\b[^>]*>.*?</\1\s*>~is',
+        ], '', $html);
+        if ($clean === null) {
+            return null;
+        }
+        // Placeholder paragraphs after a time may contain spans, literal spaces or entities.
+        $clean = preg_replace_callback('~<o:p\b[^>]*>(.*?)</o:p>~is', static function (array $match): string {
+            $text = html_entity_decode(strip_tags($match[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            return preg_match('/^\s*$/uD', $text) ? '' : $match[1];
+        }, $clean);
+        return $clean === null ? null : preg_replace('~<p\b[^>]*>(?:&nbsp;|\s)*+</p>~i', '<br>', $clean);
     }
 }

@@ -22,6 +22,17 @@ class EventDateTest extends TestCase {
         $GLOBALS['wpdb'] = $this->saved_wpdb;
     }
 
+    public function test_import_season_uses_complete_printed_dates(): void {
+        foreach (['12/31/2026', 'December 31st, 2026', '31 December 2026', '31-Dec-2026',
+            '2026-12-31 16:00:00', '2026-12-31-08:00', '2026-12-31Z',
+            '2026-12-31T23:30:00-08:00', '2026-01-01T00:00:00.000Z'] as $date) {
+            self::assertSame('2026', EventDate::import_year($date));
+        }
+        foreach (['2026-02', '2026-02-29', '2026-12-31 +1 day', 'February 2026', '2026-02T09:00:00'] as $date) {
+            self::assertNull(EventDate::import_year($date));
+        }
+    }
+
     public function test_site_start_wins_over_legacy_date(): void {
         self::assertSame('2026-03-07', EventDate::from_meta('2026-03-07 08:00:00', '2026-03-06'));
     }

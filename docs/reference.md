@@ -135,11 +135,19 @@ The `pausatf_reparse_all` AJAX action accepts POST with the settings nonce. With
 
 ### HTML results tables
 
+If the importer cannot read the complete table, keep the original file and export a fresh HTML copy. A null byte, an unfinished comment or too many nested elements can hide subsequent finishers from the HTML reader.
+
 Use one event per import. The preview and importer stop on recognized entry forms, series standings with numbered race scores, or different values in an Event column. Keep the original report intact. Obtain separate event exports for a multi-event meet. Preserve series standings in the reviewed archive.
 
 The preview, source check and import notice show the first parser warning. When a table repeats its complete results heading, the race director’s receipt also shows how many headings the importer skipped. Check the finisher count against the original. Uploading the same report again checks both the corrected count and the earlier batch including the headings. Existing events keep their stored rows until a reviewed correction. Inspect partial headings and layout changes manually.
 
 The table importer retains the decoded text of cells headed **City** and **State** in the private source fields `raw_data.city_raw` and `raw_data.state_raw`. An empty cell stays empty. A missing column produces no field. Printed hometowns do not set the event venue or distinguish uploads of the same performance. Keep the original HTML with its checksum for review.
+
+In historical overall tables, **Age** can be followed by a combined **Age Group**, **Div Pl** or **Division** cell before **Time** and **Pace** or **Heat**. For example, `7 F 40-44` records seventh in the printed F 40-44 division. The athlete’s age comes from the separate Age column. The original group cell stays in `raw_data.age_group_raw`. Check printed rank discrepancies and missing categories against the original. A truncated row, contradictory age band or conflicting category stops the import. Existing events require separate review.
+
+### Word exports
+
+Check the preview before importing. In supported reports, the importer reads names and cities inside Word smart tags, ignores empty paragraph placeholders and preserves spacing in fixed-width results. If Word markup prevents a reliable read, save the original and export one event as plain HTML. When appending a report containing Word tags, a matching place, bib and time can indicate a previous upload with incomplete names. Review the existing event before trying again, especially when any of those fields are missing. If the report lacks all three fields, compare older versions manually. The importer can still recognize an unchanged result batch.
 
 ### Fixed-width HTML results
 
@@ -372,12 +380,14 @@ Settings tools, which require `manage_options` and the `pausatf_ajax` nonce: `pa
 | `pausatf_results_imported` | event ID, count | Once per event, after any RM importer stores that event's results (count is the rows stored). An Athlinks sync fires once for each event it added rows to. Grand Prix recomputes on it and webhooks send `result.created`. |
 | `pausatf_athlete_claimed` | athlete ID, user ID | `AthleteClaim::approve_claim()` links an athlete profile to a user, by admin approval or automatic verification. Webhooks send `athlete.claimed`. |
 | `pausatf_rankings_updated` | event, count | **Regenerate All Rankings**, once for each ranked event (5K to Marathon). The count is ranking rows written for that event across sexes and divisions, so an athlete in both an open and a masters list counts twice. Webhooks send `ranking.updated`. |
-| `pausatf_event_created`, `pausatf_event_updated` | event ID, parsed results, metadata | `ResultsRepository::store_event()` creates or updates an event (canonical import). |
+| `pausatf_event_created`, `pausatf_event_updated` | event ID, parsed results, metadata | `ResultsRepository::store_event()` successfully creates or updates an event. An invalid competition date or failed post write returns a `WP_Error` without sending either action. |
 | `pausatf_results_stored` | event ID, storage result | `ResultsRepository` stores results. |
 | `pausatf_results_deleted` | event ID, count | `ResultsRepository` deletes an event's results. |
 | `pausatf_set_event_taxonomies` | event ID, parsed results, metadata | `ResultsRepository` assigns taxonomies. |
 
-`ResultsRepository` runs for the canonical event import (`POST /events/import` and the calendar command). The admin import, the sync and `POST /import` use `ResultsImporter`, which fires only `pausatf_results_imported` of the actions above.
+The direct `store_event()` method uses the printed competition year for the season. A time zone offset cannot shift it to a different year. Omit the date if it is unknown. Supply complete calendar dates for repository and canonical imports. A month alone or a relative date such as `+1 day` stops the import before a post is written.
+
+The canonical event import (`POST /events/import` and the calendar command) uses `replace_event_results()`. The admin import, the sync and `POST /import` use `ResultsImporter`, which fires only `pausatf_results_imported` of the actions above.
 
 ### Actions RM listens for and never fires
 
