@@ -49,6 +49,7 @@ class GrandPrixStandingsTest extends TestCase {
         global $wpdb;
         $this->db = new StandingsWpdbDouble();
         $wpdb = $this->db;
+        require_once __DIR__ . '/fixtures/grand-prix-shortcode.php';
         require_once __DIR__ . '/../includes/class-event-date.php';
         require_once __DIR__ . '/../includes/class-grand-prix.php';
         $this->db->series = [
@@ -153,6 +154,33 @@ class GrandPrixStandingsTest extends TestCase {
         self::assertSame('Women', \PAUSATF\Results\GrandPrix::sex_label('F'));
         self::assertSame('Sex not listed', \PAUSATF\Results\GrandPrix::sex_label('X'));
         self::assertSame('', \PAUSATF\Results\GrandPrix::sex_label('X', 'OVERALL'));
+    }
+
+    public function test_standings_shortcode_uses_the_plugin_translation_domain(): void {
+        $this->db->series += [
+            'name' => 'Spring Series', 'season_year' => 2026, 'description' => '',
+        ];
+        $this->db->series['drop_worst'] = 1;
+        $this->db->events = [['event_id' => 1], ['event_id' => 2]];
+        $this->db->results = [[
+            'gender' => 'F', 'division' => 'OPEN', 'rank_position' => 1, 'athlete_id' => null,
+            'athlete_name' => 'Runner', 'races_completed' => 2, 'total_points' => 200,
+            'results_data' => '[]',
+        ]];
+        $GLOBALS['pausatf_test_translations'] = [
+            'Events:' => 'Races total:', 'Min Races:' => 'Minimum races:', 'Drop Worst:' => 'Dropped races:',
+            'Women' => 'Women translated', 'Rank' => 'Place', 'Athlete' => 'Runner name',
+            'Races' => 'Starts', 'Points' => 'Score',
+        ];
+        try {
+            $html = (new \PAUSATF\Results\GrandPrix())->shortcode_standings(['series' => '7', 'year' => 2026]);
+        } finally {
+            unset($GLOBALS['pausatf_test_translations']);
+        }
+
+        foreach (['Races total: 2', 'Minimum races: 0', 'Dropped races: 1', 'Women translated OPEN', 'Place', 'Runner name', 'Starts', 'Score'] as $text) {
+            self::assertStringContainsString($text, $html);
+        }
     }
 
     public function test_unlabelled_open_result_is_kept_as_unknown_sex(): void {
