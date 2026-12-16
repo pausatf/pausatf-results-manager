@@ -55,7 +55,7 @@ Settings tabs:
 
 - **Features.** The toggles, with Enable All, Disable Optional and Reset to Defaults buttons.
 - **General.** Automatic sync (on or off, and `hourly`, `twicedaily`, `daily` or `weekly`), automatic athlete creation, the minimum event count for a profile, and the read-only legacy source URL (`https://www.pausatf.org/data/`, the constant `PAUSATF_LEGACY_SOURCE_URL`).
-- **Integrations.** Keys for RunSignUp, Athlinks, USATF and Strava.
+- **Integrations.** Enter a key and secret for RunSignUp or USATF, a key for Athlinks, or a client ID and secret for Strava. The form shows only enabled providers. Blank fields keep their saved values. To clear one, leave it blank, select **Remove** and save. Disabling a provider keeps its settings.
 - **Tools.** Bulk operations and maintenance:
   - [Create Missing Athlete Profiles](reference.md#bulk-athlete-profiles) counts distinct public events. It skips ambiguous names and never reassigns a result.
   - Re-parse All Events marks completed import-log rows as pending so the sync can pick them up. It does not download anything itself.

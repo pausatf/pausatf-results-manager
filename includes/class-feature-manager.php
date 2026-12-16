@@ -262,7 +262,7 @@ class FeatureManager {
             'toggleable' => true,
             'icon' => 'dashicons-yes-alt',
             'files' => ['includes/integrations/class-usatf-verification.php'],
-            'settings' => ['usatf_api_key'],
+            'settings' => ['usatf_api_key', 'usatf_api_secret'],
         ]);
 
         self::register_feature('timing_systems', [

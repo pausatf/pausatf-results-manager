@@ -48,6 +48,14 @@
     border-bottom: 1px solid #c3c4c7;
 }
 
+.pausatf-integration {
+    overflow-wrap: anywhere;
+}
+
+.pausatf-integration .regular-text {
+    max-width: 100%;
+}
+
 /* Status Badges */
 .pausatf-status {
     display: inline-block;

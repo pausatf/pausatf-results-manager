@@ -38,6 +38,180 @@ class AdminSettings {
     }
 
     /**
+     * Only the supported providers and options belong to this form.
+     *
+     * @return array<string, array{name: string, icon: string, fields: array<string, string>}>
+     */
+    public static function integration_groups(): array {
+        $labels = [
+            'runsignup_api_key' => __('API Key', 'pausatf-results'),
+            'runsignup_api_secret' => __('API Secret', 'pausatf-results'),
+            'athlinks_api_key' => __('API Key', 'pausatf-results'),
+            'usatf_api_key' => __('API Key', 'pausatf-results'),
+            'usatf_api_secret' => __('API Secret', 'pausatf-results'),
+            'strava_client_id' => __('Client ID', 'pausatf-results'),
+            'strava_client_secret' => __('Client Secret', 'pausatf-results'),
+        ];
+        $enabled = FeatureManager::get_all_states();
+        $groups = [];
+        foreach (['runsignup_integration', 'athlinks_integration', 'usatf_verification', 'strava_sync'] as $id) {
+            $feature = FeatureManager::get_feature($id);
+            if ($feature && !empty($enabled[$id])) {
+                $groups[$id] = [
+                    'name' => $feature['name'],
+                    'icon' => $feature['icon'],
+                    'fields' => array_intersect_key($labels, array_flip($feature['settings'])),
+                ];
+            }
+        }
+        return $groups;
+    }
+
+    /**
+     * Bind each edit to the whole provider, including its unchanged fields.
+     *
+     * @param array<string, string> $fields Field names and labels.
+     */
+    public static function integration_revision(array $fields): string {
+        $values = [];
+        foreach ($fields as $field => $label) {
+            $values[$field] = get_option('pausatf_' . $field, '');
+        }
+        return wp_hash(wp_get_session_token() . "\0" . serialize($values), 'nonce');
+    }
+
+    /**
+     * @param array<string, mixed> $input Slashed form data.
+     * @return array{type: string, message: string, field?: string}
+     */
+    public static function save_integrations(array $input): array {
+        if (!current_user_can('manage_options') || !is_string($input['_wpnonce'] ?? null)
+            || !wp_verify_nonce($input['_wpnonce'], 'pausatf_integrations')) {
+            return ['type' => 'error', 'message' => __('Could not verify this request. Reload the page and try again.', 'pausatf-results')];
+        }
+
+        // Serialize form saves across requests. MySQL lets the same connection re-enter a lock.
+        global $wpdb;
+        static $busy = false;
+        $lock = 'pausatf-options-' . substr(hash('sha256', (defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->options), 0, 48);
+        if ($busy || (int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock)) !== 1) {
+            return ['type' => 'error', 'message' => __('Integration settings are being updated. Reload the page and try again.', 'pausatf-results')];
+        }
+        $busy = true;
+        try {
+            // WordPress may have cached the previous settings before this request acquired the lock.
+            foreach (['alloptions', 'notoptions', 'pausatf_features'] as $key) {
+                wp_cache_delete($key, 'options');
+            }
+            return self::apply_integration_changes($input);
+        } finally {
+            $busy = false;
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $input Slashed form data.
+     * @return array{type: string, message: string, field?: string}
+     */
+    private static function apply_integration_changes(array $input): array {
+        $remove = $input['pausatf_remove'] ?? [];
+        $revisions = $input['pausatf_revision'] ?? [];
+        if (!is_array($remove) || !is_array($revisions)) {
+            return ['type' => 'error', 'message' => __('Invalid integration form. Reload the page and try again.', 'pausatf-results')];
+        }
+
+        // Validate all requested edits before writing any options.
+        $changes = [];
+        $original = [];
+        foreach (self::integration_groups() as $id => $group) {
+            $edits = [];
+            $before = [];
+            foreach ($group['fields'] as $field => $label) {
+                $option = 'pausatf_' . $field;
+                wp_cache_delete($option, 'options');
+                $before[$option] = get_option($option, '');
+                $raw = $input[$field] ?? '';
+                $clear = isset($remove[$field]);
+                $value = is_string($raw) ? trim(wp_unslash($raw), ' ') : '';
+                if (!is_string($raw) || ($clear && ($remove[$field] !== '1' || $value !== ''))
+                    || preg_match('/[\s\p{C}]/u', $value) !== 0) {
+                    return [
+                        'type' => 'error',
+                        'field' => $field,
+                        'message' => sprintf(
+                            /* translators: 1: Integration name. 2: Field name. */
+                            __('%1$s (%2$s) needs a value without spaces or control characters. To remove it, leave it blank and select Remove.', 'pausatf-results'),
+                            $group['name'], $label
+                        ),
+                    ];
+                }
+                if (!$clear && $value === '') {
+                    continue;
+                }
+                $saved = $before[$option];
+                if (!is_string($saved)) {
+                    return ['type' => 'error', 'field' => $field, 'message' => __('Could not read the saved integration setting.', 'pausatf-results')];
+                }
+                if ($saved !== $value) {
+                    $edits[$option] = $value;
+                }
+            }
+            if (!$edits) {
+                continue;
+            }
+            if (!is_string($revisions[$id] ?? null)
+                || !hash_equals(self::integration_revision($group['fields']), $revisions[$id])) {
+                return ['type' => 'error', 'message' => __('Integration settings changed. Review the current settings and try again.', 'pausatf-results')];
+            }
+            $original += $before;
+            $changes += $edits;
+        }
+
+        if (!$changes) {
+            return ['type' => 'info', 'message' => __('No integration settings changed.', 'pausatf-results')];
+        }
+        $written = [];
+        foreach ($changes as $option => $value) {
+            if (get_option($option, '') !== $original[$option] || !self::write_integration_option($option, $value)) {
+                break;
+            }
+            $written[$option] = $value;
+        }
+
+        // Option hooks can change a companion field, even while saving another provider.
+        if ($written === $changes && self::integration_values_match($changes + $original)) {
+            return ['type' => 'success', 'message' => __('Integration settings saved.', 'pausatf-results')];
+        }
+        // WordPress writes options separately. Restore only values that still match our edits.
+        foreach ($written as $option => $value) {
+            if (get_option($option, '') === $value) {
+                self::write_integration_option($option, $original[$option]);
+            }
+        }
+        return ['type' => 'error', 'message' => __('Some changes could not be saved. Review each integration before retrying.', 'pausatf-results')];
+    }
+
+    /** @param array<string, mixed> $expected */
+    private static function integration_values_match(array $expected): bool {
+        foreach ($expected as $option => $value) {
+            if (get_option($option, '') !== $value) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static function write_integration_option(string $option, string $value): bool {
+        if ($value === '') {
+            delete_option($option);
+        } else {
+            update_option($option, $value, false);
+        }
+        return get_option($option, '') === $value;
+    }
+
+    /**
      * Verify AJAX nonce
      *
      * @return true
