@@ -106,6 +106,16 @@ Other data RM expects from the site or its imports:
 
 When PAUSATF Site's Archive module is active, RM's own archive does not load. The menu, routes, shortcode and CLI described in [archive-context.md](archive-context.md) are absent. The `pausatf_archive_*` tables and their data stay in the database. If you used the bundled archive, keep it until production runs PAUSATF Site's archive, and check pages that contain `[pausatf_archive_release]` before enabling the site's module.
 
+## Reset recovery
+
+A [Results Manager reset](modules.md#delete-all-data) requires an idle MySQL connection and InnoDB for the posts, post metadata and all affected plugin tables. It checks the event locks and correction journals before deleting rows. Leave scheduled imports, profile creation and external writers paused until verification is complete.
+
+- For a busy operation, active correction or profile link, review the indicated operation or record. A one-sided profile link can require account review. Do not remove network-wide user metadata to force a reset.
+- For a table failure, compare result IDs and import records with the backup. A failure before commit requests a rollback. If the connection failed, independently verify the outcome.
+- For a post failure, the table changes have committed. Record which posts and metadata remain. A hook that queries another site during deletion can stop cleanup. Verify event ownership and hooks before recovering the affected site from a consistent backup. Repeating the reset can remove newly imported rows.
+- For a cache failure, check the Results Manager cache tool and persistent cache expiry.
+- If the browser received no confirmation, check both the database and posts before taking further action. Rehearse restoration and compare the source files, published URLs, results and correction history on an isolated copy.
+
 ## Uninstalling
 
 Deleting the plugin removes its options, including every stored API key and secret, and the per-user Strava and Garmin tokens. It leaves every table, the schema options (`pausatf_results_schema`, `pausatf_results_gp_schema`, `pausatf_results_version`), the imported age-grading table (`pausatf_results_age_grading_table`) and the roles' capabilities. Drop the tables by hand for a full removal.

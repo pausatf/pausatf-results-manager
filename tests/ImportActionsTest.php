@@ -127,7 +127,7 @@ namespace PAUSATF\Results\Tests {
                     $sources = array_slice(array_filter($this->results[$params[0]] ?? [],
                         static fn($r) => $r['id'] > $params[1]), 0, 256);
                 }
-                $value = str_contains($sql, 'COUNT(*)') ? ['total' => count($this->results[$params[0]] ?? [])] : ['ID' => $params[0]];
+                $value = str_contains($sql, 'IS_FREE_LOCK') ? ['available' => 1] : (str_contains($sql, 'COUNT(*)') ? ['total' => count($this->results[$params[0]] ?? [])] : ['ID' => $params[0]]);
                 return new class($value, $sources) {
                     public function __construct(private array $value, private array $sources) {}
                     public function fetch_assoc(): array { return $this->value; }

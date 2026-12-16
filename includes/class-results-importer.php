@@ -35,7 +35,13 @@ class ResultsImporter {
      * @return array Import result
      */
     public function import_from_url(string $url, array $options = []): array {
-        // Log import start
+        if (ResultsRepository::reset_pending()) {
+            return [
+                'success' => false,
+                'error' => __('Cannot import during a results reset. Please try again later.', 'pausatf-results'),
+                'import_id' => 0,
+            ];
+        }
         $import_id = $this->log_import_start($url);
 
         try {

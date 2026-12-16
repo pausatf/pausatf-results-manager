@@ -210,7 +210,7 @@ The row ID, raw source, import timestamp, athlete link and event URL stay in pla
 
 A Strava link changes the stored source data, so you can link the activity only when that result has no active corrections. Clearing a place gives the finisher zero place points in a legacy Grand Prix series.
 
-Active corrections block HTML, CSV and canonical replacement, repository deletion and the **Delete All Data** preflight. If a corrected source is ready, pause scheduled imports, retain the original evidence, review and undo any active changes, then import the corrected source. Event history remains available after replacement. If history cannot be verified, stop and compare the backup. The global reset preflight does not lock out concurrent writers. Stop editors and automated imports before a reset. Keep the [reviewed archive workflow](archive-context.md) for historical releases.
+Active corrections block HTML, CSV and canonical replacement, repository deletion and [Delete All Data](modules.md#delete-all-data). If a corrected source is ready, pause scheduled imports, retain the original evidence, review and undo any active changes, then import the corrected source. Event history remains available after replacement. If history cannot be verified, stop and compare the backup. The global reset preflight does not lock out concurrent writers. Stop editors and automated imports before a reset. Keep the [reviewed archive workflow](archive-context.md) for historical releases.
 
 ### Local HTML directories
 
@@ -305,6 +305,8 @@ The minimum counts distinct published events without passwords. Results on other
 Run outside import windows. A per-site lock serializes bulk runs. Each profile starts as a draft. The tool rechecks row identities, publication and source data inside the same InnoDB transaction that sets the missing links. Publishing follows the commit, with statistics and division terms from public results. The tool checks the saved profile, results, account links, statistics and division terms after WordPress runs its save hooks. Adding or renaming another athlete profile during the run can stop it for review. The first failure stops the run. Earlier successful profiles stay published. Review the reported athlete ID, links, title, author and source results before retrying. A failed publication may leave linked rows on a draft. Retrying skips existing profiles and assigned results.
 
 ## Admin AJAX actions
+
+The `pausatf_delete_all` action requires POST. Treat a missing response as an unknown outcome. Check [reset recovery](upgrading.md#reset-recovery) before another request.
 
 Settings tools, which require `manage_options` and the `pausatf_ajax` nonce: `pausatf_bulk_create_athletes`, `pausatf_reparse_all`, `pausatf_scan_records`, `pausatf_regenerate_rankings`, `pausatf_repair_tables`, `pausatf_clear_cache`, `pausatf_delete_all`. The other actions check their own nonce: `pausatf_claim_athlete`, `pausatf_unclaim_athlete` and `pausatf_verify_claim` (nonce `pausatf_claim`), `pausatf_dashboard_data`, `pausatf_export`, `pausatf_rd_upload`, `pausatf_rd_create_event`, `pausatf_rd_update_event`, `pausatf_strava_callback`. `pausatf_filter_results`, `pausatf_generate_certificate` and `pausatf_generate_share_card` are also registered for logged-out visitors.
 

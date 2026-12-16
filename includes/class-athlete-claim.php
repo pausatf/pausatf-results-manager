@@ -157,8 +157,11 @@ class AthleteClaim {
     private function locked(callable $operation): array {
         global $wpdb;
         static $busy = false;
-        $lock = 'pausatf-claims-' . substr(hash('sha256', (defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->usermeta), 0, 48);
-        if ($busy || (int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock)) !== 1) {
+        $lock = Storage\ResultsRepository::claim_lock();
+        // GET_LOCK alone permits reentry on the connection running reset hooks.
+        if ($busy || (int) $wpdb->get_var($wpdb->prepare(
+            'SELECT CASE WHEN IS_FREE_LOCK(%s) = 1 THEN GET_LOCK(%s, 0) ELSE 0 END', $lock, $lock
+        )) !== 1) {
             return ['success' => false, 'error' => __('Claims are busy. Please try again.', 'pausatf-results')];
         }
         $busy = true;

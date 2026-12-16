@@ -69,7 +69,20 @@ Settings tabs:
   - **Clear Results Manager caches** deletes RM's own database transient rows (`pausatf_usatf_*` and `pausatf_cert_gen_*`) and invalidates RM event summaries. It expires summaries by deleting a single site key. Other groups and sites keep their cached data. Membership lookups and certificate rate limits in a persistent object cache expire separately. The tool preserves PAUSATF Site transients.
   - Delete All Data, described below.
 
-**Delete All Data** empties every table RM creates that exists: `pausatf_results`, `pausatf_imports`, `pausatf_records`, `pausatf_pending_records`, `pausatf_rankings`, `pausatf_grand_prix_series`, `pausatf_grand_prix_events`, `pausatf_grand_prix_standings`, `pausatf_webhooks` and `pausatf_webhook_logs`. It permanently deletes every `pausatf_athlete` and `pausatf_claim` post, in any status. It deletes `pausatf_event` posts only while RM owns that post type (`pausatf_results_event_type_owner` is `pausatf-results`); when PAUSATF Site owns it, or no owner is recorded yet, no event is touched, and RM's meta on those events (such as `_pausatf_result_count`) is left as it was. It invalidates RM event summaries and deletes RM's own database transient rows (`pausatf_usatf_*` and `pausatf_cert_gen_*`). It keeps the bundled archive tables, whose `pausatf_archive_` prefix PAUSATF Site's Archive also uses, the retired sanctions tables, settings, API keys, the schema options and the imported age-grading table. It needs `manage_options`, the page nonce and the browser confirmation, and it cannot be undone.
+### Delete All Data
+
+Only an administrator with `manage_options` can confirm this operation on the Tools page. Verify a restorable backup first. Pause imports, scheduled jobs and other writers. Review and undo active corrections, and resolve claimed athlete links. A reset has no undo command. Use the [recovery notes](upgrading.md#reset-recovery) if the request stops or the browser loses its connection.
+
+The reset empties these Results Manager tables in one InnoDB transaction. Optional tables may be absent. Row IDs continue from their previous sequence.
+
+- `pausatf_results` and `pausatf_imports`
+- `pausatf_records`, `pausatf_pending_records` and `pausatf_rankings`
+- `pausatf_grand_prix_series`, `pausatf_grand_prix_events` and `pausatf_grand_prix_standings`
+- `pausatf_webhooks` and `pausatf_webhook_logs`
+
+After commit, WordPress deletes athlete and claim posts. It deletes event posts only when both the WordPress option and its database value identify Results Manager as the owner. The selection keeps the status exclusions from WordPress's `any` query, including trash. A hook can prevent deletion. Results Manager stops on the first failed post and reports partial cleanup.
+
+The reset invalidates event summaries and clears its own database transients. It preserves PAUSATF Site events and their migration metadata, shared archive tables, retired sanctions tables, settings, API keys, schema options and imported age-grading factors. Site migration metadata can describe a previous import after the live table is cleared.
 
 ## How results get in
 

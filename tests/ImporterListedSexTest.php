@@ -106,7 +106,7 @@ namespace PAUSATF\Results\Tests {
                 }
                 public function execute_query(string $sql, array $params): bool|object {
                     if (str_starts_with($sql, 'SELECT')) {
-                        $value = str_contains($sql, 'COUNT(*)') ? ['total' => count($this->rows)] : ['ID' => $params[0]];
+                        $value = str_contains($sql, 'IS_FREE_LOCK') ? ['available' => 1] : (str_contains($sql, 'COUNT(*)') ? ['total' => count($this->rows)] : ['ID' => $params[0]]);
                         return new class($value) {
                             public function __construct(private array $value) {}
                             public function fetch_assoc(): array { return $this->value; }

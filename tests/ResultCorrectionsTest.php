@@ -95,11 +95,25 @@ final class ResultCorrectionsTest extends TestCase {
     }
 
     public function test_active_corrections_block_delete_all_before_any_tables_are_emptied(): void {
+        require_once __DIR__ . '/fixtures/reset-db.php';
+        $GLOBALS['wpdb'] = $this->wpdb = new ResetDb($this->db);
         self::assertFalse(ResultCorrections::deletion_blocked());
         self::assertSame('saved', $this->change('club', 'ABC'));
         self::assertSame(['tables' => [], 'post_types' => [], 'blocked' => true], AdminSettings::delete_all_data());
         self::assertSame('saved', $this->change('undo'));
         self::assertFalse(ResultCorrections::deletion_blocked());
+    }
+
+    public function test_reset_excludes_corrections_and_replacements_until_post_cleanup_finishes(): void {
+        $before = $this->rows();
+        $this->wpdb->reset_busy = true;
+        self::assertNotSame('saved', $this->change('club', 'Deferred'));
+        self::assertSame(0, (new ResultsRepository())->delete_results(42));
+        self::assertSame($before, $this->rows());
+        self::assertSame([], ResultCorrections::history(42));
+        self::assertFalse($this->db->inTransaction());
+        $this->wpdb->reset_busy = false;
+        self::assertSame('saved', $this->change('club', 'Deferred'));
     }
 
     public function test_undo_preserves_source_identity_history_and_concurrent_changes(): void {

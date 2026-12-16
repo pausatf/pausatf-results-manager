@@ -495,11 +495,11 @@ if (!isset($tabs[$current_tab])) {
                 <tr>
                     <th><?php esc_html_e('Delete All Data', 'pausatf-results'); ?></th>
                     <td>
-                        <button type="button" class="button button-link-delete" id="pausatf-delete-all">
+                        <button type="button" class="button button-link-delete" id="pausatf-delete-all" aria-describedby="pausatf-reset-help">
                             <?php esc_html_e('Delete All Results Data', 'pausatf-results'); ?>
                         </button>
-                        <p class="description">
-                            <?php esc_html_e('Permanently deletes all imported results, events, and athlete data. This cannot be undone.', 'pausatf-results'); ?>
+                        <p class="description" id="pausatf-reset-help">
+                            <?php esc_html_e('Verify a restorable backup and pause imports first. This permanently clears Results Manager tables, athlete profiles, claims and events owned by Results Manager. Site-owned events and archive tables stay in place.', 'pausatf-results'); ?>
                         </p>
                     </td>
                 </tr>
@@ -514,7 +514,7 @@ jQuery(document).ready(function($) {
     function handleToolButton(buttonId, action, confirmMessage) {
         var $status = $('<p role="status" aria-atomic="true"></p>').appendTo($(buttonId).closest('td'));
         $(buttonId).on('click', function() {
-            if (confirmMessage && !confirm(confirmMessage)) {
+            if ($(this).attr('aria-disabled') === 'true' || (confirmMessage && !confirm(confirmMessage))) {
                 return;
             }
 
@@ -522,7 +522,7 @@ jQuery(document).ready(function($) {
             var $spinner = $btn.next('.spinner');
 
             $status.text('<?php echo esc_js(__('Working…', 'pausatf-results')); ?>');
-            $btn.prop('disabled', true);
+            $btn.attr('aria-disabled', 'true');
             $spinner.addClass('is-active');
 
             $.post(ajaxurl, {
@@ -535,9 +535,11 @@ jQuery(document).ready(function($) {
                     ? '<?php echo esc_js(__('Operation completed successfully.', 'pausatf-results')); ?>'
                     : '<?php echo esc_js(__('Operation failed.', 'pausatf-results')); ?>'));
             }).fail(function() {
-                $status.text('<?php echo esc_js(__('Request failed. Please try again.', 'pausatf-results')); ?>');
+                $status.text(action === 'pausatf_delete_all'
+                    ? '<?php echo esc_js(__('No confirmation received. Check the database and backup before trying again.', 'pausatf-results')); ?>'
+                    : '<?php echo esc_js(__('Request failed. Please try again.', 'pausatf-results')); ?>');
             }).always(function() {
-                $btn.prop('disabled', false);
+                $btn.removeAttr('aria-disabled');
                 $spinner.removeClass('is-active');
             });
         });
@@ -550,6 +552,6 @@ jQuery(document).ready(function($) {
     handleToolButton('#pausatf-repair-tables', 'pausatf_repair_tables');
     handleToolButton('#pausatf-clear-cache', 'pausatf_clear_cache');
     handleToolButton('#pausatf-delete-all', 'pausatf_delete_all',
-        '<?php echo esc_js(__('Are you absolutely sure? This will permanently delete all results, events, and athlete data. This action cannot be undone!', 'pausatf-results')); ?>');
+        '<?php echo esc_js(__('Permanently clear Results Manager tables and delete eligible posts? Recovery requires a backup.', 'pausatf-results')); ?>');
 });
 </script>

@@ -87,7 +87,12 @@ namespace PAUSATF\Results\Tests {
                 public array $states = [];
                 public int $released = 0;
 
-                public function __construct(private string $base) {}
+                public object $dbh;
+                public function __construct(private string $base) { $this->dbh = $this; }
+                public function execute_query($sql, $values) {
+                    return str_contains($sql, 'IS_FREE_LOCK') ? $this : false;
+                }
+                public function fetch_assoc() { return ['available' => 1]; }
                 public function prepare($sql, ...$values) { return $sql; }
                 public function esc_like($value) { return $value; }
                 public function get_var($sql) {
