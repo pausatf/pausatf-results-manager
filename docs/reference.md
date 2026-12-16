@@ -213,6 +213,14 @@ Pass a literal directory path to `ResultsImporter::import_from_directory()`. The
 | `/sparql` | RDF and Linked Data | SELECT, CONSTRUCT, ASK and DESCRIBE, with a 10,000 row limit. |
 | `admin-post.php?action=pausatf_archive_context` | Bundled archive | Administrator form handler. |
 
+## Athlete profiles and claims
+
+Enable Athlete Self-Claim and put `[pausatf_my_results]` on a page for signed-in athletes. Exclude the page and the athlete dashboard from shared page caches. The form searches published athlete profiles and distinguishes namesakes by their profile links and post IDs. Visitors can also use a separate `[pausatf_claim_form]` page. No REST or JavaScript dependency is required.
+
+The account can link to one profile. An automatic request uses a matching contact address already on file. Other requests go to **PAUSATF Results → Profile Claims**. An administrator selects **Review claim**, verifies identity and chooses whether to approve or deny. A denial reason goes to the claimant. The optional email verification method requires a matching account and a confirmation form. Email links expire in 24 hours.
+
+Linking and unlinking only change ownership metadata and claim records. Results remain attached to their original athlete IDs. Resolve missing or incorrect historical associations separately. `[pausatf_athlete_dashboard]` shows recent published results, personal records, enabled rankings, verified records and read-only account details for the linked user. Personal records use recognized distances in event titles and skip ambiguous titles. An event with several distances needs separate classification before its results can reliably establish personal records.
+
 ## Interactive event results
 
 Use `[pausatf_results_table event_id="123" division="Open" per_page="50"]` to restrict a table to one division. Omit `division` to offer all divisions in the event. CSV and print links cover the entire published event, including when a filter is active.

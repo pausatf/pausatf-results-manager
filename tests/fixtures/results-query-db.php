@@ -10,6 +10,7 @@ final class PublicResultsWpdb {
     public string $prefix = 'wp_';
     public string $posts = 'wp_posts';
     public string $postmeta = 'wp_postmeta';
+    public string $usermeta = 'wp_usermeta';
 
     public function __construct(public \PDO $db) {}
 

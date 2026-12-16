@@ -61,6 +61,19 @@ class Acceptance extends Module
         $db->prepare('DELETE FROM wp_postmeta WHERE post_id = ?')->execute([$event]);
     }
 
+    /** Clear application-created links even when the browser stops before unlinking. */
+    public function removeAthleteClaimFixture(int $athlete): void
+    {
+        $db = $this->getModule('Db')->_getDbh();
+        $db->prepare("DELETE p, m FROM wp_posts p
+            JOIN wp_postmeta a ON a.post_id = p.ID AND a.meta_key = '_pausatf_athlete_id'
+            JOIN wp_postmeta m ON m.post_id = p.ID
+            WHERE p.post_type = 'pausatf_claim' AND a.meta_value = ?")->execute([(string) $athlete]);
+        $db->prepare("DELETE FROM wp_usermeta WHERE meta_key = '_pausatf_athlete_id' AND meta_value = ?")
+            ->execute([(string) $athlete]);
+        $db->prepare('DELETE FROM wp_postmeta WHERE post_id = ?')->execute([$athlete]);
+    }
+
     /** Codeception removes fixture rows, but the application inserts its own history. */
     public function removeCorrectionHistoryFixture(int $event): void
     {

@@ -1,7 +1,7 @@
 <?php
 /**
  * Every importer fires pausatf_results_imported once per event it commits, Grand Prix
- * recomputes on it, and claims and ranking regeneration fire their webhook sources.
+ * recomputes on it, and ranking regeneration fires its webhook source.
  */
 
 namespace {
@@ -84,7 +84,6 @@ namespace {
 }
 
 namespace PAUSATF\Results\Tests {
-    use PAUSATF\Results\AthleteClaim;
     use PAUSATF\Results\CanonicalEventService;
     use PAUSATF\Results\CSVImporter;
     use PAUSATF\Results\GrandPrix;
@@ -268,7 +267,7 @@ namespace PAUSATF\Results\Tests {
         'includes/integrations/class-hytek-importer.php', 'includes/integrations/class-runsignup-integration.php',
         'includes/integrations/class-athlinks-integration.php', 'includes/integrations/class-timing-systems.php',
         'includes/integrations/class-ultrasignup-import.php', 'includes/class-grand-prix.php',
-        'includes/class-athlete-claim.php', 'includes/class-age-grading.php', 'includes/rules/class-usatf-rules-engine.php',
+        'includes/class-age-grading.php', 'includes/rules/class-usatf-rules-engine.php',
         'includes/rules/class-usatf-age-divisions.php', 'includes/class-ranking-system.php', 'includes/class-webhooks.php',
     ];
 
@@ -963,21 +962,6 @@ namespace PAUSATF\Results\Tests {
             self::assertContains([$grand_prix, 'update_standings_for_event'], $listeners);
             self::assertContains([$webhooks, 'on_athlete_claimed'], array_column($GLOBALS['pausatf_test_hooks']['pausatf_athlete_claimed'], 0));
             self::assertContains([$webhooks, 'on_rankings_updated'], array_column($GLOBALS['pausatf_test_hooks']['pausatf_rankings_updated'], 0));
-        }
-
-        public function test_approving_a_claim_fires_athlete_claimed(): void {
-            $GLOBALS['pausatf_test_post_meta'][900] = ['_pausatf_user_id' => 3, '_pausatf_athlete_id' => 40];
-
-            $result = AthleteClaim::instance()->approve_claim(900);
-
-            self::assertTrue($result['success']);
-            self::assertSame([[40, 3]], $this->fired('pausatf_athlete_claimed'));
-        }
-
-        public function test_an_invalid_claim_fires_nothing(): void {
-            AthleteClaim::instance()->approve_claim(901);
-
-            self::assertSame([], $this->fired('pausatf_athlete_claimed'));
         }
 
         public function test_regenerating_rankings_fires_once_per_event(): void {

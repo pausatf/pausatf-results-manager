@@ -33,8 +33,9 @@ namespace PAUSATF\Results {
         }
     }
 
-    function get_post_meta($id, $key, $single = false): string {
-        return $GLOBALS['results_test_meta'][$id][$key] ?? '';
+    function get_post_meta($id, $key, $single = false): string|array {
+        $values = (array) ($GLOBALS['results_test_meta'][$id][$key] ?? []);
+        return $single ? (string) ($values[0] ?? '') : array_map('strval', $values);
     }
 }
 

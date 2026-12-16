@@ -99,13 +99,15 @@ jobs:
             --title="PAUSATF Test" \
             --admin_user="$WP_ADMIN_USERNAME" \
             --admin_password="$WP_ADMIN_PASSWORD" \
-            --admin_email=admin@test.com \
+            --admin_email=admin@pausatf.test \
             --skip-email
 
       - name: Install plugin
         run: |
           cp -R "$GITHUB_WORKSPACE" /tmp/wordpress/wp-content/plugins/pausatf-results-manager
           cd /tmp/wordpress
+          install -Dm644 "$GITHUB_WORKSPACE/tests/e2e/mu-plugins/suppress-mail.php" wp-content/mu-plugins/suppress-mail.php
+          wp eval 'if (true !== apply_filters("pre_wp_mail", null, [])) { WP_CLI::error("Mail suppression not loaded."); }'
           wp plugin activate pausatf-results-manager
           wp option update permalink_structure '/%postname%/'
           wp eval 'update_option("pausatf_features", ["rest_api" => true, "rdf_support" => true, "club_manager" => true, "records_database" => true, "ranking_system" => true, "performance_tracker" => true, "csv_importer" => true, "data_exporter" => true]);'

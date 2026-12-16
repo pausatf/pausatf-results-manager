@@ -14,6 +14,8 @@ The runner uses PHP 8.4 and `www-data` (UID 33). It reads live tests through a r
 
 ## Recovery check
 
+The WordPress and WP-CLI containers mount a test-only must-use plugin that suppresses mail, including profile claim notifications. The standalone GitHub Actions job installs the same plugin. Both setups verify the mail filter before activating Results Manager. When running browser tests outside Docker, use a disposable installation with mail delivery disabled.
+
 The REST tests expect an empty result table. After Codeception finishes, WP-CLI imports three fictional 5Ks through `CanonicalEventService`. The 360 rows include ties, non-finishers, accented names, club names with punctuation, leading zeroes in bibs and source line numbers.
 
 The MySQL container holds a logical backup of `wordpress_test` in memory and loads it into a new database on the same server. The check counts events, bibs, non-finishers and source rows in both databases. It compares SHA-256 digests of ordered schema and data dumps, including WordPress posts, metadata, options and result IDs. The schema comparison treats an explicit `CHARACTER SET utf8mb4` before a matching UTF-8 collation as equivalent to the implicit form MySQL can print. The comparison retains the collation and all inserted data. A failed dump, incomplete restore or mismatch fails the run. The script removes only the database it created. It never exports the backup as a test artifact.

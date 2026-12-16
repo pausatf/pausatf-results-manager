@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 use PAUSATF\Results\ResultsImporter;
+use PAUSATF\Results\AthleteClaim;
+use PAUSATF\Results\AthleteDashboard;
+use PAUSATF\Results\PublicResults;
 use PAUSATF\Results\CSVImporter;
 use PAUSATF\Results\Integrations\HyTekImporter;
 use PAUSATF\Results\Storage\ResultCorrections;
@@ -508,6 +511,98 @@ check_import(count($print_rows) === 2 && $print_rows[0]['bib'] === '003' && (int
 check_import($print_rows[1]['athlete_name'] === '李 明'
     && json_decode($print_rows[1]['raw_data'], true)['source_line'] === '2. 李 明   004  14:14', 'Printed row changed.');
 check_import(did_action('pausatf_results_imported') === $print_notices + 1, 'Wrong number of printout notices.');
+// Use the same isolated WordPress installation to check actual post capabilities,
+// named locks, object caches and claim ownership without delivering any mail.
+add_filter('pre_wp_mail', static fn(): bool => true);
+$claims = AthleteClaim::instance();
+$subscriber = get_user_by('login', 'archive-subscriber')->ID;
+$reviewer = get_user_by('login', 'archive-verifier')->ID;
+$athletes = [];
+foreach ([1, 2] as $runner) {
+    $athlete = wp_insert_post(['post_type' => 'pausatf_athlete', 'post_status' => 'publish', 'post_title' => 'Claim Fixture'], true);
+    check_import(is_int($athlete) && $athlete > 0, 'Unable to create claim fixture.');
+    $athletes[] = $athlete;
+    check_import($wpdb->insert($wpdb->prefix . 'pausatf_results', [
+        'event_id' => $fixed_id, 'athlete_name' => 'Claim Fixture', 'athlete_id' => $athlete,
+        'place' => 10 + $runner, 'time_seconds' => 1200 + $runner, 'time_display' => '20:0' . $runner,
+        'raw_data' => wp_json_encode(['printed' => 'Claim Fixture', 'place' => 10 + $runner]),
+    ]) === 1, 'Unable to seed namesake result.');
+}
+$claim_rows = static fn(): array => $wpdb->get_results($wpdb->prepare(
+    "SELECT * FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d ORDER BY id", $fixed_id
+), ARRAY_A);
+$originals = $claim_rows();
+wp_set_current_user($subscriber);
+check_import(shortcode_exists('pausatf_claim_form') && shortcode_exists('pausatf_my_results'), 'Claim hooks missing.');
+check_import(!current_user_can(get_post_type_object('pausatf_claim')->cap->edit_posts), 'Subscriber can review claims.');
+$lock = 'pausatf-claims-' . md5((defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->usermeta);
+$writer = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+try {
+    check_import((int) $writer->get_var($writer->prepare('SELECT GET_LOCK(%s, 0)', $lock)) === 1,
+        'Second connection could not acquire claim lock.');
+    check_import(!$claims->submit_claim($subscriber, $athletes[0])['success'], 'A competing claim bypassed the lock.');
+    check_import(!get_posts(['post_type' => 'pausatf_claim', 'post_status' => 'pending']), 'Busy claim left a request.');
+} finally {
+    $writer->close();
+}
+$claim = $claims->submit_claim($subscriber, $athletes[0]);
+check_import(($claim['status'] ?? '') === 'pending_review', 'Claim did not reach review.');
+$claim_id = $claim['claim_id'];
+check_import($claims->submit_claim($subscriber, $athletes[0])['claim_id'] === $claim_id, 'Duplicate pending request.');
+check_import(!$claims->approve_claim($claim_id)['success'], 'Subscriber approved a claim.');
+wp_set_current_user($reviewer);
+check_import(current_user_can(get_post_type_object('pausatf_claim')->cap->edit_posts), 'Reviewer cannot open claim list.');
+$competing = $claims->submit_claim($reviewer, $athletes[0]);
+check_import(($competing['status'] ?? '') === 'pending_review', 'Competing request missing.');
+check_import(add_post_meta($athletes[1], '_pausatf_claimed_by', $subscriber, true)
+    && !$claims->approve_claim($claim_id)['success'], 'An orphan profile link was ignored.');
+delete_post_meta($athletes[1], '_pausatf_claimed_by', $subscriber);
+check_import(add_user_meta($reviewer, '_pausatf_athlete_id', $athletes[0], true)
+    && !$claims->approve_claim($claim_id)['success'], 'An orphan account link was ignored.');
+delete_user_meta($reviewer, '_pausatf_athlete_id', $athletes[0]);
+$hooks = did_action('pausatf_athlete_claimed');
+check_import($claims->approve_claim($claim_id)['success'], 'Review failed.');
+check_import(!$claims->approve_claim($claim_id)['success'] && did_action('pausatf_athlete_claimed') === $hooks + 1,
+    'Approval was applied more than once.');
+check_import(!$claims->approve_claim($competing['claim_id'])['success']
+    && $claims->deny_claim($competing['claim_id'], 'Already linked')['success']
+    && !PublicResults::linked_athlete($reviewer), 'Competing request changed the assigned user.');
+check_import(PublicResults::linked_athlete($subscriber) === $athletes[0], 'Reciprocal ownership missing.');
+wp_set_current_user($subscriber);
+$mine = do_shortcode('[pausatf_my_results]');
+check_import(str_contains($mine, '20:01') && !str_contains($mine, '20:02'), 'Namesake histories mixed.');
+$performance = [
+    'event' => '5K', 'venue_type' => 'road', 'gender' => 'F', 'division_code' => 'Open',
+    'athlete_id' => $athletes[0], 'athlete_name' => 'Claim Fixture',
+];
+foreach ([2025, 2026] as $year) {
+    check_import($wpdb->insert($wpdb->prefix . 'pausatf_rankings', $performance + [
+        'ranking_type' => 'seasonal', 'season_year' => $year, 'rank_position' => 2,
+        'best_performance' => 1201, 'best_performance_display' => '20:01',
+    ]) === 1, 'Could not seed seasonal ranking.');
+}
+foreach (['meet' => 0, 'association' => 1] as $type => $verified) {
+    check_import($wpdb->insert($wpdb->prefix . 'pausatf_records', $performance + [
+        'record_type' => $type, 'verified' => $verified, 'record_date' => '2026-03-21',
+        'performance' => 1201, 'performance_display' => '20:01', 'notes' => 'Review notes',
+    ]) === 1, 'Could not seed record.');
+}
+$dashboard = new AthleteDashboard();
+$summary = $dashboard->get_dashboard_data($athletes[0]);
+check_import(array_map('intval', array_column($summary['rankings'], 'season_year')) === [2025, 2026]
+    && $summary['rankings'][0]['ranking_type'] === 'seasonal'
+    && $summary['rankings'][0]['venue_type'] === 'road', 'Ranking context lost.');
+check_import(array_column($summary['records'], 'record_type') === ['association']
+    && !array_key_exists('notes', $summary['records'][0]), 'Unverified record or review notes returned.');
+$panel = do_shortcode('[pausatf_athlete_dashboard]');
+check_import(str_contains($panel, 'Seasonal · 2025') && str_contains($panel, 'Seasonal · 2026'),
+    'Dashboard did not distinguish seasons.');
+check_import(count($summary['recent_results']) === 1
+    && !$dashboard->get_dashboard_data($athletes[1]), 'Dashboard ignored profile boundaries.');
+check_import($claims->unclaim($subscriber)['success'] && !PublicResults::linked_athlete($subscriber),
+    'Unlink failed.');
+check_import($originals === $claim_rows(), 'Claim changed original results.');
+wp_set_current_user(get_user_by('login', 'archive-producer')->ID);
 
 // The upload form supplies only a filename. A renamed retry has the same bytes.
 $upload = str_replace('Replacement', 'Undated ' . wp_generate_uuid4(), $corrected);
