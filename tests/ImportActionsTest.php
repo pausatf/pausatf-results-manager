@@ -140,7 +140,8 @@ namespace PAUSATF\Results\Tests {
         public function execute_query(string $sql, array $params): bool|object {
             if (str_starts_with($sql, 'SELECT')) {
                 $sources = [];
-                if (str_starts_with($sql, 'SELECT id, raw_data')) {
+                if (str_starts_with($sql, 'SELECT id, raw_data')
+                    || str_starts_with($sql, 'SELECT * FROM `wp_pausatf_results`')) {
                     $sources = array_slice(array_filter($this->results[$params[0]] ?? [],
                         static fn($r) => $r['id'] > $params[1]), 0, 256);
                 }
@@ -1184,6 +1185,124 @@ namespace PAUSATF\Results\Tests {
                 self::assertSame([], $this->db->queries);
                 self::assertSame([], $this->fired('pausatf_results_imported'));
             }
+        }
+
+        public static function road_list_orders(): array {
+            return [['men', 'women'], ['women', 'men'], ['combined', 'women']];
+        }
+
+        #[\PHPUnit\Framework\Attributes\DataProvider('road_list_orders')]
+        public function test_separate_road_lists_never_replace_each_other_or_a_combined_event(string $initial, string $next): void {
+            $html = file_get_contents(__DIR__ . '/fixtures/road-printout.html');
+            $men = str_replace('<pre>', '<h4>MENS RESULTS</h4><pre>', preg_replace('/^ +[13] .*\n/m', '', $html));
+            $women = str_replace('<pre>', '<h4>WOMENS RESULTS</h4><pre>', preg_replace('/^ +2 .*\n/m', '', $html));
+            $importer = new ResultsImporter();
+            $sources = ['men' => $men, 'women' => $women, 'combined' => $html];
+            $first = $sources[$initial];
+            $second = $sources[$next];
+            self::assertFalse($importer->import_from_html($second, ['background' => true])['success']);
+            $created = $importer->import_from_html($first);
+            self::assertTrue($created['success']);
+            $id = $created['event_id'];
+            self::assertSame($initial === 'combined' ? 'publish' : 'draft', get_post_status($id));
+            $this->db->title_date_match = $id;
+            $saved = $this->db->results;
+            $updated = $GLOBALS['pausatf_test_updated_posts'];
+            $options = ['event_id' => $id, 'results_only' => true];
+            foreach ([[], ['event_id' => $id], $options + ['replace' => true]] as $target) {
+                $outcome = $importer->import_from_html($second, $target);
+                self::assertFalse($outcome['success']);
+                self::assertStringContainsString('separate list', $outcome['error']);
+                self::assertSame($saved, $this->db->results);
+                self::assertSame($updated, $GLOBALS['pausatf_test_updated_posts']);
+            }
+            if ($first === $men) {
+                foreach ([
+                    str_replace(' 007', '1519', $women),
+                    str_replace('Mar 23', 'Mar 24', $women),
+                    str_replace('Spring 12K', 'Winter 12K', $women),
+                    str_replace('       3 Bea', '       4 Bea', $women),
+                    str_replace('45:00', '46:00', $women),
+                    str_replace('       1 Ana', '       2 Ana', $women),
+                    str_replace(['1519', '       2 Chris'], ['1520', '       4 Chris'], $men),
+                ] as $conflict) {
+                    self::assertFalse($importer->import_from_html($conflict, $options)['success']);
+                    self::assertSame($saved, $this->db->results);
+                }
+            }
+            if ($first === $women) {
+                $this->db->results[$id][0]['bib'] = '1519';
+                self::assertFalse($importer->import_from_html($second, $options)['success']);
+                $this->db->results[$id][0]['bib'] = '007';
+            }
+            self::assertSame($first !== $html, $importer->import_from_html($second, $options)['success']);
+            self::assertCount(3, $this->db->results[$id]);
+        }
+
+        public function test_road_list_protection_survives_direct_storage_and_heading_changes(): void {
+            $importer = new ResultsImporter();
+            $html = file_get_contents(__DIR__ . '/fixtures/road-printout.html');
+            $id = $importer->import_from_html($html)['event_id'];
+            $saved = $this->db->results;
+            $women = str_replace('       3 Bea', '       2 Bea', preg_replace('/^ +2 Chris.*\n/m', '', $html));
+            $table = '<table><tr><th>Place</th><th>Name</th><th>Time</th></tr>'
+                . '<tr><td>1</td><td>Other Race</td><td>30:00</td></tr></table>';
+            foreach ([$women, str_replace('<pre>', '<h4 class="title">WOMENS RESULTS</h4><hr><pre>', $women),
+                $html . $table, $table . $html] as $report) {
+                self::assertFalse($importer->import_from_html($report, ['event_id' => $id])['success']);
+                self::assertSame($saved, $this->db->results);
+            }
+            $parsed = (new \PAUSATF\Results\Parsers\ParserPre())->parse($women);
+            self::assertCount(2, $parsed->results);
+            $repository = new ResultsRepository();
+            $post = ['ID' => $id, 'post_status' => 'publish'];
+            self::assertTrue(is_wp_error($repository->replace_event_results($post, $parsed, static fn() => null)));
+            unset($post['ID']);
+            self::assertTrue(is_wp_error($repository->replace_event_results($post, $parsed->results, static fn() => null, true)));
+            self::assertCount(1, $GLOBALS['pausatf_test_inserted_posts']);
+            foreach ([true, false] as $replace) {
+                self::assertFalse($repository->store_results($id, $parsed->results, $replace)->is_success());
+                self::assertTrue(is_wp_error($repository->store_upload($id, $parsed->results, $replace, 'html')));
+                self::assertSame($saved, $this->db->results);
+            }
+        }
+
+        public function test_only_the_same_file_can_retry_an_empty_road_draft(): void {
+            $importer = new ResultsImporter();
+            $html = file_get_contents(__DIR__ . '/fixtures/road-printout.html');
+            $women = str_replace('<pre>', '<h4>WOMENS RESULTS</h4><pre>', preg_replace('/^ +2 Chris.*\n/m', '', $html));
+            $this->db->fail_on = 'INSERT';
+            self::assertFalse($importer->import_from_html($women)['success']);
+            self::assertSame('draft', get_post_status(100));
+            $this->db->fail_on = null;
+            $this->db->title_date_match = 100;
+            self::assertFalse($importer->import_from_html(str_replace('Bea', 'Lea', $women))['success']);
+            self::assertEmpty($this->db->results[100] ?? []);
+            self::assertTrue($importer->import_from_html($women)['success']);
+            $saved = $this->db->results;
+            self::assertCount(2, $saved[100]);
+            self::assertFalse($importer->import_from_html($women)['success']);
+            self::assertSame($saved, $this->db->results);
+            self::assertCount(1, $GLOBALS['pausatf_test_inserted_posts']);
+        }
+
+        public function test_incomplete_road_printout_cannot_replace_a_saved_event(): void {
+            $original = $this->existing_results();
+            $options = ['event_id' => 42, 'results_only' => true, 'replace' => true];
+            $html = file_get_contents(__DIR__ . '/fixtures/road-printout.html');
+            $importer = new ResultsImporter();
+            $truncated = preg_replace('/^ +3 Bea.*\n/m', '', $html);
+            self::assertFalse($importer->import_from_html($truncated, $options)['success']);
+            self::assertSame($original, $this->db->results);
+            self::assertSame([], $this->fired('pausatf_results_imported'));
+            $complete = str_replace("\n       3", "\n\f       3", $html);
+            self::assertTrue($importer->import_from_html($complete, $options)['success']);
+            $saved = $this->db->results[42];
+            self::assertSame(2, $saved[2]['division_place']);
+            $raw = json_decode($saved[2]['raw_data'], true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame('AC', $raw['club_or_special']);
+            self::assertSame(2, $raw['sex_place']);
+            self::assertStringStartsWith("\f       3 ", $raw['source_line']);
         }
 
         public function test_late_fixed_width_errors_leave_the_entire_event_intact(): void {

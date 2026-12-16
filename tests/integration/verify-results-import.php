@@ -1036,6 +1036,39 @@ check_import($venue_again['success'] && $venue_again['event_id'] === $venue_firs
     && $wpdb->get_var($wpdb->prepare("SELECT time_display FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d",
         $venue_first['event_id'])) === '16:59', 'A results-only update lost the venue or failed to correct the time.');
 
+// Combine two road printouts in a draft. A replay or a partial replacement must leave the draft intact.
+$road_html = file_get_contents(__DIR__ . '/../fixtures/road-printout.html');
+$road_women = str_replace('<pre>', '<h4 class="title">WOMENS RESULTS</h4><hr><pre>', preg_replace('/^ +2 Chris.*\n/m', '', $road_html));
+$road_men = str_replace(['<pre>', "\n       2"], ['<h4>MENS RESULTS</h4><pre>', "\n\f       2"], preg_replace('/^ +[13] .*\n/m', '', $road_html));
+$road_importer = new ResultsImporter();
+$road_start = $road_importer->import_from_html($road_women, ['event_uid' => 'road-' . wp_generate_uuid4()]);
+check_import($road_start['success'] && get_post_status($road_start['event_id']) === 'draft', 'A separate road list must start in draft.');
+$road_id = $road_start['event_id'];
+$road_target = ['event_id' => $road_id, 'results_only' => true];
+$road_rows = static fn() => $wpdb->get_results($wpdb->prepare(
+    "SELECT id, place, bib, time_seconds, raw_data FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d ORDER BY place", $road_id
+), ARRAY_A);
+$road_initial = $road_rows();
+check_import(count($road_initial) === 2
+    && !$road_importer->import_from_html(str_replace('Mar 23', 'Mar 24', $road_men), $road_target)['success']
+    && $road_rows() === $road_initial, 'A different race changed the draft.');
+wp_update_post(['ID' => $road_id, 'post_status' => 'publish']);
+check_import(get_post_status($road_id) === 'publish' && !$road_importer->import_from_html($road_men, $road_target)['success']
+    && $road_rows() === $road_initial, 'The append changed a published event.');
+wp_update_post(['ID' => $road_id, 'post_status' => 'draft']);
+check_import($road_importer->import_from_html($road_men, $road_target)['success'], 'Could not append the complementary road list.');
+$road_saved = $road_rows();
+check_import(array_column($road_saved, 'bib') === ['007', '1519', '913']
+    && array_map('intval', array_column($road_saved, 'time_seconds')) === [2700, 2700, 3671]
+    && str_starts_with(json_decode($road_saved[1]['raw_data'], true)['source_line'], "\f")
+    && json_decode($road_saved[0]['raw_data'], true)['club_or_special'] === 'Tribute'
+    && get_post_status($road_id) === 'draft' && (int) get_post_meta($road_id, '_pausatf_result_count', true) === 3,
+    'The road draft lost the original printout, times or count.');
+foreach ([false, true] as $road_replace) {
+    check_import(!$road_importer->import_from_html($road_men, $road_target + ['replace' => $road_replace])['success']
+        && $road_rows() === $road_saved, 'A repeated list changed saved road results.');
+}
+
 // Simulate an independent writer after this request has cached the original source.
 $warm_url = 'https://example.test/' . wp_generate_uuid4() . '.html';
 $warm_id = wp_insert_post(['post_title' => 'Warm fixture', 'post_type' => 'pausatf_event', 'post_status' => 'private',

@@ -27,6 +27,12 @@ class ParserPre implements ParserInterface {
     private const ID = 'pre';
     private const DIVISION_HEADER = 'place /total   name                age s town            time    /mile';
 
+    private const ROAD_HEADERS = [
+        'Place Place Place Out Of Club or',
+        "O'All Name Bib Time Sex Div Age Div In Div Pace Special",
+        '----- --------------------------------- ----- -------- ----- ------- --- ----- ------ -------- --------',
+    ];
+
     public function get_priority(): int {
         return self::PRIORITY;
     }
@@ -83,6 +89,14 @@ class ParserPre implements ParserInterface {
                 $text = str_replace(["\r\n", "\r"], "\n", $text);
                 $lines = explode("\n", $text);
                 $this->parse_event_metadata($lines, $results, $block === 1 ? $html : '');
+                if (self::has_road_printout($text)) {
+                    if (count($sections) !== 1) {
+                        throw new \InvalidArgumentException();
+                    }
+                    $before = substr($html, 0, $offset - strlen($start));
+                    $this->road_printout($lines, $before, $results, $line);
+                    continue;
+                }
                 $printed = str_replace("\u{00a0}", ' ', $text);
                 // The pace layout starts with a separate navigation block.
                 if ($positions === null && stripos($html, '/TOTAL') !== false
@@ -127,6 +141,130 @@ class ParserPre implements ParserInterface {
             ));
         }
         return $results;
+    }
+
+    /** @internal Also used to reject mixed HTML and printed reports. */
+    public static function has_road_printout(string $text): bool {
+        // A missing header line must not send this layout through the generic parser.
+        return str_contains($text, self::ROAD_HEADERS[2])
+            || preg_match('/^\h*(?:Place\h+Place\h+Place\h+Out\h+Of|O[\x27’]All\h+Name\h+Bib\h+Time\h+Sex\h+Div\h+Age\h+Div\h+In\h+Div\h+Pace\h+Special)\b/imu', $text) === 1;
+    }
+
+    /** @param list<string> $lines */
+    private function road_printout(array $lines, string $before, ParsedResults $results, int &$line): void {
+        $heading = (string) preg_replace('/<[^>]*>/', "\n", $before);
+        $heading = html_entity_decode($heading, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $heading = str_replace(["\r\n", "\r"], "\n", $heading);
+        if (preg_match_all('~^\h*([A-Za-z]+ \d{1,2}, \d{4})(?: \(Revised Results [\d/]+\))?\h*$~im', $heading, $dates)) {
+            foreach ($dates[1] as $date) {
+                $this->parse_event_metadata([$date], $results, '');
+            }
+        }
+        // Separate lists retain the overall places from the combined race.
+        $listed = null;
+        if (preg_match('~(?:^|\n)\h*((?:WO)?MEN)[\x27’]?S\s+RESULTS\s*$~iuD', $heading, $match)) {
+            $listed = strtoupper($match[1]) === 'WOMEN' ? 'F' : 'M';
+        }
+
+        $header = $last_place = $last_time = 0;
+        $counts = ['M' => 0, 'F' => 0];
+        $totals = $ranks = $bibs = [];
+        $end = false;
+        foreach ($lines as $i => $source) {
+            $line = $i + 1;
+            $label = trim($source, ' ');
+            if ($label === '') {
+                continue;
+            }
+            if ($end) {
+                throw new \InvalidArgumentException();
+            }
+            if ($header < count(self::ROAD_HEADERS)) {
+                $label = preg_replace('/ +/', ' ', $label);
+                if (!$header && preg_match("~^(?:Official Results|Overall Post|[A-Za-z]+ \d{1,2}, \d{4}|Humboldt Redwoods 1/2 Marathon Timing by: It's About Time)$~D", (string) $label)) {
+                    continue;
+                }
+                if ($label !== self::ROAD_HEADERS[$header++]) {
+                    throw new \InvalidArgumentException();
+                }
+                continue;
+            }
+            if ($label === "\x1a") {
+                $end = true;
+                continue;
+            }
+            $row = $this->road_row($source);
+            $band = $row['printed_division'];
+            $bib = (int) $row['bib'];
+            $sex = $row['sex'];
+            $totals[$band] ??= $row['division_total'];
+            $ranks[$band] = ($ranks[$band] ?? 0) + 1;
+            if (isset($bibs[$bib]) || $row['place'] <= $last_place || $row['time_seconds'] < $last_time
+                || ($listed === null ? $row['place'] !== $last_place + 1 : $sex !== $listed)
+                || $row['sex_place'] !== ++$counts[$sex] || $row['sex_place'] > $row['place']
+                || $row['division_total'] !== $totals[$band] || $row['division_place'] !== $ranks[$band]
+                || $ranks[$band] > $totals[$band]) {
+                throw new \InvalidArgumentException();
+            }
+            $last_place = $row['place'];
+            $last_time = $row['time_seconds'];
+            $bibs[$bib] = true;
+            $results->add_result($row);
+        }
+        if (!$last_place || $ranks !== $totals) {
+            throw new \InvalidArgumentException();
+        }
+
+        // A missing heading or contiguous places cannot prove that a one-category list is complete.
+        if (!min($counts)) {
+            $listed = $counts['M'] ? 'M' : 'F';
+            $results->metadata['road_list'] = $listed;
+            $results->add_warning(__('Review both lists and their overall places before publishing this event.', 'pausatf-results'));
+        }
+        $event = $results->event_name !== '' && $results->event_date ? $results->fallback_event_uid([]) : '';
+        foreach ($results->results as $index => $result) {
+            // Keep provenance even when a caller passes only the rows to storage.
+            $results->results[$index]['road_list'] = $listed ?? 'combined';
+            $results->results[$index]['road_event'] = $event;
+        }
+    }
+
+    /** @return array<string,mixed> */
+    private function road_row(string $source): array {
+        // A page break immediately precedes a place. One print run pads a bib
+        // by an extra space. Keep the name field fixed in either case.
+        $text = str_starts_with($source, "\f") ? substr($source, 1) : $source;
+        if (strlen($text) > 256 || preg_match('/[\x00-\x1f]/', $text) || !preg_match(
+            '/^(.{8}) (.{33}) (.{5,6}) (.{8}) (.{5}) (.{7}) (.{3}) (.{5}) (.{6}) (.{8})(?: (.{0,9}))? *$/uD',
+            $text, $cells
+        )) {
+            throw new \InvalidArgumentException();
+        }
+        [, $place, $label, $bib, $time, $rank, $band, $age, $position, $total, $pace] = array_map('trim', $cells);
+        [$name, $town] = array_pad(explode(' / ', $cells[2], 2), 2, null);
+        if (!preg_match('/^([FM]) *(\d{1,2})- *(\d{1,2})$/D', $band, $group)
+            || !preg_match('/\p{L}/u', $name) || str_starts_with($label, '/') || str_contains($label, ':')
+            || !ctype_digit($place) || !ctype_digit($bib) || !ctype_digit($rank) || !ctype_digit($age)
+            || !ctype_digit($position) || !ctype_digit($total) || (int) $total > 65535
+            || (int) $age < (int) $group[2] || (int) $age > (int) $group[3]
+            || !preg_match('/^[\d:]+$/D', $time) || !preg_match('/^[\d:]+$/D', $pace)
+            || !PlacementTime::duration($pace)) {
+            throw new \InvalidArgumentException();
+        }
+        $note = trim($cells[11] ?? '');
+        $row = self::finish($time) + [
+            'place' => (int) $place, 'bib' => $bib, 'athlete_name' => trim($name), 'hometown' => $town === null ? null : trim($town),
+            'sex' => $group[1], 'sex_place' => (int) $rank, 'athlete_age' => (int) $age,
+            'division' => $this->age_to_division((int) $group[2]),
+            'printed_division' => $group[1] . (int) $group[2] . '-' . (int) $group[3],
+            'division_place' => (int) $position, 'division_total' => (int) $total,
+            'pace' => $pace, 'club' => null, 'club_or_special' => $note !== '' ? $note : null,
+            'source_line' => $source,
+        ];
+        if (!ResultFields::valid_result($row)) {
+            throw new \InvalidArgumentException();
+        }
+        return $row;
     }
 
     private static function has_age_tables(string $text): bool {
@@ -292,6 +430,10 @@ class ParserPre implements ParserInterface {
                     throw new \InvalidArgumentException();
                 }
                 $results->event_date = $value;
+            }
+            $timing = stripos($text, 'Timing by:');
+            if ($timing !== false) {
+                $text = $results->event_name === '' ? trim(substr($text, 0, $timing)) : '';
             }
             if (strlen($text) < 60 && strlen($text) > 5
                 && preg_match('/(championship|5k|10k|marathon|half|mile|cross\s*country|xc|\d+\s*mile)/i', $text)) {
