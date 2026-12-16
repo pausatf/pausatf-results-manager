@@ -5,14 +5,21 @@
  * @package PAUSATF\Results
  */
 
+use PAUSATF\Results\Admin\AdminSettings;
 use PAUSATF\Results\FeatureManager;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (!current_user_can('manage_options')) {
+    wp_die(esc_html__('You cannot manage these settings.', 'pausatf-results'), '', ['response' => 403]);
+}
+
+$nonce = is_string($_POST['_wpnonce'] ?? null) ? $_POST['_wpnonce'] : '';
+
 // Handle feature toggles save
-if (isset($_POST['pausatf_save_features']) && wp_verify_nonce($_POST['_wpnonce'] ?? '', 'pausatf_features')) {
+if (isset($_POST['pausatf_save_features']) && wp_verify_nonce($nonce, 'pausatf_features')) {
     $features = $_POST['features'] ?? [];
     $sanitized = [];
 
@@ -31,7 +38,7 @@ if (isset($_POST['pausatf_save_features']) && wp_verify_nonce($_POST['_wpnonce']
 }
 
 // Handle general settings save
-if (isset($_POST['pausatf_save_settings']) && wp_verify_nonce($_POST['_wpnonce'] ?? '', 'pausatf_settings')) {
+if (isset($_POST['pausatf_save_settings']) && wp_verify_nonce($nonce, 'pausatf_settings')) {
     update_option('pausatf_sync_enabled', isset($_POST['sync_enabled']) ? 1 : 0);
     update_option('pausatf_sync_frequency', sanitize_text_field($_POST['sync_frequency'] ?? 'daily'));
     update_option('pausatf_auto_create_athletes', isset($_POST['auto_create_athletes']) ? 1 : 0);
@@ -40,23 +47,9 @@ if (isset($_POST['pausatf_save_settings']) && wp_verify_nonce($_POST['_wpnonce']
     echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__('Settings saved.', 'pausatf-results') . '</p></div>';
 }
 
-// Handle integration settings save
-if (isset($_POST['pausatf_save_integrations']) && wp_verify_nonce($_POST['_wpnonce'] ?? '', 'pausatf_integrations')) {
-    // RunSignUp
-    update_option('pausatf_runsignup_api_key', sanitize_text_field($_POST['runsignup_api_key'] ?? ''));
-    update_option('pausatf_runsignup_api_secret', sanitize_text_field($_POST['runsignup_api_secret'] ?? ''));
-
-    // Athlinks
-    update_option('pausatf_athlinks_api_key', sanitize_text_field($_POST['athlinks_api_key'] ?? ''));
-
-    // USATF
-    update_option('pausatf_usatf_api_key', sanitize_text_field($_POST['usatf_api_key'] ?? ''));
-
-    // Strava
-    update_option('pausatf_strava_client_id', sanitize_text_field($_POST['strava_client_id'] ?? ''));
-    update_option('pausatf_strava_client_secret', sanitize_text_field($_POST['strava_client_secret'] ?? ''));
-
-    echo '<div class="notice notice-success is-dismissible"><p>' . esc_html__('Integration settings saved.', 'pausatf-results') . '</p></div>';
+$notice = null;
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['pausatf_save_integrations'])) {
+    $notice = AdminSettings::save_integrations($_POST);
 }
 
 $sync_enabled = get_option('pausatf_sync_enabled', 0);
@@ -69,21 +62,25 @@ $categories = FeatureManager::get_features_by_category();
 $feature_states = FeatureManager::get_all_states();
 
 // Current tab
-$current_tab = isset($_GET['tab']) ? sanitize_key($_GET['tab']) : 'features';
+$current_tab = is_string($_GET['tab'] ?? null) ? sanitize_key($_GET['tab']) : 'features';
 $tabs = [
     'features' => __('Features', 'pausatf-results'),
     'general' => __('General', 'pausatf-results'),
     'integrations' => __('Integrations', 'pausatf-results'),
     'tools' => __('Tools', 'pausatf-results'),
 ];
+if (!isset($tabs[$current_tab])) {
+    $current_tab = 'features';
+}
 ?>
 
 <div class="wrap pausatf-settings-wrap">
     <h1><?php esc_html_e('PAUSATF Results Settings', 'pausatf-results'); ?></h1>
 
-    <nav class="nav-tab-wrapper">
+    <nav class="nav-tab-wrapper" aria-label="<?php echo esc_attr(__('Results settings', 'pausatf-results')); ?>">
         <?php foreach ($tabs as $tab_id => $tab_label): ?>
             <a href="<?php echo esc_url(add_query_arg('tab', $tab_id)); ?>"
+               <?php if ($current_tab === $tab_id): ?>aria-current="page"<?php endif; ?>
                class="nav-tab <?php echo $current_tab === $tab_id ? 'nav-tab-active' : ''; ?>">
                 <?php echo esc_html($tab_label); ?>
             </a>
@@ -326,164 +323,85 @@ $tabs = [
         </form>
 
     <?php elseif ($current_tab === 'integrations'): ?>
-        <!-- Integrations Settings Tab -->
+        <?php if ($notice): ?>
+            <div id="pausatf-integration-notice" class="notice notice-<?php echo esc_attr($notice['type']); ?>"
+                 role="<?php echo $notice['type'] === 'error' ? 'alert' : 'status'; ?>">
+                <p><?php echo esc_html($notice['message']); ?></p>
+            </div>
+        <?php endif; ?>
+        <?php $groups = AdminSettings::integration_groups(); ?>
+        <?php if (!$groups): ?>
+            <p>
+                <?php esc_html_e('No integrations are currently enabled.', 'pausatf-results'); ?>
+                <a href="<?php echo esc_url(add_query_arg('tab', 'features')); ?>"><?php esc_html_e('Enable integrations in Features', 'pausatf-results'); ?></a>
+            </p>
+        <?php else: ?>
         <form method="post">
             <?php wp_nonce_field('pausatf_integrations'); ?>
-
-            <?php if (FeatureManager::is_enabled('runsignup_integration')): ?>
-            <div class="pausatf-section">
-                <h2>
-                    <span class="dashicons dashicons-migrate"></span>
-                    <?php esc_html_e('RunSignUp', 'pausatf-results'); ?>
-                </h2>
-
-                <table class="form-table">
-                    <tr>
-                        <th><label for="runsignup_api_key"><?php esc_html_e('API Key', 'pausatf-results'); ?></label></th>
-                        <td>
-                            <input type="text" name="runsignup_api_key" id="runsignup_api_key"
-                                   value="<?php echo esc_attr(get_option('pausatf_runsignup_api_key', '')); ?>"
-                                   class="regular-text">
-                        </td>
-                    </tr>
-                    <tr>
-                        <th><label for="runsignup_api_secret"><?php esc_html_e('API Secret', 'pausatf-results'); ?></label></th>
-                        <td>
-                            <input type="password" name="runsignup_api_secret" id="runsignup_api_secret"
-                                   value="<?php echo esc_attr(get_option('pausatf_runsignup_api_secret', '')); ?>"
-                                   class="regular-text">
-                            <p class="description">
-                                <?php
-                                printf(
-                                    esc_html__('Get your API credentials from %s', 'pausatf-results'),
-                                    '<a href="https://runsignup.com/API" target="_blank">RunSignUp API Portal</a>'
-                                );
-                                ?>
-                            </p>
-                        </td>
-                    </tr>
-                </table>
-            </div>
-            <?php endif; ?>
-
-            <?php if (FeatureManager::is_enabled('athlinks_integration')): ?>
-            <div class="pausatf-section">
-                <h2>
-                    <span class="dashicons dashicons-database-import"></span>
-                    <?php esc_html_e('Athlinks', 'pausatf-results'); ?>
-                </h2>
-
-                <table class="form-table">
-                    <tr>
-                        <th><label for="athlinks_api_key"><?php esc_html_e('API Key', 'pausatf-results'); ?></label></th>
-                        <td>
-                            <input type="text" name="athlinks_api_key" id="athlinks_api_key"
-                                   value="<?php echo esc_attr(get_option('pausatf_athlinks_api_key', '')); ?>"
-                                   class="regular-text">
-                            <p class="description">
-                                <?php esc_html_e('Contact Athlinks for API access.', 'pausatf-results'); ?>
-                            </p>
-                        </td>
-                    </tr>
-                </table>
-            </div>
-            <?php endif; ?>
-
-            <?php if (FeatureManager::is_enabled('usatf_verification')): ?>
-            <div class="pausatf-section">
-                <h2>
-                    <span class="dashicons dashicons-yes-alt"></span>
-                    <?php esc_html_e('USATF Membership Verification', 'pausatf-results'); ?>
-                </h2>
-
-                <table class="form-table">
-                    <tr>
-                        <th><label for="usatf_api_key"><?php esc_html_e('API Key', 'pausatf-results'); ?></label></th>
-                        <td>
-                            <input type="text" name="usatf_api_key" id="usatf_api_key"
-                                   value="<?php echo esc_attr(get_option('pausatf_usatf_api_key', '')); ?>"
-                                   class="regular-text">
-                            <p class="description">
-                                <?php esc_html_e('Contact USATF for association API access.', 'pausatf-results'); ?>
-                            </p>
-                        </td>
-                    </tr>
-                </table>
-            </div>
-            <?php endif; ?>
-
-            <?php if (FeatureManager::is_enabled('strava_sync')): ?>
-            <div class="pausatf-section">
-                <h2>
-                    <span class="dashicons dashicons-share"></span>
-                    <?php esc_html_e('Strava', 'pausatf-results'); ?>
-                </h2>
-
-                <table class="form-table">
-                    <tr>
-                        <th><label for="strava_client_id"><?php esc_html_e('Client ID', 'pausatf-results'); ?></label></th>
-                        <td>
-                            <input type="text" name="strava_client_id" id="strava_client_id"
-                                   value="<?php echo esc_attr(get_option('pausatf_strava_client_id', '')); ?>"
-                                   class="regular-text">
-                        </td>
-                    </tr>
-                    <tr>
-                        <th><label for="strava_client_secret"><?php esc_html_e('Client Secret', 'pausatf-results'); ?></label></th>
-                        <td>
-                            <input type="password" name="strava_client_secret" id="strava_client_secret"
-                                   value="<?php echo esc_attr(get_option('pausatf_strava_client_secret', '')); ?>"
-                                   class="regular-text">
-                            <p class="description">
-                                <?php
-                                printf(
-                                    esc_html__('Create an app at %s', 'pausatf-results'),
-                                    '<a href="https://www.strava.com/settings/api" target="_blank">Strava API Settings</a>'
-                                );
-                                ?>
-                            </p>
-                            <p class="description">
-                                <?php
-                                printf(
-                                    esc_html__('Callback URL: %s', 'pausatf-results'),
-                                    '<code>' . esc_html(home_url('/pausatf-strava-callback')) . '</code>'
-                                );
-                                ?>
-                            </p>
-                        </td>
-                    </tr>
-                </table>
-            </div>
-            <?php endif; ?>
-
-            <?php
-            // Check if any integration is enabled
-            $any_integration_enabled = FeatureManager::is_enabled('runsignup_integration')
-                || FeatureManager::is_enabled('athlinks_integration')
-                || FeatureManager::is_enabled('usatf_verification')
-                || FeatureManager::is_enabled('strava_sync');
-
-            if (!$any_integration_enabled):
-            ?>
-            <div class="pausatf-section">
-                <p class="description">
-                    <?php
-                    printf(
-                        esc_html__('No integrations are currently enabled. Enable integrations in the %sFeatures%s tab.', 'pausatf-results'),
-                        '<a href="' . esc_url(add_query_arg('tab', 'features')) . '">',
-                        '</a>'
-                    );
-                    ?>
-                </p>
-            </div>
-            <?php else: ?>
+            <p id="pausatf-integration-help"><?php esc_html_e('Leave a field blank to keep its saved value. To remove a value, leave the field blank and select Remove.', 'pausatf-results'); ?></p>
+            <?php foreach ($groups as $id => $group): ?>
+                <div class="pausatf-section">
+                    <h2>
+                        <span class="dashicons <?php echo esc_attr($group['icon']); ?>" aria-hidden="true"></span>
+                        <?php echo esc_html($group['name']); ?>
+                    </h2>
+                    <?php if ($id === 'runsignup_integration'): ?>
+                        <p><a href="https://runsignup.com/API"><?php esc_html_e('RunSignUp API Portal', 'pausatf-results'); ?></a></p>
+                    <?php elseif ($id === 'athlinks_integration'): ?>
+                        <p><?php esc_html_e('Contact Athlinks for API access.', 'pausatf-results'); ?></p>
+                    <?php elseif ($id === 'usatf_verification'): ?>
+                        <p><?php esc_html_e('Contact USATF for association API access.', 'pausatf-results'); ?></p>
+                    <?php elseif ($id === 'strava_sync'): ?>
+                        <p><a href="https://www.strava.com/settings/api"><?php esc_html_e('Strava API Settings', 'pausatf-results'); ?></a></p>
+                        <p>
+                            <?php esc_html_e('Callback URL', 'pausatf-results'); ?>
+                            <code><?php echo esc_html(admin_url('admin-ajax.php?action=pausatf_strava_callback')); ?></code>
+                        </p>
+                    <?php endif; ?>
+                    <input type="hidden" name="pausatf_revision[<?php echo esc_attr($id); ?>]"
+                           value="<?php echo esc_attr(AdminSettings::integration_revision($group['fields'])); ?>">
+                    <table class="form-table" role="presentation">
+                        <?php foreach ($group['fields'] as $field => $label): ?>
+                            <?php
+                            $saved = get_option('pausatf_' . $field, '');
+                            $invalid = ($notice['field'] ?? null) === $field;
+                            $description = $field . '-status pausatf-integration-help' . ($invalid ? ' pausatf-integration-notice' : '');
+                            ?>
+                            <tr>
+                                <th>
+                                    <label for="<?php echo esc_attr($field); ?>">
+                                        <?php echo esc_html($label); ?>
+                                        <span class="screen-reader-text"><?php echo esc_html($group['name']); ?></span>
+                                    </label>
+                                </th>
+                                <td>
+                                    <input type="password" autocomplete="new-password" class="regular-text"
+                                           name="<?php echo esc_attr($field); ?>" id="<?php echo esc_attr($field); ?>"
+                                           <?php if ($invalid): ?>aria-invalid="true"<?php endif; ?>
+                                           aria-describedby="<?php echo esc_attr($description); ?>">
+                                    <span id="<?php echo esc_attr($field); ?>-status">
+                                        <?php echo $saved !== '' ? esc_html__('Saved', 'pausatf-results') : esc_html__('Not saved', 'pausatf-results'); ?>
+                                    </span>
+                                    <?php if ($saved !== ''): ?>
+                                        <label>
+                                            <input type="checkbox" name="pausatf_remove[<?php echo esc_attr($field); ?>]" value="1">
+                                            <?php esc_html_e('Remove', 'pausatf-results'); ?>
+                                            <span class="screen-reader-text"><?php echo esc_html($group['name'] . ' ' . $label); ?></span>
+                                        </label>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </table>
+                </div>
+            <?php endforeach; ?>
             <p class="submit">
                 <button type="submit" name="pausatf_save_integrations" class="button button-primary">
                     <?php esc_html_e('Save Integration Settings', 'pausatf-results'); ?>
                 </button>
             </p>
-            <?php endif; ?>
         </form>
+        <?php endif; ?>
 
     <?php elseif ($current_tab === 'tools'): ?>
         <!-- Tools Tab -->

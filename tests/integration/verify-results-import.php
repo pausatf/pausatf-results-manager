@@ -2,6 +2,8 @@
 /** Run only in the fresh WordPress fixture created by wordpress-bootstrap.php. */
 declare(strict_types=1);
 
+use PAUSATF\Results\Admin\AdminSettings;
+use PAUSATF\Results\Integrations\USATFVerification;
 use PAUSATF\Results\ResultsImporter;
 use PAUSATF\Results\AthleteClaim;
 use PAUSATF\Results\AthleteDashboard;
@@ -850,6 +852,84 @@ $after = $wpdb->get_col($wpdb->prepare(
 ));
 check_import($stopped['created'] === 0 && count($stopped['errors']) === 1 && $after === [(string) $winner, null],
     'Bulk publication missed a competing assignment or left partial links.');
+
+// Verify the option names and slashing against WordPress and the real client without making a provider request.
+require_once PAUSATF_RESULTS_DIR . 'admin/class-admin-settings.php';
+require_once PAUSATF_RESULTS_DIR . 'includes/integrations/class-usatf-verification.php';
+check_import(get_option('pausatf_usatf_api_key') === false && get_option('pausatf_usatf_api_secret') === false,
+    'Expected an empty provider fixture.');
+$enable_usatf = static fn() => ['usatf_verification' => true, 'runsignup_integration' => false];
+add_filter('pre_option_pausatf_features', $enable_usatf);
+$administrator = get_current_user_id();
+try {
+    $fields = AdminSettings::integration_groups()['usatf_verification']['fields'];
+    $key = bin2hex(random_bytes(16));
+    $secret = bin2hex(random_bytes(16)) . "%21+/'\\=";
+    $submission = wp_slash([
+        'pausatf_revision' => ['usatf_verification' => AdminSettings::integration_revision($fields)],
+        'usatf_api_key' => $key,
+        'usatf_api_secret' => $secret,
+    ]);
+    wp_set_current_user($subscriber);
+    $denied = AdminSettings::save_integrations(['_wpnonce' => wp_create_nonce('pausatf_integrations')] + $submission);
+    check_import($denied['type'] === 'error' && get_option('pausatf_usatf_api_key') === false
+        && get_option('pausatf_usatf_api_secret') === false, 'Subscriber changed provider settings.');
+    wp_set_current_user($administrator);
+    $nonce = wp_create_nonce('pausatf_integrations');
+    $settings_lock = 'pausatf-options-' . substr(hash('sha256', DB_NAME . ':' . $wpdb->options), 0, 48);
+    $writer = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+    try {
+        check_import((int) $writer->get_var($writer->prepare('SELECT GET_LOCK(%s, 0)', $settings_lock)) === 1,
+            'Could not simulate a competing settings save.');
+        $busy = AdminSettings::save_integrations(['_wpnonce' => $nonce] + $submission);
+        check_import($busy['type'] === 'error' && get_option('pausatf_usatf_api_key') === false,
+            'A concurrent save changed the provider.');
+    } finally {
+        $writer->get_var($writer->prepare('SELECT RELEASE_LOCK(%s)', $settings_lock));
+        $writer->close();
+    }
+    $result = AdminSettings::save_integrations(['_wpnonce' => $nonce] + $submission);
+    check_import($result['type'] === 'success' && (new USATFVerification())->is_configured()
+        && get_option('pausatf_usatf_api_secret') === $secret, 'Provider settings did not reach the client intact.');
+    $unchanged = AdminSettings::save_integrations([
+        '_wpnonce' => $nonce,
+        'pausatf_revision' => ['usatf_verification' => AdminSettings::integration_revision($fields)],
+        'usatf_api_key' => '',
+        'usatf_api_secret' => '',
+    ]);
+    check_import($unchanged['type'] === 'info' && get_option('pausatf_usatf_api_key') === $key
+        && get_option('pausatf_usatf_api_secret') === $secret, 'Blank submission changed saved credentials.');
+    // Another request has committed since WordPress cached the key for this request.
+    $revision = AdminSettings::integration_revision($fields);
+    $key = bin2hex(random_bytes(16));
+    $writer = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+    try {
+        check_import($writer->update($wpdb->options, ['option_value' => $key], ['option_name' => 'pausatf_usatf_api_key']) === 1,
+            'Could not simulate a completed settings save.');
+    } finally {
+        $writer->close();
+    }
+    $stale = AdminSettings::save_integrations([
+        '_wpnonce' => $nonce,
+        'pausatf_revision' => ['usatf_verification' => $revision],
+        'pausatf_remove' => ['usatf_api_secret' => '1'],
+    ]);
+    check_import($stale['type'] === 'error' && get_option('pausatf_usatf_api_secret') === $secret
+        && get_option('pausatf_usatf_api_key') === $key, 'The settings form relied on stale option values.');
+
+    $result = AdminSettings::save_integrations([
+        '_wpnonce' => $nonce,
+        'pausatf_revision' => ['usatf_verification' => AdminSettings::integration_revision($fields)],
+        'pausatf_remove' => ['usatf_api_secret' => '1'],
+    ]);
+    check_import($result['type'] === 'success' && !(new USATFVerification())->is_configured()
+        && get_option('pausatf_usatf_api_key') === $key, 'Provider removal affected the wrong option.');
+} finally {
+    wp_set_current_user($administrator);
+    remove_filter('pre_option_pausatf_features', $enable_usatf);
+    delete_option('pausatf_usatf_api_key');
+    delete_option('pausatf_usatf_api_secret');
+}
 
 // The upload form supplies only a filename. A renamed retry has the same bytes.
 $upload = str_replace('Replacement', 'Undated ' . wp_generate_uuid4(), $corrected);
