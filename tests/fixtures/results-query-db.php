@@ -3,6 +3,7 @@
 namespace PAUSATF\Results\Tests;
 
 final class PublicResultsWpdb {
+    public string $last_error = '';
     public int $queries = 0;
     public string $last_query = '';
     public string $prefix = 'wp_';
@@ -28,6 +29,9 @@ final class PublicResultsWpdb {
     public function get_results(string $sql, $mode = 'OBJECT'): array {
         ++$this->queries;
         $this->last_query = $sql;
+        if ($this->last_error !== '') {
+            return [];
+        }
         return $this->db->query($sql)->fetchAll($mode === ARRAY_A ? \PDO::FETCH_ASSOC : \PDO::FETCH_OBJ);
     }
 

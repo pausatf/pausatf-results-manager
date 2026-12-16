@@ -52,7 +52,7 @@ class Certificates {
         // Only published events yield certificates; never leak results for
         // draft/private/pending events via enumerable result_id.
         $result = $this->load_result($result_id);
-        if (!$result || !$this->event_is_public($result)) {
+        if (!$result) {
             return false;
         }
 
@@ -72,14 +72,9 @@ class Certificates {
             return $cached;
         }
 
-        // Get event details
-        $event_date = EventDate::get((int) $result['event_id']);
-        $event_location = get_post_meta($result['event_id'], '_pausatf_event_location', true);
-
-        // Generate HTML for certificate
         $html = $this->render_certificate_html($result, $template, [
-            'event_date' => $event_date,
-            'event_location' => $event_location,
+            'event_date' => $result['event_date'],
+            'event_location' => $result['event_location'],
         ]);
 
         // Convert to PDF using available library
@@ -257,7 +252,7 @@ class Certificates {
                     <div class="seal">PA-USATF<br>Official</div>
                     <div class="date">
                         <?php echo esc_html($meta['event_location']); ?><br>
-                        <?php echo esc_html(date('F j, Y', strtotime($meta['event_date']))); ?>
+                        <?php echo esc_html($this->display_date($meta['event_date'])); ?>
                     </div>
                 </div>
             </div>
@@ -276,7 +271,7 @@ class Certificates {
      */
     public function generate_share_card(int $result_id, string $platform = 'instagram'): string|false {
         $result = $this->load_result($result_id);
-        if (!$result || !$this->event_is_public($result)) {
+        if (!$result) {
             return false;
         }
 
@@ -291,12 +286,9 @@ class Certificates {
         // Get dimensions for platform (get_platform_dimensions allowlists via match)
         $dimensions = $this->get_platform_dimensions($platform);
 
-        // Get event details
-        $event_date = EventDate::get((int) $result['event_id']);
-
         // Create image using GD
         return $this->create_share_image($result, $dimensions, [
-            'event_date' => $event_date,
+            'event_date' => $result['event_date'],
             'platform' => $platform,
             'version' => $version,
         ]);
@@ -350,7 +342,7 @@ class Certificates {
         $this->draw_centered_text($image, $result['event_name'], $font_bold, 48, $white, $center_x, 150);
 
         // Date
-        $date_text = date('F j, Y', strtotime($meta['event_date']));
+        $date_text = $this->display_date($meta['event_date']);
         $this->draw_centered_text($image, $date_text, $font_regular, 24, $light_blue, $center_x, 210);
 
         // Athlete name
@@ -551,27 +543,17 @@ class Certificates {
      * Get share URL for result
      */
     public function get_share_url(int $result_id, string $platform): string {
-        $result_url = add_query_arg([
-            'result' => $result_id,
-        ], home_url('/results/'));
+        $result = $this->load_result($result_id);
+        return $result ? $this->share_url($result, $platform) : '';
+    }
 
-        global $wpdb;
-        $result = $wpdb->get_row($wpdb->prepare(
-            "SELECT r.*, p.post_title as event_name
-             FROM {$wpdb->prefix}pausatf_results r
-             INNER JOIN {$wpdb->posts} p ON r.event_id = p.ID
-             WHERE r.id = %d",
-            $result_id
-        ));
-
-        if (!$result) {
-            return '';
-        }
+    private function share_url(array $result, string $platform): string {
+        $result_url = add_query_arg(['result' => $result['id']], home_url('/results/'));
 
         $text = sprintf(
             "I finished %s in %s! %s #PAUSATF",
-            $result->event_name,
-            $result->time_display,
+            $result['event_name'],
+            $result['time_display'],
             $result_url
         );
 
@@ -581,7 +563,7 @@ class Certificates {
             'linkedin' => 'https://www.linkedin.com/shareArticle?' . http_build_query([
                 'mini' => 'true',
                 'url' => $result_url,
-                'title' => $result->event_name . ' Results',
+                'title' => $result['event_name'] . ' Results',
             ]),
             default => $result_url,
         };
@@ -595,7 +577,7 @@ class Certificates {
      */
     private function artifact_filename(string $kind, int $result_id, string $variant, string $version, string $ext): string {
         $variant = sanitize_key($variant);
-        // Version (result updated_at) is part of the signed key, so corrected
+        // The result and event version is part of the signed key, so corrected
         // results produce a new filename and never serve a stale artifact.
         $sig = substr(hash_hmac('sha256', "{$kind}-{$result_id}-{$variant}-{$version}", wp_salt('auth')), 0, 32);
         return "{$kind}-{$result_id}-{$variant}-{$sig}.{$ext}";
@@ -609,12 +591,19 @@ class Certificates {
         global $wpdb;
         $table = $wpdb->prefix . 'pausatf_results';
         $row = $wpdb->get_row($wpdb->prepare(
-            "SELECT r.*, p.post_status AS event_status, p.post_password AS event_password, p.post_title AS event_name
-             FROM {$table} r INNER JOIN {$wpdb->posts} p ON r.event_id = p.ID
+            "SELECT r.*, p.post_title AS event_name
+             FROM {$table} r " . PublicResults::event_join() . "
              WHERE r.id = %d",
             $result_id
         ), ARRAY_A);
-        return $row ?: null;
+        if (!$row) {
+            return null;
+        }
+
+        // Hash and render the same snapshot, including calendar-only corrections.
+        $row['event_date'] = EventDate::get((int) $row['event_id']);
+        $row['event_location'] = PublicResults::linked_data_location((int) $row['event_id']);
+        return $row;
     }
 
     /**
@@ -626,13 +615,19 @@ class Certificates {
         return substr(md5((string) wp_json_encode($row)), 0, 16);
     }
 
-    /**
-     * A result is publicly downloadable only when its event is published and
-     * not password-protected.
-     */
-    private function event_is_public(array $result): bool {
-        return ($result['event_status'] ?? '') === 'publish'
-            && ($result['event_password'] ?? '') === '';
+    /** A missing or nonstandard historical date must never turn into 1 January 1970. */
+    private function display_date(string $day): string {
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $day, new \DateTimeZone('UTC'));
+        return $date && $date->format('Y-m-d') === $day ? $date->format('F j, Y') : $day;
+    }
+
+    /** Preserve numeric shortcode arguments without coercing malformed IDs. */
+    private static function result_id(mixed $value): int {
+        if (!is_int($value) && !is_string($value)) {
+            return 0;
+        }
+        $digits = ltrim((string) $value, '0');
+        return ctype_digit($digits) && (string) (int) $digits === $digits ? (int) $digits : 0;
     }
 
     /**
@@ -694,7 +689,7 @@ class Certificates {
             static fn($dir) => $dir !== false && str_starts_with($real_file, $dir . DIRECTORY_SEPARATOR)
         );
         if (!$inside) {
-            wp_die('Not found', '', ['response' => 404]);
+            wp_die(esc_html__('Not found.', 'pausatf-results'), '', ['response' => 404]);
         }
         $extension = pathinfo($real_file, PATHINFO_EXTENSION);
         $type = match ($extension) {
@@ -716,25 +711,25 @@ class Certificates {
      * but hardened: published results only, cached, rate-limited on miss.
      */
     public function ajax_generate_certificate(): void {
-        $result_id = (int) ($_GET['result_id'] ?? 0);
-        $template = sanitize_key((string) ($_GET['template'] ?? 'finisher'));
+        $result_id = self::result_id($_GET['result_id'] ?? 0);
+        $template = is_string($_GET['template'] ?? null) ? sanitize_key($_GET['template']) : 'finisher';
         if (!isset(self::TEMPLATES[$template])) {
             $template = 'finisher';
         }
         $result = $result_id ? $this->load_result($result_id) : null;
-        if (!$result || !$this->event_is_public($result)) {
-            wp_die('Not found', '', ['response' => 404]);
+        if (!$result) {
+            wp_die(esc_html__('Not found.', 'pausatf-results'), '', ['response' => 404]);
         }
         $version = $this->row_version($result);
 
         $cached = $this->cached_path($this->artifact_filename('certificate', $result_id, $template, $version, 'pdf'));
         if ($cached === null && !$this->generation_allowed()) {
-            wp_die('Too many requests. Please try again shortly.', '', ['response' => 429]);
+            wp_die(esc_html__('Too many requests. Please try again shortly.', 'pausatf-results'), '', ['response' => 429]);
         }
 
         $filepath = $cached ?? $this->generate_certificate($result_id, $template);
         if (!$filepath || !file_exists($filepath)) {
-            wp_die('Not found', '', ['response' => 404]);
+            wp_die(esc_html__('Not found.', 'pausatf-results'), '', ['response' => 404]);
         }
         $this->serve_file($filepath, 'attachment');
     }
@@ -743,27 +738,27 @@ class Certificates {
      * AJAX handler for share card generation. Same hardening as certificates.
      */
     public function ajax_generate_share_card(): void {
-        $result_id = (int) ($_GET['result_id'] ?? 0);
-        $platform = sanitize_key((string) ($_GET['platform'] ?? 'instagram'));
+        $result_id = self::result_id($_GET['result_id'] ?? 0);
+        $platform = is_string($_GET['platform'] ?? null) ? sanitize_key($_GET['platform']) : 'instagram';
         $known = ['instagram', 'instagram_story', 'twitter', 'facebook', 'linkedin'];
         if (!in_array($platform, $known, true)) {
             $platform = 'instagram';
         }
         $result = $result_id ? $this->load_result($result_id) : null;
-        if (!$result || !$this->event_is_public($result)) {
-            wp_die('Not found', '', ['response' => 404]);
+        if (!$result) {
+            wp_die(esc_html__('Not found.', 'pausatf-results'), '', ['response' => 404]);
         }
         $version = $this->row_version($result);
 
         // Serve the cached card if present; only rate-limit real generation.
         $cached = $this->cached_path($this->artifact_filename('share-card', $result_id, $platform, $version, 'png'));
         if ($cached === null && !$this->generation_allowed()) {
-            wp_die('Too many requests. Please try again shortly.', '', ['response' => 429]);
+            wp_die(esc_html__('Too many requests. Please try again shortly.', 'pausatf-results'), '', ['response' => 429]);
         }
 
         $filepath = $cached ?? $this->generate_share_card($result_id, $platform);
         if (!$filepath || !file_exists($filepath)) {
-            wp_die('Not found', '', ['response' => 404]);
+            wp_die(esc_html__('Not found.', 'pausatf-results'), '', ['response' => 404]);
         }
         $this->serve_file($filepath, 'inline');
     }
@@ -775,16 +770,18 @@ class Certificates {
         $atts = shortcode_atts([
             'result_id' => 0,
             'template' => 'finisher',
-            'text' => 'Download Certificate',
+            'text' => __('Download Certificate', 'pausatf-results'),
         ], $atts);
 
-        if (!$atts['result_id']) {
+        $result_id = self::result_id($atts['result_id']);
+        $result = $result_id ? $this->load_result($result_id) : null;
+        if (!$result) {
             return '';
         }
 
         $url = add_query_arg([
             'action' => 'pausatf_generate_certificate',
-            'result_id' => $atts['result_id'],
+            'result_id' => $result_id,
             'template' => $atts['template'],
         ], admin_url('admin-ajax.php'));
 
@@ -803,30 +800,32 @@ class Certificates {
             'result_id' => 0,
         ], $atts);
 
-        if (!$atts['result_id']) {
+        $result_id = self::result_id($atts['result_id']);
+        $result = $result_id ? $this->load_result($result_id) : null;
+        if (!$result) {
             return '';
         }
 
         $share_card_url = add_query_arg([
             'action' => 'pausatf_generate_share_card',
-            'result_id' => $atts['result_id'],
+            'result_id' => $result_id,
             'platform' => 'instagram',
         ], admin_url('admin-ajax.php'));
 
         ob_start();
         ?>
         <div class="pausatf-share-buttons">
-            <a href="<?php echo esc_url($this->get_share_url($atts['result_id'], 'twitter')); ?>"
+            <a href="<?php echo esc_url($this->share_url($result, 'twitter')); ?>"
                class="share-btn twitter" target="_blank" rel="noopener">
-                Share on Twitter
+                <?php esc_html_e('Share on Twitter', 'pausatf-results'); ?>
             </a>
-            <a href="<?php echo esc_url($this->get_share_url($atts['result_id'], 'facebook')); ?>"
+            <a href="<?php echo esc_url($this->share_url($result, 'facebook')); ?>"
                class="share-btn facebook" target="_blank" rel="noopener">
-                Share on Facebook
+                <?php esc_html_e('Share on Facebook', 'pausatf-results'); ?>
             </a>
             <a href="<?php echo esc_url($share_card_url); ?>"
                class="share-btn instagram" download>
-                Download for Instagram
+                <?php esc_html_e('Download for Instagram', 'pausatf-results'); ?>
             </a>
         </div>
         <?php
