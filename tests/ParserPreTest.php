@@ -142,6 +142,104 @@ HTML;
         self::assertSame(explode("\n", rtrim($text, "\n")), array_column($results->results, 'source_line'));
     }
 
+    public function testRoadPrintoutKeepsPageBreaksAndSeparatePlaces(): void
+    {
+        $html = file_get_contents(__DIR__ . '/fixtures/road-printout.html');
+        $html = str_replace(["\n       2", ' 1519', '</pre>'], ["\n\f       2", '  1519', "\x1a\n</pre>"], $html);
+        $parsed = $this->parser->parse($html);
+        self::assertSame([], $parsed->errors);
+        self::assertSame('Spring 12K', $parsed->event_name);
+        self::assertSame('2003-03-23', $parsed->event_date);
+        self::assertSame([1, 2, 3], array_column($parsed->results, 'place'));
+        self::assertSame([1, 1, 2], array_column($parsed->results, 'sex_place'));
+        self::assertSame([1, 1, 2], array_column($parsed->results, 'division_place'));
+        self::assertSame([2, 1, 2], array_column($parsed->results, 'division_total'));
+        self::assertSame(['007', '1519', '913'], array_column($parsed->results, 'bib'));
+        self::assertSame([2700, 2700, 3671], array_column($parsed->results, 'time_seconds'));
+        [$first, $second, $last] = $parsed->results;
+        self::assertSame('Ana Ríos', $first['athlete_name']);
+        self::assertSame('Oakland, CA', $first['hometown']);
+        self::assertSame('Tribute', $first['club_or_special']);
+        self::assertNull($first['club']);
+        self::assertNull($second['hometown']);
+        self::assertStringStartsWith("\f       2 ", $second['source_line']);
+        self::assertSame('F40-44', $last['printed_division']);
+        self::assertSame('Masters 40+', $last['division']);
+        self::assertSame('8:13', $last['pace']);
+    }
+
+    public function testRoadHeadersDatesAndOrdinaryOverallReports(): void
+    {
+        $html = file_get_contents(__DIR__ . '/fixtures/road-printout.html');
+        $noHeaders = preg_replace("/^ +(?:Place|O'All).*\n/m", '', $html);
+        self::assertNotEmpty($this->parser->parse($noHeaders)->errors);
+        foreach (["\r", "\r\n"] as $newline) {
+            $report = str_replace("\n", $newline, str_replace('<hr>', "\n<hr>", $html));
+            self::assertSame('2003-03-23', $this->parser->parse($report)->event_date);
+        }
+        $ordinary = $this->parser->parse("<pre>O'All Name Bib Time\n1 Test Runner 003 22:34</pre>");
+        self::assertSame(['Test Runner'], array_column($ordinary->results, 'athlete_name'));
+        $plain = $this->parser->parse("<pre>Place Name Bib Time Sex Div Age Div Place\n1 Ace Runner 123 02:00 1 M20-24 24 1</pre>");
+        self::assertSame(['Ace Runner'], array_column($plain->results, 'athlete_name'));
+        $overall = $this->parser->parse("<pre>Spring 5K Timing by: Local Timers\nO'All Name Bib Time Sex Div Age Div Place\n1 Ace Runner 123 02:00 1 M20-24 24 1</pre>");
+        self::assertSame('Spring 5K', $overall->event_name);
+        self::assertSame(['Ace Runner'], array_column($overall->results, 'athlete_name'));
+        $vendor = "Humboldt Redwoods 1/2 Marathon Timing by: It's About Time";
+        $printed = str_replace(['Spring 12K', '<pre>'], ['Redwoods Half Marathon', "<pre>$vendor"], $html);
+        self::assertSame('Redwoods Half Marathon', $this->parser->parse($printed)->event_name);
+    }
+
+    public function testRoadPrintoutRequiresAnExplicitMatchingHeadingForGaps(): void
+    {
+        $html = file_get_contents(__DIR__ . '/fixtures/road-printout.html');
+        $women = preg_replace('/^ +2 Chris.*\n/m', '', $html);
+        foreach (['', '<h4>MENS RESULTS</h4>', '<h4 class="title">MENS RESULTS</h4><hr>'] as $heading) {
+            self::assertNotEmpty($this->parser->parse(str_replace('<pre>', $heading . '<pre>', $women))->errors);
+        }
+        $parsed = $this->parser->parse(str_replace('<pre>', '<h4>WOMENS RESULTS</h4><pre>', $women));
+        self::assertSame([1, 3], array_column($parsed->results, 'place'));
+        $styled = '<h4 align="center">WOMEN&rsquo;S RESULTS</h4><br>';
+        $variant = $this->parser->parse(str_replace('<pre>', $styled . '<pre>', $women));
+        self::assertSame($parsed->results, $variant->results);
+        self::assertSame('F', $variant->metadata['road_list']);
+        $unlabelled = $this->parser->parse(str_replace('       3 Bea', '       2 Bea', $women));
+        self::assertSame('F', $unlabelled->metadata['road_list']);
+        self::assertNotEmpty($unlabelled->warnings);
+    }
+
+    public function testSplitRoadTitlesRequireTheSameRaceAndDistance(): void
+    {
+        $html = file_get_contents(__DIR__ . '/fixtures/road-printout.html');
+        $page = str_replace(['<title>Spring 12K</title>', 'h3>'], ['<title>12K Mens Results - 2003</title>', 'h1>'], $html);
+        $men = str_replace('<pre>', '<h4>MENS RESULTS</h4><pre>', preg_replace('/^ +[13] .*\n/m', '', $page));
+        $women = str_replace(['<pre>', 'Mens Results'], ['<h4>WOMENS RESULTS</h4><pre>', 'Womens Results'], preg_replace('/^ +2 .*\n/m', '', $page));
+        $race = $this->parser->parse($men);
+        self::assertSame('Spring 12K', $race->event_name);
+        $key = $race->results[0]['road_event'];
+        self::assertNotEmpty($key);
+        self::assertSame($key, $this->parser->parse($women)->results[0]['road_event']);
+        foreach (['Spring 12K' => 'Winter 12K', '12K Womens' => '10K Womens', '<h1>' => '<h1>Other</h1><h1>'] as $from => $to) {
+            $other = $this->parser->parse(str_replace($from, $to, $women));
+            self::assertNotSame($key, $other->results[0]['road_event']);
+        }
+    }
+
+    public function testDamagedRoadPrintoutsReturnNoPartialResults(): void
+    {
+        $html = file_get_contents(__DIR__ . '/fixtures/road-printout.html');
+        foreach ([
+            ['Ana Ríos', '        '], ['Out Of', ''], ["O'All", 'Place'], ['----- ---', '---- ---'], ['  913', '  007'], ['  913', '    7'],
+            ["\n       3", "\n       2"], ['2 F 40', '3 F 40'], ['43     2', '43     1'],
+            ['43     2      2', '43     2      3'], ['F 40-44', 'F 45-49'], ['1:01:11', '  44:59'],
+            ['8:13', '8:61'], ['Chris Lee', "Chris\fLee"], ['Chris Lee', '         '],
+            ["\n       3", "\n\x1a\n       3"], ['</pre>', '</pre><pre>1 Other Athlete 44:11</pre>'],
+        ] as [$from, $to]) {
+            $parsed = $this->parser->parse(str_replace($from, $to, $html));
+            self::assertNotEmpty($parsed->errors, $from);
+            self::assertSame([], $parsed->results);
+        }
+    }
+
     private static function ageTables(): string
     {
         $heading = "PLACE NAME                AGE CLUB                           HOMETOWN           ST TIME\n"

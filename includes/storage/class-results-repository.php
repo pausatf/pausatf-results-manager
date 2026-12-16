@@ -75,7 +75,10 @@ class ResultsRepository {
             return $existing_id;
         }
 
-        $status = $existing_id ? self::replacement_status($existing_id) : 'publish';
+        if ($existing_id && isset($parsed->metadata['road_list'])) {
+            return new \WP_Error('separate_road_list', self::road_error());
+        }
+        $status = $existing_id ? self::replacement_status($existing_id) : (isset($parsed->metadata['road_list']) ? 'draft' : 'publish');
         if (is_wp_error($status)) {
             return $status;
         }
@@ -172,6 +175,18 @@ class ResultsRepository {
         if ($new_only && isset($post['ID'])) {
             return new \WP_Error('existing_event', __('Background imports require a new event.', 'pausatf-results'));
         }
+        $parsed = $source instanceof ParsedResults;
+        $rows = $parsed ? $source->results : $source;
+        $separate = array_any($rows, static fn($row) => in_array($row['road_list'] ?? null, ['M', 'F'], true));
+        if ($separate) {
+            // Retry the original file only. The transaction also requires a draft with no rows.
+            $digest = $parsed ? ($source->metadata['html_sha256'] ?? '') : '';
+            if (!$parsed || $new_only || (isset($post['ID']) && ($digest === ''
+                || $digest !== get_post_meta($post['ID'], '_pausatf_import_html_sha256', true)))) {
+                return new \WP_Error('separate_road_list', self::road_error());
+            }
+            $post['post_status'] = 'draft';
+        }
         $event_id = $post['ID'] ?? wp_insert_post(['post_status' => 'draft'] + $post, true);
         if (is_wp_error($event_id)) {
             return $event_id;
@@ -181,13 +196,12 @@ class ResultsRepository {
             return isset($post['ID']) ? ImportLocks::busy() : ImportLocks::interrupted($event_id);
         }
 
-        $parsed = $source instanceof ParsedResults;
         $hytek = $parsed && ($source->metadata['source'] ?? '') === 'hytek';
         // An insert hook can populate the new draft before its ID reaches us.
         // Never delete rows written during that interval.
-        $fresh = $new_only || ($locks && !isset($post['ID']));
+        $fresh = $new_only || $separate || ($locks && !isset($post['ID']));
         $batch = $this->write_batch(
-            $event_id, $parsed ? $source->results : $source, !$fresh, $parsed, hytek: $hytek, new: $fresh, locks: $locks
+            $event_id, $rows, !$fresh, $parsed, hytek: $hytek, new: $fresh, locks: $locks
         );
         if (!$batch->is_success()) {
             return new \WP_Error('results_storage_failed', $batch->errors[0]['message']);
@@ -217,7 +231,14 @@ class ResultsRepository {
             $can_update = get_post_type($event_id) === 'pausatf_event' && get_post_status($event_id) === $post['post_status'];
             unset($update['post_status']);
         }
-        $updated = $can_update ? wp_update_post($update, true) : false;
+        // The inserted draft already has its metadata. Never publish a standalone list.
+        if ($separate && !$can_update) {
+            return ImportLocks::interrupted($event_id);
+        }
+        $updated = $can_update ? $event_id : false;
+        if ($can_update && !$separate) {
+            $updated = wp_update_post($update, true);
+        }
         if ($locks && !$locks->owned()) {
             return ImportLocks::interrupted($event_id);
         }
@@ -369,6 +390,20 @@ class ResultsRepository {
                 $batch->failed_records++;
                 $batch->add_error((int) $index, __('Missing athlete name.', 'pausatf-results'));
                 return $batch;
+            }
+            if (isset($result['road_list']) && !$new) {
+                $list = $result['road_list'];
+                if (($replace && $list !== 'combined') || (!$replace && $digest === null)) {
+                    $batch->add_error((int) $index, self::road_error());
+                    return $batch;
+                }
+                if (!$replace) {
+                    $identified['road-count'] = $batch->total_records;
+                    $identified['road-list:' . $list] = 1;
+                    $identified['road-event:' . $result['road_event']] = 1;
+                    $identified['road-place:' . $result['place']] = $result['time_seconds'];
+                    $identified['road-bib:' . (int) $result['bib']] = 1;
+                }
             }
             $row = $parsed ? $this->parsed_row($event_id, $result) : $this->canonical_row($event_id, $result);
             if ($row['raw_data'] === false || strlen($row['raw_data']) > 65535) {
@@ -710,7 +745,10 @@ class ResultsRepository {
         object $db, int $event_id, ?string $digest, array $identified, bool $new, ?ImportAthleteMatches $matches
     ): void {
         $check_links = $matches?->needs_append_check() ?? false;
-        foreach ($this->event_rows($db, $event_id, $check_links) as $row) {
+        $separate = isset($identified['road-list:M']) || isset($identified['road-list:F']);
+        $road = $separate || isset($identified['road-list:combined']);
+        $existing = 0;
+        foreach ($this->event_rows($db, $event_id, $check_links || $road) as $row) {
             if ($check_links) {
                 $matches?->existing_result($row);
             }
@@ -723,6 +761,10 @@ class ResultsRepository {
             if (is_string($raw['source_line'] ?? null) && is_string($raw['sex'] ?? null)
                 && isset($identified[ResultFields::printout_key($raw['source_line'], $raw['sex'])])) {
                 throw new RepeatedUploadResult();
+            }
+            if ($road) {
+                self::match_road_row($identified, $row, $raw);
+                ++$existing;
             }
             if (isset($raw['bib'], $raw['place']) && is_scalar($raw['bib']) && is_scalar($raw['place'])
                 && isset($identified[ResultFields::pre_identity($raw)])) {
@@ -754,6 +796,39 @@ class ResultsRepository {
                 throw new RepeatedUploadResult();
             }
         }
+        if ($separate) {
+            $last = 0;
+            for ($place = 1; $place <= $existing + $identified['road-count']; ++$place) {
+                $seconds = $identified['road-place:' . $place] ?? null;
+                if (!$existing || $seconds === null || $seconds < $last) {
+                    throw new IncompatibleRoadList();
+                }
+                $last = $seconds;
+            }
+        }
+    }
+
+    private static function road_error(): string {
+        return __('A separate list cannot replace event results. Append the matching list with the same title and date, or use a combined report.', 'pausatf-results');
+    }
+
+    /**
+     * Only join complementary lists from the same report. Recheck corrected
+     * places, bibs, categories and times while the event is locked.
+     * @param array<string,int> $identified
+     * @param array<string,mixed> $row
+     */
+    private static function match_road_row(array &$identified, array $row, mixed $raw): void {
+        $other = isset($identified['road-list:M']) ? 'F' : 'M';
+        if (isset($identified['road-list:combined']) || ($raw['road_list'] ?? null) !== $other
+            || empty($raw['road_event']) || !isset($identified['road-event:' . $raw['road_event']])
+            || ($row['sex'] ?? null) !== $other || (int) $row['place'] !== $raw['place']
+            || (string) $row['bib'] !== $raw['bib'] || (int) $row['time_seconds'] !== $raw['time_seconds']
+            || isset($identified['road-place:' . $row['place']]) || isset($identified['road-bib:' . (int) $row['bib']])) {
+            throw new IncompatibleRoadList();
+        }
+        $identified['road-place:' . $row['place']] = (int) $row['time_seconds'];
+        $identified['road-bib:' . (int) $row['bib']] = 1;
     }
 
     /**
@@ -892,7 +967,7 @@ class ResultsRepository {
                     throw new \RuntimeException();
                 }
                 $changes = $this->write_count($connection, $event_id);
-            }, $director, $new);
+            }, $director, $new || isset($identified['road-list:M']) || isset($identified['road-list:F']));
             $batch->inserted_records = $batch->total_records;
         } catch (\Throwable $error) {
             $this->record_write_failure($batch, $error, $index);
@@ -928,6 +1003,7 @@ class ResultsRepository {
         $batch->add_error($index, match (true) {
             $error instanceof AthleteDirectoryChanged => __('Athlete profiles changed. Retry the import.', 'pausatf-results'),
             $error instanceof ActiveResultCorrection => __('Review active corrections before replacing results.', 'pausatf-results'),
+            $error instanceof IncompatibleRoadList => self::road_error(),
             $error instanceof RepeatedUploadResult => __('This file or an identified result has already been imported. Review the event before retrying.', 'pausatf-results'),
             default => __('Could not confirm the results were saved. Check the event before retrying.', 'pausatf-results'),
         });
@@ -1714,6 +1790,7 @@ class ResultsRepository {
 }
 
 final class RepeatedUploadResult extends \RuntimeException {}
+final class IncompatibleRoadList extends \RuntimeException {}
 
 /**
  * Storage result data structure

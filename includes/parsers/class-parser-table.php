@@ -14,6 +14,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-parser-pre.php';
+
 /**
  * Parser for HTML table formatted results
  */
@@ -53,8 +55,9 @@ class ParserTable implements ParserInterface {
             for ($i = 1; $i < count($blocks); $i += 2) {
                 $text = strip_tags((string) preg_replace('~<br\b[^>]*>~i', "\n", $blocks[$i]));
                 $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5 | ENT_SUBSTITUTE, 'UTF-8');
-                if (preg_match('~\b(?:DIV\h+PL\h+PACE|PLACE\h+/TOTAL|PLACE\h+NAME\h+AGE\h+CLUB\h+HOMETOWN\h+ST\h+TIME)\b~iu', $text) !== 0) {
-                    $results->add_error(__('Separate the printed division report from the HTML tables before importing.', 'pausatf-results'));
+                if (ParserPre::has_road_printout(str_replace("\r", "\n", $text))
+                    || preg_match('~\b(?:DIV\h+PL\h+PACE|PLACE\h+/TOTAL|PLACE\h+NAME\h+AGE\h+CLUB\h+HOMETOWN\h+ST\h+TIME)\b~iu', $text) !== 0) {
+                    $results->add_error(__('Separate the printed report from the HTML tables before importing.', 'pausatf-results'));
                     return $results;
                 }
             }
