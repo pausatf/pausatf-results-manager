@@ -1223,13 +1223,128 @@ class ResultsRepository {
     public function get_import_history(int $limit = 50, int $offset = 0): array {
         global $wpdb;
 
-        return $wpdb->get_results($wpdb->prepare(
+        $history = $this->read_import_rows($wpdb->prepare(
             "SELECT * FROM {$this->imports_table}
-             ORDER BY created_at DESC
+             ORDER BY created_at DESC, id DESC
              LIMIT %d OFFSET %d",
             $limit,
             $offset
-        ), ARRAY_A);
+        ));
+        return is_array($history) ? $history : [];
+    }
+
+    /**
+     * Show the latest entry per URL within one status. The repair-era schema has
+     * no event_id or parser. Keep the indexed equality as well as exact path case.
+     *
+     * @return array{rows: list<array<string,mixed>>, older: int, newer: int}|\WP_Error
+     */
+    public function review_sources(string $status, int $cursor = 0, bool $newer = false): array|\WP_Error {
+        global $wpdb;
+        $direction = $newer ? 'ASC' : 'DESC';
+        $boundary = $cursor > 0 ? $wpdb->prepare($newer ? 'AND i.id > %d' : 'AND i.id < %d', $cursor) : '';
+        $rows = $this->read_import_rows($wpdb->prepare(
+            "SELECT i.id, i.source_url, i.created_at, i.records_imported
+             FROM {$this->imports_table} i
+             WHERE i.status = %s AND i.source_url <> '' {$boundary}
+               AND NOT EXISTS (
+                   SELECT 1 FROM {$this->imports_table} later
+                   WHERE later.source_url = i.source_url AND later.status = i.status AND later.id > i.id
+                     AND HEX(later.source_url) = HEX(i.source_url)
+               )
+             ORDER BY i.id {$direction} LIMIT 21",
+            $status
+        ));
+        if ($rows instanceof \WP_Error) {
+            return $rows;
+        }
+        $more = count($rows) > 20;
+        $rows = array_slice($rows, 0, 20);
+        if ($newer) {
+            $rows = array_reverse($rows);
+        }
+        return [
+            'rows' => $rows,
+            'older' => $rows && ($newer ? $cursor : $more) ? (int) end($rows)['id'] : 0,
+            'newer' => $rows && ($newer ? $more : $cursor) ? (int) $rows[0]['id'] : 0,
+        ];
+    }
+
+    /** @return array<string, mixed>|null|\WP_Error */
+    public function review_import(int $id): array|null|\WP_Error {
+        global $wpdb;
+        $rows = $this->read_import_rows($wpdb->prepare(
+            "SELECT id, source_url, status, records_imported FROM {$this->imports_table}
+             WHERE id = %d AND status IN ('completed', 'failed', 'pending')", $id
+        ));
+        return $rows instanceof \WP_Error ? $rows : ($rows[0] ?? null);
+    }
+
+    /** @return list<array<string, mixed>>|\WP_Error */
+    private function read_import_rows(string $sql): array|\WP_Error {
+        global $wpdb;
+        $rows = $wpdb->get_results($sql, ARRAY_A);
+        if (!is_array($rows) || $wpdb->last_error !== '') {
+            return new \WP_Error('review_failed', __('Could not read the stored data. Try again.', 'pausatf-results'));
+        }
+        return $rows;
+    }
+
+    /**
+     * Count unmatched performances in both directions, preserving repeated ties.
+     * A URL must identify one visible event. Neither name nor date is an identifier.
+     *
+     * @return array{live_only: int, source_only: int}|null|\WP_Error
+     */
+    public function compare_source(string $url, ParsedResults $source): array|null|\WP_Error {
+        global $wpdb;
+        // Select the event and its rows in one statement. Separate ID pages can
+        // mix two committed versions when an import replaces rows during review.
+        $rows = $this->read_import_rows($wpdb->prepare(
+            "SELECT r.id, r.athlete_name, r.bib, r.division, r.place, r.time_display, r.club
+             FROM (
+                 SELECT MIN(p.ID) AS event_id FROM {$wpdb->posts} p
+                 JOIN {$wpdb->postmeta} m ON p.ID = m.post_id
+                 WHERE p.post_type = 'pausatf_event' AND m.meta_key = '_pausatf_source_url'
+                   AND m.meta_value = %s AND HEX(m.meta_value) = HEX(%s)
+                 HAVING COUNT(DISTINCT p.ID) = 1
+                    AND MIN(CASE WHEN p.post_status = 'publish' AND LENGTH(p.post_password) = 0 THEN 1 ELSE 0 END) = 1
+             ) matched LEFT JOIN {$this->results_table} r ON r.event_id = matched.event_id",
+            $url, $url
+        ));
+        if ($rows instanceof \WP_Error) {
+            return $rows;
+        }
+        if (!$rows) {
+            return null;
+        }
+        $remaining = [];
+        foreach ($source->results as $row) {
+            $key = self::performance_key($row);
+            $remaining[$key] = ($remaining[$key] ?? 0) + 1;
+        }
+        $live_only = 0;
+        foreach ($rows as $row) {
+            if ($row['id'] === null) {
+                continue; // Unique published event with no results yet.
+            }
+            $key = self::performance_key($row);
+            if (!empty($remaining[$key])) {
+                --$remaining[$key];
+            } else {
+                ++$live_only;
+            }
+        }
+        return ['live_only' => $live_only, 'source_only' => array_sum($remaining)];
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function performance_key(array $row): string {
+        $fields = [];
+        foreach (['athlete_name', 'bib', 'division', 'place', 'time_display', 'club'] as $field) {
+            $fields[] = (string) ($row[$field] ?? '');
+        }
+        return hash('sha256', serialize($fields));
     }
 
     // ===== Validation/Sanitization Helpers =====

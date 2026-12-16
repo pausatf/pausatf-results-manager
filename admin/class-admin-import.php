@@ -8,6 +8,7 @@
 namespace PAUSATF\Results\Admin;
 
 use PAUSATF\Results\ResultsImporter;
+use PAUSATF\Results\Storage\ResultsRepository;
 
 if (!defined('ABSPATH')) {
     exit;
@@ -21,6 +22,69 @@ class AdminImport {
     public const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
     public const ALLOWED_EXTENSIONS = ['html', 'htm'];
+
+    /** @return array<string, string> */
+    public static function review_filters(): array {
+        return [
+            'completed' => __('Completed', 'pausatf-results'),
+            'failed' => __('Failed', 'pausatf-results'),
+            'pending' => __('Pending', 'pausatf-results'),
+        ];
+    }
+
+    /** History can include uploads and third-party URLs. Never request those automatically. */
+    public static function review_path(string $url): ?string {
+        if (!str_starts_with($url, PAUSATF_LEGACY_SOURCE_URL)) {
+            return null;
+        }
+        $path = substr($url, strlen(PAUSATF_LEGACY_SOURCE_URL));
+        $decoded = rawurldecode($path);
+        if (!preg_match('~^[0-9]{4}/.+\.html?$~iD', $path)
+            || preg_match('~(?:/\.\.?/|//|[:?#%\\\\\x00-\x1F\x7F])~', $decoded)) {
+            return null;
+        }
+        return $path;
+    }
+
+    /**
+     * Resolve the ID server-side for both the ordinary form and the page checker.
+     * Never trust a URL or a previous count supplied by the browser.
+     *
+     * @return array{success:bool, message:string}
+     */
+    public static function check_source(mixed $id): array {
+        if (!current_user_can('manage_options') || !is_string($id) || (string) (int) $id !== $id || (int) $id < 1) {
+            return ['success' => false, 'message' => __('Select an import to review.', 'pausatf-results')];
+        }
+
+        $repository = new ResultsRepository();
+        $entry = $repository->review_import((int) $id);
+        if ($entry instanceof \WP_Error) {
+            return ['success' => false, 'message' => $entry->get_error_message()];
+        }
+        if (!$entry || self::review_path($entry['source_url']) === null) {
+            return ['success' => false, 'message' => __('This import has no eligible PAUSATF results page.', 'pausatf-results')];
+        }
+        $preview = (new ResultsImporter())->preview_from_url($entry['source_url'], self::MAX_UPLOAD_BYTES);
+        if (!$preview['success']) {
+            return ['success' => false, 'message' => $preview['error']];
+        }
+        $parsed = $preview['parsed'];
+        $comparison = $repository->compare_source($entry['source_url'], $parsed);
+        if ($comparison instanceof \WP_Error) {
+            return ['success' => false, 'message' => $comparison->get_error_message()];
+        }
+        /* translators: 1: Parsed result count. 2: Parser warning count. */
+        $message = sprintf(__('Source rows: %1$d. Warnings: %2$d.', 'pausatf-results'), count($parsed->results), count($parsed->warnings));
+        if ($comparison === null) {
+            $message .= ' ' . __('No unique public event for comparison.', 'pausatf-results');
+        } else {
+            /* translators: 1: Source performances absent from live results. 2: Live performances absent from source. */
+            $message .= ' ' . sprintf(__('Source only: %1$d. Live only: %2$d.', 'pausatf-results'),
+                $comparison['source_only'], $comparison['live_only']);
+        }
+        return ['success' => true, 'message' => $message];
+    }
 
     /**
      * Import one uploaded HTML results page through the same parsers as a URL import.

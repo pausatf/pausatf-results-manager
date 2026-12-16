@@ -5,6 +5,9 @@
  * @package PAUSATF\Results
  */
 
+use PAUSATF\Results\Admin\AdminImport;
+use PAUSATF\Results\ResultsImporter;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -17,39 +20,57 @@ $current_year = (int) wp_date('Y');
 $verified = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && is_string($_POST['_wpnonce'] ?? null)
     && wp_verify_nonce($_POST['_wpnonce'], 'pausatf_import');
 
-// Handle form submissions
+// Submit only one operation at a time, including the read-only checks.
 $message = '';
-$message_type = '';
-
-if (isset($_POST['pausatf_import_url']) && $verified) {
-    $url = esc_url_raw($_POST['import_url'] ?? '');
-
-    if ($url) {
-        $importer = new \PAUSATF\Results\ResultsImporter();
-        $result = $importer->import_from_url($url);
-
+$message_type = 'error';
+$analysis = null;
+$input_url = $_POST['import_url'] ?? $_POST['analyze_url'] ?? '';
+$url = is_string($input_url) ? trim(wp_unslash($input_url)) : '';
+$actions = array_intersect_key($_POST, array_flip([
+    'pausatf_import_url', 'pausatf_analyze_url', 'pausatf_batch_import', 'pausatf_upload_file', 'pausatf_check_source',
+]));
+$action = count($actions) === 1 && $verified ? array_key_first($actions) : null;
+if ($actions && !$action) {
+    $message = __('Could not verify this request. Reload the page and try again.', 'pausatf-results');
+} elseif ($action === 'pausatf_import_url' || $action === 'pausatf_analyze_url') {
+    if (!preg_match('~^https?://~i', $url) || strlen($url) > 500 || preg_match('/[\x00-\x20\x7f]/', $url)
+        || parse_url($url, PHP_URL_USER) !== null || !parse_url($url, PHP_URL_HOST)) {
+        $message = __('Enter a complete HTTP or HTTPS results URL.', 'pausatf-results');
+    } elseif ($action === 'pausatf_analyze_url') {
+        $preview = (new ResultsImporter())->preview_from_url($url, AdminImport::MAX_UPLOAD_BYTES);
+        $analysis = $preview['analysis'] ?? null;
+        if ($preview['success']) {
+            /* translators: %d: Number of parsed results. */
+            $message = sprintf(__('Preview found %d results. Nothing was imported.', 'pausatf-results'), count($preview['parsed']->results));
+            $message_type = 'info';
+        } else {
+            $message = $preview['error'];
+        }
+    } else {
+        $result = (new ResultsImporter())->import_from_url($url);
         if ($result['success']) {
             $message = sprintf(
-                __('Successfully imported %d results from "%s"', 'pausatf-results'),
+                /* translators: 1: Result count. 2: Event title. */
+                __('Successfully imported %1$d results from "%2$s".', 'pausatf-results'),
                 $result['records_imported'],
-                $result['event_name'] ?? 'Unknown Event'
+                $result['event_name'] ?? __('Unknown Event', 'pausatf-results')
             );
             $message_type = 'success';
         } else {
-            $message = __('Import failed: ', 'pausatf-results') . ($result['error'] ?? 'Unknown error');
-            $message_type = 'error';
+            $message = __('Import failed: ', 'pausatf-results') . ($result['error'] ?? __('Unknown error', 'pausatf-results'));
         }
     }
+} elseif ($action === 'pausatf_check_source') {
+    $check = AdminImport::check_source($_POST['pausatf_check_source']);
+    $message = $check['message'];
+    $message_type = $check['success'] ? 'info' : 'error';
 }
 
 // The same year argument identifies a queued job in WP-Cron.
-if (isset($_POST['pausatf_batch_import'])) {
+if ($action === 'pausatf_batch_import') {
     $raw_year = $_POST['batch_year'] ?? null;
     $year = is_string($raw_year) && preg_match('/^[0-9]{4}$/D', $raw_year) ? (int) $raw_year : 0;
-    $message_type = 'error';
-    if (!$verified) {
-        $message = __('Could not verify this request. Reload the page and try again.', 'pausatf-results');
-    } elseif ($year < 1994 || $year > $current_year) {
+    if ($year < 1994 || $year > $current_year) {
         $message = __('Select a listed year for the batch import.', 'pausatf-results');
     } elseif (wp_next_scheduled('pausatf_batch_import', [$year])) {
         $message = __('A batch import is already queued for that year.', 'pausatf-results');
@@ -65,7 +86,7 @@ if (isset($_POST['pausatf_batch_import'])) {
 }
 
 // Handle HTML file upload
-if (isset($_POST['pausatf_upload_file']) && $verified) {
+if ($action === 'pausatf_upload_file') {
     $uploaded = $_FILES['results_file'] ?? [];
     if (($uploaded['error'] ?? null) === UPLOAD_ERR_OK && !is_uploaded_file($uploaded['tmp_name'] ?? '')) {
         $result = ['success' => false, 'error' => __('No file was uploaded.', 'pausatf-results')];
@@ -87,21 +108,6 @@ if (isset($_POST['pausatf_upload_file']) && $verified) {
     }
 }
 
-// Handle URL analysis
-$analysis = null;
-if (isset($_POST['pausatf_analyze_url']) && $verified) {
-    $url = esc_url_raw($_POST['analyze_url'] ?? '');
-
-    if ($url) {
-        $response = wp_remote_get($url, ['timeout' => 15]);
-
-        if (!is_wp_error($response)) {
-            $html = wp_remote_retrieve_body($response);
-            $importer = new \PAUSATF\Results\ResultsImporter();
-            $analysis = $importer->get_detector()->analyze($html);
-        }
-    }
-}
 ?>
 
 <div class="wrap">
@@ -112,6 +118,14 @@ if (isset($_POST['pausatf_analyze_url']) && $verified) {
              role="<?php echo $message_type === 'error' ? 'alert' : 'status'; ?>">
             <p><?php echo esc_html($message); ?></p>
         </div>
+    <?php endif; ?>
+
+    <?php if (isset($_GET['review'])) : ?>
+        <?php require __DIR__ . '/import-review.php'; ?>
+    <?php else : ?>
+        <p><a href="<?php echo esc_url(admin_url('admin.php?page=pausatf-results-import&review=completed')); ?>">
+            <?php esc_html_e('Review import sources', 'pausatf-results'); ?>
+        </a></p>
     <?php endif; ?>
 
     <div class="pausatf-import-container">
@@ -129,7 +143,8 @@ if (isset($_POST['pausatf_analyze_url']) && $verified) {
                     <tr>
                         <th><label for="import_url"><?php esc_html_e('Results URL', 'pausatf-results'); ?></label></th>
                         <td>
-                            <input type="url" name="import_url" id="import_url" class="regular-text"
+                            <input type="url" name="import_url" id="import_url" class="regular-text" required maxlength="500"
+                                   value="<?php echo esc_attr($action === 'pausatf_analyze_url' ? $url : ''); ?>"
                                    placeholder="https://www.pausatf.org/data/2024/XCChamps2024pa.html">
                             <p class="description">
                                 <?php esc_html_e('Example: https://www.pausatf.org/data/2024/XCChamps2024pa.html', 'pausatf-results'); ?>
@@ -154,23 +169,23 @@ if (isset($_POST['pausatf_analyze_url']) && $verified) {
                     <table class="widefat">
                         <tr>
                             <th scope="row"><strong><?php esc_html_e('Selected Parser', 'pausatf-results'); ?></strong></th>
-                            <td><?php echo esc_html($analysis['selected_parser'] ?? 'None'); ?></td>
+                            <td><?php echo esc_html($analysis['selected_parser'] ?? __('None', 'pausatf-results')); ?></td>
                         </tr>
                         <tr>
                             <th scope="row"><strong><?php esc_html_e('Has HTML Tables', 'pausatf-results'); ?></strong></th>
-                            <td><?php echo $analysis['has_tables'] ? '&#10004;' : '&#10006;'; ?></td>
+                            <td><?php echo $analysis['has_tables'] ? esc_html__('Yes', 'pausatf-results') : esc_html__('No', 'pausatf-results'); ?></td>
                         </tr>
                         <tr>
                             <th scope="row"><strong><?php esc_html_e('Has PRE Tags', 'pausatf-results'); ?></strong></th>
-                            <td><?php echo $analysis['has_pre'] ? '&#10004;' : '&#10006;'; ?></td>
+                            <td><?php echo $analysis['has_pre'] ? esc_html__('Yes', 'pausatf-results') : esc_html__('No', 'pausatf-results'); ?></td>
                         </tr>
                         <tr>
                             <th scope="row"><strong><?php esc_html_e('MS Word HTML', 'pausatf-results'); ?></strong></th>
-                            <td><?php echo $analysis['is_word_html'] ? '&#10004;' : '&#10006;'; ?></td>
+                            <td><?php echo $analysis['is_word_html'] ? esc_html__('Yes', 'pausatf-results') : esc_html__('No', 'pausatf-results'); ?></td>
                         </tr>
                         <tr>
                             <th scope="row"><strong><?php esc_html_e('Estimated Year', 'pausatf-results'); ?></strong></th>
-                            <td><?php echo esc_html($analysis['estimated_year'] ?? 'Unknown'); ?></td>
+                            <td><?php echo esc_html((string) ($analysis['estimated_year'] ?? __('Unknown', 'pausatf-results'))); ?></td>
                         </tr>
                     </table>
                 </div>

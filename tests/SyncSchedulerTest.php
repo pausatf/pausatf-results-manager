@@ -28,6 +28,11 @@ namespace {
             return ['response' => ['code' => 503], 'body' => ''];
         }
     }
+    if (!function_exists('wp_safe_remote_get')) {
+        function wp_safe_remote_get($url, $args = []) {
+            return wp_remote_get($url, $args);
+        }
+    }
     if (!function_exists('is_wp_error')) {
         function is_wp_error($thing) {
             return false;

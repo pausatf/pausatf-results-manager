@@ -39,22 +39,9 @@ class ResultsImporter {
         $import_id = $this->log_import_start($url);
 
         try {
-            // Fetch HTML
-            $response = wp_remote_get($url, [
-                'timeout' => 30,
-            ]);
-
-            if (is_wp_error($response)) {
-                throw new \Exception('Failed to fetch URL: ' . $response->get_error_message());
-            }
-
-            if (wp_remote_retrieve_response_code($response) !== 200) {
-                throw new \Exception(__('The results page did not return HTTP 200.', 'pausatf-results'));
-            }
-            $html = wp_remote_retrieve_body($response);
-
-            if (empty($html)) {
-                throw new \Exception('Empty response from URL');
+            $html = $this->fetch_html($url);
+            if ($html instanceof \WP_Error) {
+                throw new \RuntimeException($html->get_error_message());
             }
 
             // Parse and import
@@ -81,21 +68,51 @@ class ResultsImporter {
         }
     }
 
+    /** A preview reads at most one byte beyond its limit to detect a truncated page. */
+    private function fetch_html(string $url, ?int $limit = null): string|\WP_Error {
+        $args = ['timeout' => 30];
+        if ($limit !== null) {
+            $args['limit_response_size'] = $limit + 1;
+            $args['redirection'] = 0;
+        }
+        $response = wp_safe_remote_get($url, $args);
+        if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
+            return new \WP_Error('fetch_failed', __('Could not retrieve the results page. Check the URL and try again.', 'pausatf-results'));
+        }
+        $html = wp_remote_retrieve_body($response);
+        if ($html === '' || ($limit !== null && strlen($html) > $limit)) {
+            return new \WP_Error('invalid_body', __('The results page is empty or too large to check.', 'pausatf-results'));
+        }
+        return $html;
+    }
+
     /**
-     * Import results from HTML content
+     * Parse without logging an import, creating an event or firing import hooks.
      *
-     * @param string $html HTML content
-     * @param array  $options Import options
-     * @return array Import result
+     * @return array<string, mixed>
      */
-    public function import_from_html(string $html, array $options = []): array {
+    public function preview_from_url(string $url, int $limit): array {
+        $html = $this->fetch_html($url, $limit);
+        if ($html instanceof \WP_Error) {
+            return ['success' => false, 'error' => $html->get_error_message()];
+        }
+        $result = $this->parse_html($html, ['source_url' => $url]);
+        $result['analysis'] ??= $this->detector->analyze($html);
+        return $result;
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     * @return array<string, mixed>
+     */
+    private function parse_html(string $html, array $options): array {
         // Detect parser
         $parser = $this->detector->detect($html);
 
         if (!$parser) {
             return [
                 'success' => false,
-                'error' => 'No suitable parser found for this HTML format',
+                'error' => __('No suitable parser found for this HTML format.', 'pausatf-results'),
                 'analysis' => $this->detector->analyze($html),
             ];
         }
@@ -116,6 +133,23 @@ class ResultsImporter {
         if (!$parsed->results) {
             return ['success' => false, 'error' => __('No result rows were found.', 'pausatf-results')];
         }
+
+        return ['success' => true, 'parsed' => $parsed, 'parser' => $parser->get_id()];
+    }
+
+    /**
+     * Import results from HTML content
+     *
+     * @param string $html HTML content
+     * @param array  $options Import options
+     * @return array Import result
+     */
+    public function import_from_html(string $html, array $options = []): array {
+        $result = $this->parse_html($html, $options);
+        if (!$result['success']) {
+            return $result;
+        }
+        $parsed = $result['parsed'];
 
         if (!empty($options['background']) && (!empty($options['results_only']) || !self::complete_background_results($parsed))) {
             return ['success' => false, 'error' => __('Review the event date, finish times and result rows before importing this page.', 'pausatf-results')];
@@ -160,7 +194,7 @@ class ResultsImporter {
             'records_imported' => count($parsed->results),
             'divisions' => $parsed->divisions,
             'warnings' => $parsed->warnings,
-            'parser' => $parser->get_id(),
+            'parser' => $result['parser'],
             'event_name' => $parsed->event_name,
             'event_date' => $parsed->event_date,
         ];
@@ -574,14 +608,7 @@ class ResultsImporter {
      * Get import history
      */
     public function get_import_history(int $limit = 50): array {
-        global $wpdb;
-
-        return $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$wpdb->prefix}pausatf_imports
-             ORDER BY created_at DESC
-             LIMIT %d",
-            $limit
-        ), ARRAY_A);
+        return (new ResultsRepository())->get_import_history($limit);
     }
 
     /**

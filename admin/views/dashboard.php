@@ -5,6 +5,8 @@
  * @package PAUSATF\Results
  */
 
+use PAUSATF\Results\Storage\ResultsRepository;
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -15,10 +17,7 @@ global $wpdb;
 $events_count = wp_count_posts('pausatf_event')->publish ?? 0;
 $athletes_count = wp_count_posts('pausatf_athlete')->publish ?? 0;
 $results_count = $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}pausatf_results");
-$recent_imports = $wpdb->get_results(
-    "SELECT * FROM {$wpdb->prefix}pausatf_imports ORDER BY created_at DESC LIMIT 10",
-    ARRAY_A
-);
+$recent_imports = (new ResultsRepository())->get_import_history(10);
 ?>
 
 <div class="wrap">
@@ -72,6 +71,9 @@ $recent_imports = $wpdb->get_results(
         <div class="pausatf-section">
             <h2><?php esc_html_e('Recent Imports', 'pausatf-results'); ?></h2>
 
+            <p><a href="<?php echo esc_url(admin_url('admin.php?page=pausatf-results-import&review=completed')); ?>">
+                <?php esc_html_e('Review import sources', 'pausatf-results'); ?>
+            </a></p>
             <?php if (empty($recent_imports)) : ?>
                 <p><?php esc_html_e('No imports yet. Use the Import page to add results.', 'pausatf-results'); ?></p>
             <?php else : ?>

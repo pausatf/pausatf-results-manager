@@ -413,14 +413,13 @@ if (!isset($tabs[$current_tab])) {
                     </td>
                 </tr>
                 <tr>
-                    <th><?php esc_html_e('Re-parse Events', 'pausatf-results'); ?></th>
+                    <th scope="row"><?php esc_html_e('Import history', 'pausatf-results'); ?></th>
                     <td>
-                        <button type="button" class="button" id="pausatf-reparse-all">
-                            <?php esc_html_e('Re-parse All Events', 'pausatf-results'); ?>
-                        </button>
-                        <span class="spinner" style="float: none;"></span>
+                        <a class="button" id="pausatf-reparse-all" href="<?php echo esc_url(admin_url('admin.php?page=pausatf-results-import&review=completed')); ?>">
+                            <?php esc_html_e('Review import sources', 'pausatf-results'); ?>
+                        </a>
                         <p class="description">
-                            <?php esc_html_e('Re-download and parse all previously imported events. Use after parser updates.', 'pausatf-results'); ?>
+                            <?php esc_html_e('Re-parse source pages and compare them with published results. The review leaves results and import history unchanged.', 'pausatf-results'); ?>
                         </p>
                     </td>
                 </tr>
@@ -643,7 +642,6 @@ jQuery(document).ready(function($) {
 
     handleToolButton('#pausatf-bulk-create-athletes', 'pausatf_bulk_create_athletes',
         '<?php echo esc_js(__('Publish missing athlete profiles and link their matching public results? People can share a printed name.', 'pausatf-results')); ?>');
-    handleToolButton('#pausatf-reparse-all', 'pausatf_reparse_all');
     handleToolButton('#pausatf-scan-records', 'pausatf_scan_records');
     handleToolButton('#pausatf-regenerate-rankings', 'pausatf_regenerate_rankings');
     handleToolButton('#pausatf-repair-tables', 'pausatf_repair_tables');

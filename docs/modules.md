@@ -58,7 +58,7 @@ Settings tabs:
 - **Integrations.** Enter a key and secret for RunSignUp or USATF, a key for Athlinks, or a client ID and secret for Strava. The form shows only enabled providers. Blank fields keep their saved values. To clear one, leave it blank, select **Remove** and save. Disabling a provider keeps its settings.
 - **Tools.** Bulk operations and maintenance:
   - [Create Missing Athlete Profiles](reference.md#bulk-athlete-profiles) counts distinct public events. It skips ambiguous names and never reassigns a result.
-  - Re-parse All Events marks completed import-log rows as pending. It does not download pages. Background jobs leave existing events for manual review.
+  - [Review import sources](reference.md#review-import-sources) compares historical PAUSATF pages with published results. It leaves the results and the import log intact.
   - Scan All Results for Potential Records, which queues pending records for review. It uses each result's stored sex and skips results with no M or F category (see [classification-and-records.md](classification-and-records.md)).
   - Regenerate All Rankings rebuilds every event, sex and division for the current year.
   - Repair Database Tables re-runs the table installers for enabled features.

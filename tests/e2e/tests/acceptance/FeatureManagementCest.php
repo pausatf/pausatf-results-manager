@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Acceptance;
 
 use AcceptanceTester;
+use Facebook\WebDriver\WebDriverKeys;
 
 /** Verify feature settings use the currently registered controls. */
 class FeatureManagementCest
@@ -50,6 +51,66 @@ class FeatureManagementCest
         $I->seeElement('#min_events[required][min="1"][max="20"][aria-describedby="minimum-help"]');
         $I->click('Save Settings');
         $I->waitForText('Settings saved.', 10, '#pausatf-general-notice[role="status"]');
+    }
+
+    public function previewUsesTheRecordedPageWithoutResettingHistory(AcceptanceTester $I): void
+    {
+        $row = [
+            'source_url' => 'https://www.pausatf.org/data/2001/e2e-review.html',
+            'records_imported' => 3,
+            'status' => 'completed',
+        ];
+        $id = $I->haveInDatabase('wp_pausatf_imports', $row);
+        $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-settings&tab=tools');
+        $I->click('Review import sources');
+        $I->waitForText('2001/e2e-review.html', 10, '#pausatf-source-review');
+        $I->dontSeeElement('.pausatf-review-scroll[tabindex="0"]');
+        $I->executeJS('document.querySelector(".pausatf-review-scroll").style.width = "140px";');
+        $I->waitForElementVisible('.pausatf-review-scroll[tabindex="0"]', 5);
+        $I->waitForJS(<<<'JS'
+            const region = document.querySelector('.pausatf-review-scroll');
+            region.focus();
+            return region.scrollWidth > region.clientWidth && document.activeElement === region;
+            JS, 3);
+        $I->executeJS('document.querySelector(".pausatf-review-scroll").style.width = "";');
+        $I->waitForElementNotVisible('.pausatf-review-scroll[tabindex="0"]', 5);
+        $I->pressKey('.pausatf-source-form button', WebDriverKeys::ENTER);
+        $I->waitForText('Source rows: 2.', 10, '.pausatf-source-result');
+        $I->seeInDatabase('wp_pausatf_imports', ['id' => $id] + $row);
+        $I->fillField('#import_url', $row['source_url']);
+        $I->click('Analyze Only');
+        $I->waitForText('Preview found 2 results.', 10, '[role="status"]');
+        $I->seeNumRecords(1, 'wp_pausatf_imports', ['source_url' => $row['source_url']]);
+    }
+
+    public function reviewCanStopAndResumeAfterAnUnavailableSource(AcceptanceTester $I): void
+    {
+        $url = 'https://www.pausatf.org/data/2001/e2e-review';
+        $rows = [];
+        foreach (['.html', '-unavailable.html'] as $suffix) {
+            $row = ['source_url' => $url . $suffix, 'status' => 'failed', 'records_imported' => 0];
+            $rows[] = ['id' => $I->haveInDatabase('wp_pausatf_imports', $row)] + $row;
+        }
+        $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-import&review=failed');
+        $I->seeElement('a[aria-current="page"][href$="review=failed"]');
+        $I->waitForElementVisible('#pausatf-check-page', 10);
+        // Stop before the first response arrives, even on a fast local server.
+        $I->executeJS(<<<'JS'
+            const button = document.getElementById('pausatf-check-page');
+            button.focus();
+            button.click();
+            button.click();
+            JS);
+        $I->waitForText('Stopped.', 10, '#pausatf-review-progress[role="status"]');
+        $I->see('Could not retrieve', 'tbody tr:first-child .pausatf-source-result');
+        $I->dontSee('Source rows:', '#pausatf-source-review');
+        $I->waitForJS('return document.activeElement === document.getElementById("pausatf-check-page");', 3);
+        $I->pressKey('#pausatf-check-page', WebDriverKeys::ENTER);
+        $I->waitForText('Finished this page.', 10, '#pausatf-review-progress');
+        $I->see('Source rows: 2.', 'tbody tr:nth-child(2) .pausatf-source-result');
+        foreach ($rows as $row) {
+            $I->seeInDatabase('wp_pausatf_imports', $row);
+        }
     }
 
     public function coreFeaturesCannotBeDisabled(AcceptanceTester $I): void
