@@ -203,6 +203,7 @@ final class PublicResultsTest extends TestCase {
 
     public function test_results_without_a_place_follow_the_finishers(): void {
         require_once __DIR__ . '/fixtures/download-doubles.php';
+        require_once __DIR__ . '/../includes/class-feature-manager.php';
         require_once __DIR__ . '/../includes/class-graphql-api.php';
         require_once __DIR__ . '/../includes/class-data-exporter.php';
         $GLOBALS['wpdb']->db->exec("UPDATE wp_pausatf_results SET place = NULL WHERE id IN (1, 2);
@@ -369,6 +370,8 @@ final class PublicResultsTest extends TestCase {
     }
 
     public function test_shortcode_and_graphql_share_event_visibility(): void {
+        require_once __DIR__ . '/fixtures/download-doubles.php';
+        require_once __DIR__ . '/../includes/class-feature-manager.php';
         require_once __DIR__ . '/../public/class-shortcodes.php';
         require_once __DIR__ . '/../includes/class-graphql-api.php';
         $shortcodes = \PAUSATF\Results\Shortcodes::instance();

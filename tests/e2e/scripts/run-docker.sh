@@ -41,7 +41,7 @@ trap 'exit 143' TERM
 "${compose[@]}" up -d --wait --wait-timeout 240 wordpress db chrome
 "${compose[@]}" run --rm --no-deps -T wp-cli
 if (( $# == 0 )) || [[ $1 == api ]]; then
-    RM_REST_AUTH_JSON=$("${compose[@]}" exec -T wp-cli wp eval-file /scripts/provision-rest-auth.php --path=/var/www/html)
+    RM_REST_AUTH_JSON=$("${compose[@]}" run --rm --no-deps -T --entrypoint wp wp-cli eval-file /scripts/provision-rest-auth.php --path=/var/www/html)
     export RM_REST_AUTH_JSON
 fi
 "${compose[@]}" run --rm --no-deps -T test-runner vendor/bin/codecept run --no-colors "$@"

@@ -22,8 +22,19 @@ class RdfApiCest
 
         $I->seeResponseCodeIs(200);
         $I->assertStringStartsWith('text/turtle', $I->grabHttpHeader('Content-Type'));
+        $I->seeHttpHeader('Access-Control-Allow-Origin', '*');
         $I->seeResponseContains('@prefix');
         $I->assertStringContainsString('no-cache', $I->grabHttpHeader('Cache-Control'));
+    }
+
+    public function publicRdfReadsAllowCrossOriginWithoutCredentials(ApiTester $I): void
+    {
+        $I->haveHttpHeader('Origin', 'https://public-results.example');
+        $I->sendGet('/rdf/events');
+
+        $I->seeResponseCodeIs(200);
+        $I->seeHttpHeader('Access-Control-Allow-Origin', '*');
+        $I->dontSeeHttpHeader('Access-Control-Allow-Credentials');
     }
 
     public function canGetEventsAsRdfXml(ApiTester $I): void

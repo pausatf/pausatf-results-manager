@@ -151,6 +151,7 @@ wp eval "
     'ranking_system' => true,
     'performance_tracker' => true,
     'rest_api' => true,
+    'graphql_api' => true,
     'rdf_support' => true,
     'csv_importer' => true,
     'data_exporter' => true,

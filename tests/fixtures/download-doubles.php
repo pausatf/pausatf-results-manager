@@ -6,6 +6,10 @@ function did_action($hook): int {
     return in_array($hook, ['init', 'plugins_loaded'], true) ? 1 : 0;
 }
 
+function add_rewrite_rule(...$args): void {}
+
+function add_rewrite_tag(...$args): void {}
+
 function add_filter(...$args): void {}
 
 function wp_enqueue_style(...$args): void {}
