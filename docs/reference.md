@@ -276,6 +276,14 @@ RM has no CLI command for Grand Prix, sanctions export or rankings. The sanction
 
 A `weekly` schedule is added to WP-Cron.
 
+## Bulk athlete profiles
+
+Under **Settings → Tools**, **Create Missing Athlete Profiles** publishes profiles and links unassigned performances. Check shared names before confirming. A printed name alone cannot prove identity. The administrator needs permission to create and publish athletes and edit each included event.
+
+The minimum counts distinct published events without passwords. Results on other posts stay untouched. The tool skips existing profiles and linked names, names split by the Site archive, competing aliases, conflicting identifiers, and multiple bibs for one name in the same event. A stable source ID shared across spellings requires review even when only one spelling meets the threshold. Results Manager reads the archive’s decisions without changing them.
+
+Run outside import windows. A per-site lock serializes bulk runs. Each profile starts as a draft. The tool rechecks row identities, publication and source data inside the same InnoDB transaction that sets the missing links. Publishing follows the commit, with statistics and division terms from public results. The tool checks the saved profile, results, account links, statistics and division terms after WordPress runs its save hooks. Adding or renaming another athlete profile during the run can stop it for review. The first failure stops the run. Earlier successful profiles stay published. Review the reported athlete ID, links, title, author and source results before retrying. A failed publication may leave linked rows on a draft. Retrying skips existing profiles and assigned results.
+
 ## Admin AJAX actions
 
 Settings tools, which require `manage_options` and the `pausatf_ajax` nonce: `pausatf_bulk_create_athletes`, `pausatf_reparse_all`, `pausatf_scan_records`, `pausatf_regenerate_rankings`, `pausatf_repair_tables`, `pausatf_clear_cache`, `pausatf_delete_all`. The other actions check their own nonce: `pausatf_claim_athlete`, `pausatf_unclaim_athlete` and `pausatf_verify_claim` (nonce `pausatf_claim`), `pausatf_dashboard_data`, `pausatf_export`, `pausatf_rd_upload`, `pausatf_rd_create_event`, `pausatf_rd_update_event`, `pausatf_strava_callback`. `pausatf_filter_results`, `pausatf_generate_certificate` and `pausatf_generate_share_card` are also registered for logged-out visitors.

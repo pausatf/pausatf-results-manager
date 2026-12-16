@@ -222,15 +222,7 @@ class AthleteDatabase {
             'post_type' => 'pausatf_athlete',
             'post_title' => $name,
             'post_status' => 'publish',
-            'meta_input' => [
-                '_pausatf_name_normalized' => $this->normalize_name($name),
-                '_pausatf_total_events' => $stats['total_events'] ?? 0,
-                '_pausatf_wins' => $stats['wins'] ?? 0,
-                '_pausatf_podiums' => $stats['podiums'] ?? 0,
-                '_pausatf_total_points' => $stats['total_points'] ?? 0,
-                '_pausatf_total_earnings' => $stats['total_earnings'] ?? 0,
-                '_pausatf_best_place' => $stats['best_place'] ?? null,
-            ],
+            'meta_input' => self::profile_meta($name, $stats),
         ], true);
 
         if (!is_wp_error($athlete_id) && !empty($divisions)) {
@@ -240,58 +232,479 @@ class AthleteDatabase {
         return $athlete_id;
     }
 
-    private function normalize_name(string $name): string {
-        $name = remove_accents(wp_strip_all_tags($name));
-        return trim(strtolower(preg_replace('/[^a-z0-9]+/', ' ', $name) ?: ''));
+    /**
+     * @param array<string,mixed> $stats
+     * @return array<string,mixed>
+     */
+    private static function profile_meta(string $name, array $stats): array {
+        return [
+            '_pausatf_name_normalized' => AthleteIdentity::normalize($name),
+            '_pausatf_total_events' => $stats['total_events'] ?? 0,
+            '_pausatf_wins' => $stats['wins'] ?? 0,
+            '_pausatf_podiums' => $stats['podiums'] ?? 0,
+            '_pausatf_total_points' => $stats['total_points'] ?? 0,
+            '_pausatf_total_earnings' => $stats['total_earnings'] ?? 0,
+            '_pausatf_best_place' => $stats['best_place'] ?? null,
+        ];
     }
 
     /**
-     * Bulk create athletes from results
-     *
-     * @param int $min_events Minimum events to qualify for athlete record
-     * @return array Creation results
+     * @return array{created:int,errors:list<string>,total_eligible:int,skipped:int}
      */
     public function bulk_create_athletes(int $min_events = 3): array {
         global $wpdb;
+        static $busy = false;
+        $report = ['created' => 0, 'errors' => [], 'total_eligible' => 0, 'skipped' => 0];
+        $lock = 'pausatf-bulk-' . md5((defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->posts);
+        if ($busy || (int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock)) !== 1) {
+            $report['errors'][] = __('Profile creation is busy. Please try again.', 'pausatf-results');
+            return $report;
+        }
+        $busy = true;
+        try {
+            $table = $wpdb->prefix . 'pausatf_results';
+            $minimum = max(1, $min_events);
+            $candidates = self::bulk_rows($wpdb->prepare(
+                "SELECT r.athlete_name, MIN(r.event_id) AS event_id FROM {$table} r " . PublicResults::event_join() . "
+                 WHERE r.athlete_id IS NULL AND TRIM(r.athlete_name) <> ''
+                 GROUP BY r.athlete_name HAVING COUNT(DISTINCT r.event_id) >= %d
+                 ORDER BY r.athlete_name", $minimum
+            ));
+            $report['total_eligible'] = count($candidates);
+            if (!$candidates) {
+                return $report;
+            }
+            $profiles = self::bulk_rows("SELECT ID, post_title FROM {$wpdb->posts} WHERE post_type = 'pausatf_athlete'");
+            $titles = array_column($profiles, 'post_title', 'ID');
+            $last_id = (int) $wpdb->get_var("SELECT MAX(id) FROM {$table}");
+            if (!$last_id) {
+                throw new \RuntimeException();
+            }
+            $owners = self::source_owners((int) $candidates[0]['event_id'], $last_id);
+            // Never make the first spelling encountered the owner of an alias.
+            $keys = [];
+            foreach (array_merge(array_column($candidates, 'athlete_name'), array_column($profiles, 'post_title')) as $name) {
+                foreach (self::identity_keys($name) as $key) {
+                    $keys[$key] = ($keys[$key] ?? 0) + 1;
+                }
+            }
+            foreach ($candidates as $candidate) {
+                $name = (string) $candidate['athlete_name'];
+                foreach (self::identity_keys($name) as $key) {
+                    if ($keys[$key] > 1) {
+                        ++$report['skipped'];
+                        continue 2;
+                    }
+                }
+                $outcome = $this->link_missing_profile($name, $minimum, $owners, $last_id, $titles);
+                if (is_int($outcome)) {
+                    $titles[$outcome] = $name;
+                    ++$report['created'];
+                } elseif ($outcome === null) {
+                    ++$report['skipped'];
+                } else {
+                    $report['errors'][] = $outcome->get_error_message();
+                    // Do not leave a series of drafts after a stale preflight or storage failure.
+                    break;
+                }
+            }
+        } catch (\Throwable $error) {
+            $report['errors'][] = __('Profile creation stopped. Review recent athlete drafts before retrying.', 'pausatf-results');
+        } finally {
+            $busy = false;
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+        return $report;
+    }
 
-        $results_table = $wpdb->prefix . 'pausatf_results';
+    /** @return array<int,array<string,mixed>> */
+    private static function bulk_rows(string $query): array {
+        global $wpdb;
+        $rows = $wpdb->get_results($query, 'ARRAY_A');
+        if ($wpdb->last_error !== '' || !is_array($rows)) {
+            throw new \RuntimeException();
+        }
+        return $rows;
+    }
 
-        // Get athletes with minimum event count
-        $athletes = $wpdb->get_results($wpdb->prepare(
-            "SELECT athlete_name, COUNT(*) as event_count
-             FROM {$results_table}
-             WHERE athlete_id IS NULL
-             AND athlete_name != ''
-             GROUP BY athlete_name
-             HAVING event_count >= %d
-             ORDER BY event_count DESC",
-            $min_events
-        ), ARRAY_A);
-
-        $created = 0;
-        $errors = [];
-
-        foreach ($athletes as $athlete) {
-            $result = $this->create_athlete($athlete['athlete_name']);
-
-            if (is_wp_error($result)) {
-                $errors[] = $athlete['athlete_name'] . ': ' . $result->get_error_message();
-            } else {
-                // Update results with athlete ID
-                $wpdb->update(
-                    $results_table,
-                    ['athlete_id' => $result],
-                    ['athlete_name' => $athlete['athlete_name']]
+    /**
+     * Reserve each stable source ID before publishing any profiles. Linked
+     * histories may have no matching post meta. Page by ID to bound raw data.
+     *
+     * @return array<int|string,string|false> Printed name, or false for a conflict.
+     */
+    private static function source_owners(int $event, int $last_id): array {
+        global $wpdb;
+        $owners = [];
+        $cursor = 0;
+        $repository = new Storage\ResultsRepository();
+        $table = $wpdb->prefix . 'pausatf_results';
+        do {
+            $rows = [];
+            // An earlier auto-increment ID can commit after a later one. Wait
+            // for pending inserts below the watermark, releasing each page's
+            // shared locks before parsing. Imports above it abort the link.
+            $repository->transaction($event, static function ($db) use ($table, $cursor, $last_id, &$rows): void {
+                $read = $db->execute_query(
+                    "SELECT id, athlete_name, CASE WHEN INSTR(raw_data, 'athlete_uid') > 0
+                     OR INSTR(raw_data, 'athlete_source_id') > 0 THEN raw_data END AS raw_data
+                     FROM {$table} WHERE id > ? AND id <= ? ORDER BY id LIMIT 128 LOCK IN SHARE MODE",
+                    [$cursor, $last_id]
                 );
-                $created++;
+                if (!is_object($read)) {
+                    throw new \RuntimeException();
+                }
+                $rows = $read->fetch_all(MYSQLI_ASSOC);
+            });
+            foreach ($rows as $row) {
+                $cursor = (int) $row['id'];
+                if ($row['raw_data'] === null) {
+                    continue;
+                }
+                foreach (self::source_values($row['raw_data'], true) ?? [] as $value) {
+                    $owners[$value] ??= $row['athlete_name'];
+                    if ($owners[$value] !== $row['athlete_name']) {
+                        $owners[$value] = false;
+                    }
+                }
+            }
+        } while (count($rows) === 128);
+        return $owners;
+    }
+
+    /** @return array<string,string>|null */
+    private static function source_values(?string $data, bool $reserve = false): ?array {
+        $raw = json_decode((string) $data, true, 512, JSON_BIGINT_AS_STRING);
+        $ids = [];
+        foreach (['athlete_uid', 'athlete_source_id'] as $field) {
+            $value = $raw[$field] ?? '';
+            if (!is_string($value) && !is_int($value)) {
+                // Preserve valid claims in other fields of malformed legacy rows.
+                if ($reserve) {
+                    continue;
+                }
+                return null;
+            }
+            $value = trim((string) $value);
+            if ($value !== '') {
+                $ids[$field] = $value;
             }
         }
+        return $ids;
+    }
 
-        return [
-            'created' => $created,
-            'errors' => $errors,
-            'total_eligible' => count($athletes),
-        ];
+    /** @return list<string> */
+    private static function identity_keys(string $name): array {
+        $normalized = AthleteIdentity::normalize($name);
+        $identity = AthleteIdentity::resolve($name);
+        $keys = [$normalized === '' ? 'printed:' . $name : 'name:' . $normalized];
+        if ($identity['verified']) {
+            $keys[] = $identity['key'];
+        }
+        return $keys;
+    }
+
+    /**
+     * Reject contradictory stable IDs or two different bibs in one race.
+     * Preserve legacy rows without JSON or source identifiers.
+     *
+     * @param array<int,array<string,mixed>> $rows
+     * @return list<string>|null
+     */
+    private static function source_ids(array $rows): ?array {
+        $ids = [];
+        $bibs = [];
+        foreach ($rows as $row) {
+            $values = self::source_values($row['raw_data']);
+            if ($values === null) {
+                return null;
+            }
+            foreach ($values as $field => $value) {
+                if (isset($ids[$field]) && $ids[$field] !== $value) {
+                    return null;
+                }
+                $ids[$field] = $value;
+            }
+            $bib = trim((string) $row['bib']);
+            if ($bib !== '') {
+                $event = $row['event_id'];
+                if (isset($bibs[$event]) && $bibs[$event] !== $bib) {
+                    return null;
+                }
+                $bibs[$event] = $bib;
+            }
+        }
+        return array_values($ids);
+    }
+
+    /**
+     * Reject changes to the profile list after checking archive aliases.
+     * @param \mysqli $db
+     * @param array<int,string> $titles
+     */
+    private static function check_profiles(object $db, int $profile, array $titles): void {
+        global $wpdb;
+        // Avoid another archive lookup inside the transaction. New or renamed
+        // profiles need a fresh preflight, even when their spelling differs.
+        $profiles = $db->execute_query(
+            "SELECT ID, post_title FROM {$wpdb->posts} WHERE post_type = 'pausatf_athlete' AND ID <> ?", [$profile]
+        );
+        if (!is_object($profiles)) {
+            throw new \RuntimeException();
+        }
+        while ($row = $profiles->fetch_assoc()) {
+            if (($titles[(int) $row['ID']] ?? null) !== $row['post_title']) {
+                throw new \RuntimeException();
+            }
+        }
+        $user = $db->execute_query(
+            "SELECT user_id FROM {$wpdb->usermeta} WHERE meta_key = '_pausatf_athlete_id' AND meta_value = ? LIMIT 1",
+            [(string) $profile]
+        );
+        if (!is_object($user) || $user->fetch_assoc()) {
+            throw new \RuntimeException();
+        }
+    }
+
+    /**
+     * Return null when the name requires manual review.
+     * @param array<int,string> $titles
+     * @param array<int|string,string|false> $owners
+     */
+    private function link_missing_profile(string $name, int $minimum, array $owners, int $last_id, array $titles): int|\WP_Error|null {
+        global $wpdb;
+        if (trim($name) === '' || sanitize_text_field($name) !== $name || AthleteIdentity::resolve($name)['ambiguous']) {
+            return null;
+        }
+        // Include unpublished profiles. A title match alone never authorizes
+        // taking over a profile, even when the prior results are unlinked.
+        $existing = $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type = 'pausatf_athlete' AND post_title = %s", $name
+        ));
+        if ($existing === null) {
+            throw new \RuntimeException();
+        }
+        if ((int) $existing !== 0) {
+            return null;
+        }
+        $table = $wpdb->prefix . 'pausatf_results';
+        // Keep nonpublic rows in the identity check, but never link them.
+        $sql = "SELECT r.id, r.athlete_name, r.athlete_id, r.event_id, r.raw_data, r.bib, r.division, p.ID AS visible_event
+                FROM {$table} r LEFT JOIN {$wpdb->posts} p ON p.ID = r.event_id
+                AND p.post_type = 'pausatf_event' AND p.post_status = 'publish' AND LENGTH(p.post_password) = 0
+                WHERE r.athlete_name = %s ORDER BY r.id";
+        $rows = self::bulk_rows($wpdb->prepare($sql, $name));
+        $ids = [];
+        $events = [];
+        $divisions = [];
+        foreach ($rows as $row) {
+            if ($row['athlete_id'] !== null || $row['athlete_name'] !== $name) {
+                return null;
+            }
+            if ($row['visible_event'] !== null) {
+                $event = (int) $row['visible_event'];
+                if (!current_user_can('edit_post', $event)) {
+                    return null;
+                }
+                if (($row['division'] ?? '') !== '') {
+                    $divisions[] = (string) $row['division'];
+                }
+                $events[$event] = true;
+                $ids[] = (int) $row['id'];
+            }
+        }
+        if (count($events) < $minimum) {
+            return null;
+        }
+
+        $sources = self::source_ids($rows);
+        if ($sources === null) {
+            return null;
+        }
+        foreach ($sources as $source) {
+            if (($owners[$source] ?? null) !== $name) {
+                return null;
+            }
+        }
+        $claimed = "SELECT post_id FROM {$wpdb->postmeta} WHERE
+            (meta_key = '_pausatf_name_normalized' AND meta_value = ? AND meta_value <> '')";
+        if ($sources) {
+            $places = implode(',', array_fill(0, count($sources), '?'));
+            $claimed .= " OR (meta_key IN ('_pausatf_athlete_uid','_pausatf_source_athlete_id')
+                          AND meta_value IN ({$places}))";
+        }
+        $claimed .= ' LIMIT 1';
+        $params = [AthleteIdentity::normalize($name), ...$sources];
+        if (self::bulk_rows($wpdb->prepare(str_replace('?', '%s', $claimed), ...$params))) {
+            return null;
+        }
+
+        // WordPress save hooks run outside the result transaction. Keep a
+        // recoverable draft until all selected links have committed together.
+        $author = get_current_user_id();
+        $profile = wp_insert_post(wp_slash([
+            'post_author' => $author,
+            'post_type' => 'pausatf_athlete',
+            'post_status' => 'draft',
+            'post_title' => $name,
+        ]), true);
+        if ($profile instanceof \WP_Error || !$profile) {
+            return new \WP_Error('insert_failed', __('Could not create an athlete draft.', 'pausatf-results'));
+        }
+        $repository = new Storage\ResultsRepository();
+        try {
+            $repository->transaction((int) array_key_first($events), static function ($db) use (
+                $rows, $ids, $profile, $table, $wpdb, $name, $sql, $author, $claimed, $params, $sources, $last_id, $titles
+            ): void {
+                $draft = $db->execute_query(
+                    "SELECT post_title FROM {$wpdb->posts} WHERE ID = ? AND post_type = 'pausatf_athlete'
+                     AND post_status = 'draft' AND post_author = ? AND LENGTH(post_password) = 0 FOR UPDATE", [$profile, $author]
+                );
+                if (!is_object($draft) || ($draft->fetch_assoc()['post_title'] ?? null) !== $name) {
+                    throw new \RuntimeException();
+                }
+                self::check_profiles($db, $profile, $titles);
+                $metadata = $db->execute_query(
+                    "SELECT post_id FROM {$wpdb->postmeta} WHERE post_id = ? AND meta_key IN
+                     ('_pausatf_name_normalized','_pausatf_athlete_uid','_pausatf_source_athlete_id',
+                      '_pausatf_claimed_by','_pausatf_claimed_at') LIMIT 1 FOR UPDATE", [$profile]
+                );
+                $owner = $db->execute_query($claimed, $params);
+                if (!is_object($metadata) || $metadata->fetch_assoc() || !is_object($owner) || $owner->fetch_assoc()) {
+                    throw new \RuntimeException();
+                }
+                // Repository imports allocate new result IDs, including on
+                // replacement. A new spelling may now own the same source ID.
+                if ($sources) {
+                    $new = $db->execute_query("SELECT id FROM {$table} WHERE id > ? LIMIT 1 FOR UPDATE", [$last_id]);
+                    if (!is_object($new) || $new->fetch_assoc()) {
+                        throw new \RuntimeException();
+                    }
+                }
+                $locked = $db->execute_query(str_replace('%s', '?', $sql) . ' FOR UPDATE', [$name]);
+                // wpdb returns numeric strings while mysqli prepared reads can
+                // return integers. Compare IDs canonically, preserving nulls.
+                if (!is_object($locked) || self::snapshot($locked->fetch_all(MYSQLI_ASSOC)) !== self::snapshot($rows)) {
+                    throw new \RuntimeException();
+                }
+                $marks = implode(',', array_fill(0, count($ids), '?'));
+                if (!$db->execute_query(
+                    "UPDATE {$table} SET athlete_id = ? WHERE athlete_id IS NULL AND id IN ({$marks})",
+                    [$profile, ...$ids]
+                ) || $db->affected_rows !== count($ids)) {
+                    throw new \RuntimeException();
+                }
+            });
+        } catch (\Throwable $error) {
+            return new \WP_Error('link_failed', sprintf(
+                /* translators: %d: athlete post ID. */
+                __('Check athlete draft #%d. The links could not be confirmed.', 'pausatf-results'), $profile
+            ));
+        }
+        $stats = (new self(true))->get_athlete_stats($name, $profile);
+        $draft = get_post($profile);
+        if (!is_object($draft) || $draft->post_title !== $name || (int) $draft->post_author !== $author
+            || $draft->post_type !== 'pausatf_athlete' || $draft->post_status !== 'draft'
+            || $draft->post_password !== '' || (int) ($stats['total_events'] ?? 0) !== count($events)) {
+            return self::review_profile($profile);
+        }
+        $meta = self::profile_meta($name, $stats);
+        try {
+            $published = wp_update_post(wp_slash([
+                'ID' => $profile, 'post_status' => 'publish', 'meta_input' => $meta,
+            ]), true);
+            $post = PublicResults::post($profile, 'pausatf_athlete');
+            if ($published !== $profile || !$post || $post->post_title !== $name || (int) $post->post_author !== $author
+                || !self::save_divisions($profile, $divisions)
+                || !self::saved_profile($profile, $name, $author, $ids, $meta)) {
+                return self::review_profile($profile);
+            }
+            self::check_profiles($wpdb->dbh, $profile, $titles);
+        } catch (\Throwable) {
+            return self::review_profile($profile);
+        }
+        return $profile;
+    }
+
+    /**
+     * Read back the committed values after WordPress save and taxonomy hooks.
+     * Never try to undo another writer's edits.
+     * @param list<int> $ids
+     * @param array<string,mixed> $meta
+     */
+    private static function saved_profile(int $profile, string $name, int $author, array $ids, array $meta): bool {
+        global $wpdb;
+        $post = self::bulk_rows($wpdb->prepare(
+            "SELECT post_title FROM {$wpdb->posts} WHERE ID = %d AND post_type = 'pausatf_athlete'
+             AND post_author = %d AND post_status = 'publish' AND LENGTH(post_password) = 0", $profile, $author
+        ));
+        if (($post[0]['post_title'] ?? null) !== $name) {
+            return false;
+        }
+        $rows = self::bulk_rows($wpdb->prepare(
+            "SELECT r.id, r.athlete_name FROM {$wpdb->prefix}pausatf_results r " . PublicResults::event_join() . "
+             WHERE r.athlete_id = %d ORDER BY r.id", $profile
+        ));
+        if (array_map('intval', array_column($rows, 'id')) !== $ids || array_unique(array_column($rows, 'athlete_name')) !== [$name]) {
+            return false;
+        }
+        $saved = self::bulk_rows($wpdb->prepare(
+            "SELECT meta_key, meta_value FROM {$wpdb->postmeta} WHERE post_id = %d", $profile
+        ));
+        $values = [];
+        foreach ($saved as $row) {
+            $values[$row['meta_key']][] = (string) $row['meta_value'];
+        }
+        if (array_intersect(['_pausatf_athlete_uid', '_pausatf_source_athlete_id', '_pausatf_claimed_by', '_pausatf_claimed_at'], array_keys($values))) {
+            return false;
+        }
+        foreach ($meta as $key => $value) {
+            if (($values[$key] ?? []) !== [(string) $value]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** @param list<string> $divisions */
+    private static function save_divisions(int $profile, array $divisions): bool {
+        if (!$divisions) {
+            return true;
+        }
+        $terms = wp_set_object_terms($profile, array_unique($divisions), 'pausatf_division');
+        $saved = wp_get_object_terms($profile, 'pausatf_division', ['fields' => 'tt_ids']);
+        if (!is_array($terms) || !$terms || !is_array($saved)) {
+            return false;
+        }
+        $expected = array_unique(array_map('intval', $terms));
+        $actual = array_map('intval', $saved);
+        sort($expected);
+        sort($actual);
+        return $expected === $actual;
+    }
+
+    private static function review_profile(int $profile): \WP_Error {
+        return new \WP_Error('publish_failed', sprintf(
+            /* translators: %d: athlete post ID. */
+            __('Results linked. Check the identity and publication of athlete profile #%d.', 'pausatf-results'), $profile
+        ));
+    }
+
+    /**
+     * @param array<int,array<string,mixed>> $rows
+     * @return list<array{int,string,?string,?string,int,?string,?string,?string}>
+     */
+    private static function snapshot(array $rows): array {
+        $snapshot = [];
+        foreach ($rows as $row) {
+            $snapshot[] = [
+                (int) $row['id'], (string) $row['athlete_name'],
+                $row['athlete_id'] === null ? null : (string) $row['athlete_id'],
+                $row['visible_event'] === null ? null : (string) $row['visible_event'],
+                (int) $row['event_id'], $row['raw_data'], $row['bib'], $row['division'],
+            ];
+        }
+        return $snapshot;
     }
 
     /**

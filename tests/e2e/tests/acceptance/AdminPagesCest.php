@@ -38,6 +38,29 @@ class AdminPagesCest
         $I->see('Semantic Web (RDF/SPARQL)', 'h1');
     }
 
+    public function bulkProfilesConfirmAndSubmitOnce(AcceptanceTester $I): void
+    {
+        $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-settings&tab=tools');
+        $I->waitForJS('return !!document.querySelector("#pausatf-bulk-create-athletes ~ [role=status]")', 10);
+        // Observe both scripts without writing to any fixture profiles.
+        $I->executeJS(<<<'JS'
+            window.bulkCalls = [];
+            window.confirm = () => false;
+            window.alert = () => {};
+            jQuery.post = (url, data) => {
+                window.bulkCalls.push(data.action);
+                return jQuery.Deferred().resolve({success:true, data:{message:'Saved <b>one</b>'}}).promise();
+            };
+        JS);
+        $I->click('#pausatf-bulk-create-athletes');
+        \PHPUnit\Framework\Assert::assertSame(0, $I->executeJS('return window.bulkCalls.length'));
+        $I->executeJS('window.confirm = () => true;');
+        $I->click('#pausatf-bulk-create-athletes');
+        \PHPUnit\Framework\Assert::assertSame(['pausatf_bulk_create_athletes'], $I->executeJS('return window.bulkCalls'));
+        $I->see('Saved <b>one</b>', '#pausatf-bulk-create-athletes ~ [role="status"]');
+        $I->dontSeeElement('#pausatf-bulk-create-athletes:disabled');
+    }
+
     public function settingsTabsNavigate(AcceptanceTester $I): void
     {
         $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-settings');

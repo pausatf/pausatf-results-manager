@@ -499,7 +499,7 @@ $tabs = [
                         </button>
                         <span class="spinner" style="float: none;"></span>
                         <p class="description">
-                            <?php esc_html_e('Creates athlete profiles for all competitors meeting the minimum events threshold.', 'pausatf-results'); ?>
+                            <?php esc_html_e('Counts distinct public events. Skips existing profiles, known namesakes and names with linked results. Review identical names before publishing.', 'pausatf-results'); ?>
                         </p>
                     </td>
                 </tr>
@@ -701,6 +701,7 @@ jQuery(document).ready(function($) {
 
     // Tools buttons
     function handleToolButton(buttonId, action, confirmMessage) {
+        var $status = $('<p role="status" aria-atomic="true"></p>').appendTo($(buttonId).closest('td'));
         $(buttonId).on('click', function() {
             if (confirmMessage && !confirm(confirmMessage)) {
                 return;
@@ -709,30 +710,30 @@ jQuery(document).ready(function($) {
             var $btn = $(this);
             var $spinner = $btn.next('.spinner');
 
+            $status.text('<?php echo esc_js(__('Working…', 'pausatf-results')); ?>');
             $btn.prop('disabled', true);
             $spinner.addClass('is-active');
 
             $.post(ajaxurl, {
                 action: action,
                 _wpnonce: '<?php echo wp_create_nonce('pausatf_ajax'); ?>'
-            }, function(response) {
-                $btn.prop('disabled', false);
-                $spinner.removeClass('is-active');
-
-                if (response.success) {
-                    alert(response.data.message || 'Operation completed successfully.');
-                } else {
-                    alert('Error: ' + (response.data || 'Unknown error'));
-                }
+            }).done(function(response) {
+                var data = response && response.data;
+                var message = typeof data === 'string' ? data : data && data.message;
+                $status.text(message || (response && response.success
+                    ? '<?php echo esc_js(__('Operation completed successfully.', 'pausatf-results')); ?>'
+                    : '<?php echo esc_js(__('Operation failed.', 'pausatf-results')); ?>'));
             }).fail(function() {
+                $status.text('<?php echo esc_js(__('Request failed. Please try again.', 'pausatf-results')); ?>');
+            }).always(function() {
                 $btn.prop('disabled', false);
                 $spinner.removeClass('is-active');
-                alert('Request failed. Please try again.');
             });
         });
     }
 
-    handleToolButton('#pausatf-bulk-create-athletes', 'pausatf_bulk_create_athletes');
+    handleToolButton('#pausatf-bulk-create-athletes', 'pausatf_bulk_create_athletes',
+        '<?php echo esc_js(__('Publish missing athlete profiles and link their matching public results? People can share a printed name.', 'pausatf-results')); ?>');
     handleToolButton('#pausatf-reparse-all', 'pausatf_reparse_all');
     handleToolButton('#pausatf-scan-records', 'pausatf_scan_records');
     handleToolButton('#pausatf-regenerate-rankings', 'pausatf_regenerate_rankings');

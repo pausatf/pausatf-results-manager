@@ -59,7 +59,7 @@ final class CorrectionDb {
         if (str_starts_with($sql, 'INSERT INTO `wp_pausatf_results`')) {
             ++$this->result_inserts;
         }
-        $stmt = $this->db->prepare(str_replace(' FOR UPDATE', '', $sql));
+        $stmt = $this->db->prepare(str_replace([' FOR UPDATE', ' LOCK IN SHARE MODE'], '', $sql));
         $stmt->execute($params);
         $this->affected_rows = $stmt->rowCount();
         $this->insert_id = (int) $this->db->lastInsertId();
@@ -91,7 +91,9 @@ function add_query_arg($args, $url) {
     return $url . '?' . implode('&', $parts);
 }
 function wp_safe_redirect($url) { throw new \RuntimeException($url); }
-function current_user_can($cap, ...$args) { return \PAUSATF\Results\Storage\current_user_can($cap, ...$args); }
+function current_user_can($cap, ...$args) {
+    return $GLOBALS['profile_caps'][$cap] ?? \PAUSATF\Results\Storage\current_user_can($cap, ...$args);
+}
 function esc_html__($value, $domain) { return esc_html($value); }
 function esc_html_e($value, $domain) { echo esc_html($value); }
 function esc_url($url) { return esc_attr($url); }
