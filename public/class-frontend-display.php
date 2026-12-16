@@ -127,12 +127,12 @@ class FrontendDisplay {
                                placeholder="Search by name or club..." data-filter="search">
                     </div>
 
-                    <?php if ($atts['exportable'] === 'true') : ?>
+                    <?php if ($atts['exportable'] === 'true' && class_exists(DataExporter::class, false)) : ?>
                         <div class="pausatf-export-buttons">
                             <a href="<?php echo esc_url(DataExporter::get_export_url('csv', $event_id)); ?>"
-                               class="pausatf-btn pausatf-btn-sm">Export CSV</a>
+                               class="pausatf-btn pausatf-btn-sm"><?php esc_html_e('Export CSV', 'pausatf-results'); ?></a>
                             <a href="<?php echo esc_url(DataExporter::get_export_url('pdf', $event_id)); ?>"
-                               class="pausatf-btn pausatf-btn-sm" target="_blank">Print/PDF</a>
+                               class="pausatf-btn pausatf-btn-sm" target="_blank" rel="noopener"><?php esc_html_e('Print/PDF (opens in a new tab)', 'pausatf-results'); ?></a>
                         </div>
                     <?php endif; ?>
                 </div>

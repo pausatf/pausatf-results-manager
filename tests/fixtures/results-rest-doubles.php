@@ -23,8 +23,8 @@ namespace PAUSATF\Results {
         echo esc_html($text);
     }
 
-    function get_post_meta(...$args): string {
-        return '';
+    function get_post_meta($id, $key, $single = false): string {
+        return $GLOBALS['results_test_meta'][$id][$key] ?? '';
     }
 }
 
