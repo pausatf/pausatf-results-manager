@@ -7,6 +7,7 @@
 
 namespace PAUSATF\Results\Parsers;
 
+use PAUSATF\Results\ListedSex;
 use PAUSATF\Results\PlacementTime;
 use PAUSATF\Results\ResultFields;
 
@@ -24,6 +25,7 @@ require_once dirname(__DIR__) . '/class-listed-sex.php';
 class ParserPre implements ParserInterface {
     private const PRIORITY = 30;
     private const ID = 'pre';
+    private const DIVISION_HEADER = 'place /total   name                age s town            time    /mile';
 
     public function get_priority(): int {
         return self::PRIORITY;
@@ -59,12 +61,16 @@ class ParserPre implements ParserInterface {
             return $results;
         }
 
+        $sections = array_chunk($tags[0], 2);
+        $positions = null;
+        $pace = false;
+        $split = false;
         $seen = [];
         $distance = null;
         $block = 0;
         $line = 0;
         try {
-            foreach (array_chunk($tags[0], 2) as [[$start, $offset], [$end, $stop]]) {
+            foreach ($sections as [[$start, $offset], [$end, $stop]]) {
                 ++$block;
                 $line = 1;
                 if ($start[1] === '/' || $end[1] !== '/') {
@@ -74,9 +80,40 @@ class ParserPre implements ParserInterface {
                 $content = substr($html, $offset, $stop - $offset);
                 $text = strip_tags((string) preg_replace('~<br\b[^>]*>~i', "\n", $content));
                 $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                $lines = explode("\n", str_replace(["\r\n", "\r"], "\n", $text));
+                $text = str_replace(["\r\n", "\r"], "\n", $text);
+                $lines = explode("\n", $text);
                 $this->parse_event_metadata($lines, $results, $block === 1 ? $html : '');
-                $this->parse_section($lines, $results, $seen, $line, $distance);
+                $printed = str_replace("\u{00a0}", ' ', $text);
+                // The pace layout starts with a separate navigation block.
+                if ($positions === null && stripos($html, '/TOTAL') !== false
+                    && preg_match('/^\h*(?:WOMEN|MEN)\h+(?:OVERALL|AGE GROUP)\h+RESULTS\h*$/im', $printed)) {
+                    $links = preg_split('/\h*\n\s*/', trim($printed));
+                    if ($block !== 1 || count($sections) !== 5 || $links !== [
+                        'WOMEN OVERALL RESULTS', 'MEN OVERALL RESULTS', 'WOMEN AGE GROUP RESULTS', 'MEN AGE GROUP RESULTS',
+                    ]) {
+                        throw new \InvalidArgumentException();
+                    }
+                    $pace = true;
+                    $positions = ['F' => [], 'M' => []];
+                    continue;
+                }
+                if ($positions === null && self::has_age_tables($printed)) {
+                    if ($block !== 1 || count($sections) !== 4) {
+                        throw new \InvalidArgumentException();
+                    }
+                    $positions = ['F' => [], 'M' => []];
+                }
+                if ($positions !== null) {
+                    $this->age_table($lines, $results, $positions, $block - (int) $pace, $line, $pace);
+                } elseif ($split || preg_match('~^\h*(?:DIV\h+PL\h+PACE\h*$|PLACE\h+/TOTAL\b)~im', $printed)) {
+                    if (!$split && $results->results) {
+                        throw new \InvalidArgumentException();
+                    }
+                    $split = true;
+                    self::pace_table($lines, $results, $seen, $line, $distance);
+                } else {
+                    $this->parse_section($lines, $results, $seen, $line, $distance);
+                }
             }
             if (!$results->results) {
                 $results->add_error(__('No result rows were found.', 'pausatf-results'));
@@ -90,6 +127,146 @@ class ParserPre implements ParserInterface {
             ));
         }
         return $results;
+    }
+
+    private static function has_age_tables(string $text): bool {
+        // Losing both navigation links must not route overall rows through
+        // the generic parser, which cannot preserve the printed club column.
+        return stripos($text, 'HOMETOWN') !== false
+            && preg_match('/^\h*PLACE\h+NAME\h+AGE\h+CLUB\h+HOMETOWN\h+ST\h+TIME\b/im', $text) === 1;
+    }
+
+    /**
+     * Some reports link to two age tables above the overall results. Each
+     * summary repeats the same name, age, location and time without the club.
+     * Join by the printed overall place within the corresponding race.
+     *
+     * @param list<string> $lines
+     * @param array<string,array<int,int>> $positions
+     */
+    private function age_table(array $lines, ParsedResults $results, array &$positions, int $block, int &$line, bool $pace): void {
+        $women = $block === 1 || $block === 3;
+        $sex = $women ? 'F' : 'M';
+        $race = $women ? 'WOMEN' : 'MEN';
+        $summary = $block > 2;
+        $headings = $summary ? [$race . ' AGE-GROUP RESULTS'] : [
+            $race,
+            'PLACE NAME                AGE CLUB                           HOMETOWN           ST TIME',
+            '===== =================== === ============================== ================== == =====',
+        ];
+        if ($pace) {
+            $headings = $summary ? [$race . ' AGE GROUP RESULTS'] : [
+                ucfirst(strtolower($race)) . "s' Results",
+                'DIV PL                                                     PACE',
+                strtoupper(self::DIVISION_HEADER),
+                '===== ======== =================== === = =============== ======= =====',
+            ];
+        } elseif ($block === 1) {
+            array_unshift($headings, 'WOMEN AGE-GROUP RESULTS', 'MEN AGE-GROUP RESULTS');
+        }
+        $groups = [
+            '39 AND UNDER' => [0, 39], '40 - 49' => [40, 49], '50 - 59' => [50, 59],
+            '60 - 69' => [60, 69], '70 AND OVER' => [70, 120],
+        ];
+        $minimum = null;
+        $maximum = -1;
+        $rank = $previous = 0;
+        $total = null;
+        foreach ($lines as $i => $source) {
+            $line = $i + 1;
+            $text = rtrim(str_replace("\u{00a0}", ' ', $source));
+            $label = ltrim($text);
+            if ($label === '') {
+                continue;
+            }
+            if ($headings) {
+                if ($label !== array_shift($headings)) {
+                    throw new \InvalidArgumentException();
+                }
+                continue;
+            }
+            if (!$summary) {
+                $row = $pace ? self::division_row($text) : self::overall_row($text, $sex);
+                ++$previous;
+                if ($row['place'] !== $previous || !ResultFields::valid_result($row)
+                    || ListedSex::category($row['sex']) !== $sex) {
+                    throw new \InvalidArgumentException();
+                }
+                $row['source_line'] = $source;
+                // Finishers without a printed age have no corresponding summary.
+                if (isset($row['athlete_age'])) {
+                    $positions[$sex][$row['place']] = count($results->results);
+                }
+                $results->add_result($row);
+                continue;
+            }
+            if (preg_match('/^(FEMALE|MALE) AGE GROUP:\s+(.+?)\s+\*+$/D', $label, $group)) {
+                if (($total !== null && $rank !== $total) || $group[1][0] !== $sex
+                    || !isset($groups[$group[2]]) || $groups[$group[2]][0] <= $maximum) {
+                    throw new \InvalidArgumentException();
+                }
+                [$minimum, $maximum] = $groups[$group[2]];
+                $rank = $previous = 0;
+                $total = null;
+                continue;
+            }
+            if ($minimum === null || !preg_match('/^ *(\d+) +(\d+) (.+)$/uD', $text, $match)) {
+                throw new \InvalidArgumentException();
+            }
+            $place = (int) $match[2];
+            ++$rank;
+            if ((int) $match[1] !== $rank || $place <= $previous || !isset($positions[$sex][$place])) {
+                throw new \InvalidArgumentException();
+            }
+            $previous = $place;
+            $index = $positions[$sex][$place];
+            $row = $results->results[$index];
+            $overall = rtrim(str_replace("\u{00a0}", ' ', $row['source_line']));
+            if ($pace) {
+                $total ??= $row['division_total'];
+                if ($row['division_place'] !== $rank || $row['division_total'] !== $total
+                    || !preg_match('/^(.{19}) (.{3}) (.{18}) [A-Za-z ]{2} (.{7})$/uD', $match[3], $summary_cells)
+                    || $summary_cells[1] !== mb_substr($overall, 15, 19, 'UTF-8')
+                    || $summary_cells[2] !== mb_substr($overall, 35, 3, 'UTF-8')
+                    || rtrim($summary_cells[3]) !== rtrim(mb_substr($overall, 41, 15, 'UTF-8'))
+                    || trim($summary_cells[4]) !== $row['time_display']) {
+                    throw new \InvalidArgumentException();
+                }
+            } elseif ($match[3] !== mb_substr($overall, 6, 24, 'UTF-8') . mb_substr($overall, 61, null, 'UTF-8')) {
+                // The summary omits the club but includes the full town and state.
+                throw new \InvalidArgumentException();
+            }
+            if ($row['athlete_age'] < $minimum || $row['athlete_age'] > $maximum) {
+                throw new \InvalidArgumentException();
+            }
+            unset($positions[$sex][$place]);
+            $results->results[$index]['division'] = $this->age_to_division($minimum);
+            $results->results[$index]['division_place'] = $rank;
+            $results->results[$index]['division_source_line'] = $source;
+        }
+        // Overall tables populate the index. Each summary must consume it.
+        if ($headings || ($summary && $positions[$sex]) || (!$summary && !$previous)
+            || ($total !== null && $rank !== $total)) {
+            throw new \InvalidArgumentException();
+        }
+    }
+
+    /** @return array<string,mixed> */
+    private static function overall_row(string $text, string $sex): array {
+        if (!preg_match('/^(.{5}) (.{19}) (.{3}) (.{30}) (.{18}) ([A-Za-z ]{2}) (.{7})$/uD', $text, $cells)
+            || str_contains($text, "\t")) {
+            throw new \InvalidArgumentException();
+        }
+        [, $place, $name, $age, $club, $town, , $time] = array_map('trim', $cells);
+        $finish = self::finish($time);
+        if (!ctype_digit($place) || !ctype_digit($age) || !preg_match('/\p{L}/u', $name)
+            || preg_match('/[\d:]/', $name) || str_contains($club . $town, ':') || $finish['time_seconds'] === null) {
+            throw new \InvalidArgumentException();
+        }
+        return [
+            'place' => (int) $place, 'athlete_name' => $name, 'athlete_age' => (int) $age, 'sex' => $sex,
+            'club' => $club === '' ? null : $club,
+        ] + $finish;
     }
 
     /** @param list<string> $lines */
@@ -529,6 +706,106 @@ class ParserPre implements ParserInterface {
             return trim($parts[1]);
         }
         return $name;
+    }
+
+    /**
+     * Standalone DIV PL reports can repeat the heading for another race.
+     * Never let a damaged continuation fall back to the generic row reader.
+     *
+     * @param list<string> $lines
+     * @param array<string,true> $seen
+     */
+    private static function pace_table(array $lines, ParsedResults $results, array &$seen, int &$line, ?string &$distance): void {
+        $sex = null;
+        $label = $header = $started = false;
+        foreach ($lines as $i => $source) {
+            $line = $i + 1;
+            $text = str_replace("\u{00a0}", ' ', $source);
+            $caption = trim($text);
+            if ($label) {
+                if (strtolower(rtrim($text)) !== self::DIVISION_HEADER) {
+                    throw new \InvalidArgumentException();
+                }
+                $label = false;
+                $header = true;
+                continue;
+            }
+            if ($caption === '' || preg_match('/^[= -]+$/D', $caption)) {
+                continue;
+            }
+            if (preg_match('/^div\s+pl\s+pace$/iD', $caption)) {
+                if ($header && !$started) {
+                    throw new \InvalidArgumentException();
+                }
+                $label = true;
+                $started = false;
+                continue;
+            }
+            if (preg_match("/^(women|men)(?:s' results)?$/iD", $caption, $match)) {
+                if ($header && !$started) {
+                    throw new \InvalidArgumentException();
+                }
+                $sex = strtolower($match[1]) === 'women' ? 'F' : 'M';
+                $header = false;
+                continue;
+            }
+            if (!$header) {
+                // Allow a race title and date only above the first printed section.
+                if ($results->results || ctype_digit($caption[0]) || self::is_header($caption)
+                    || preg_match('/\bage[ -]group\b|\d:\d\d/i', $caption)) {
+                    throw new \InvalidArgumentException();
+                }
+                self::check_distance($caption, $distance);
+                continue;
+            }
+            $row = self::division_row($text);
+            $key = ResultFields::printout_key($source, $row['sex']);
+            if (isset($seen[$key]) || !ResultFields::valid_result($row)) {
+                throw new \InvalidArgumentException();
+            }
+            $seen[$key] = true;
+            if ($sex !== null && ListedSex::category($row['sex']) !== $sex) {
+                $results->add_warning(__('Check the printed sex against the race heading before importing.', 'pausatf-results'));
+            }
+            $row['source_line'] = $source;
+            $results->add_result($row);
+            $started = true;
+        }
+        if (!$header || !$started || $label) {
+            throw new \InvalidArgumentException();
+        }
+    }
+
+    /**
+     * The DIV PL and PACE labels sit above /TOTAL and /MILE. Read the
+     * printed slots so a blank division and age cannot shift the name.
+     *
+     * @return array<string,mixed>
+     */
+    private static function division_row(string $text): array {
+        if (!preg_match('/^(.{5}) (.{8}) (.{19}) (.{3}) ([MWFX]) (.{15}) (.{7}) (.{5}) *$/iuD', $text, $cells)
+            || str_contains($text, "\t")) {
+            throw new \InvalidArgumentException();
+        }
+        [, $place, $fraction, $name, $age, $sex, $town, $time, $pace] = array_map('trim', $cells);
+        $finish = self::finish($time);
+        if (!ctype_digit($place) || (int) $place < 1 || !preg_match('/\p{L}/u', $name)
+            || preg_match('/[\d:]/', $name) || str_contains($town, ':')
+            || !PlacementTime::duration($pace) || $finish['time_seconds'] === null) {
+            throw new \InvalidArgumentException();
+        }
+        $row = ['place' => (int) $place, 'athlete_name' => $name, 'sex' => $sex, 'pace' => $pace];
+        $row['division_total'] = null;
+        if ($fraction !== '' || $age !== '') {
+            if (!ctype_digit($age) || !preg_match('~^(\d+)/(\d+)$~D', $fraction, $division)
+                || (int) $division[1] < 1 || (int) $division[1] > min((int) $place, (int) $division[2])) {
+                throw new \InvalidArgumentException();
+            }
+            $row['division_total'] = (int) $division[2];
+            $row['division_place'] = (int) $division[1];
+            $row['athlete_age'] = (int) $age;
+        }
+        return $row + $finish;
     }
 
     /** @return array{time_display:string,time_seconds:?int} */

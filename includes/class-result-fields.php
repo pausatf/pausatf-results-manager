@@ -57,6 +57,13 @@ final class ResultFields {
         return 'pre-time:' . serialize([$id, $mark]);
     }
 
+    /** Re-ranked summaries may change overall place. Keep town, sex and the printed mark. */
+    public static function printout_key(string $line, string $sex): string {
+        $normalized = trim((string) preg_replace('/\h+/u', ' ', $line));
+        $identity = preg_replace('/^\d+ /', '', $normalized);
+        return 'printout:' . hash('sha256', mb_strtolower($sex . "\n" . $identity, 'UTF-8'));
+    }
+
     /** @param list<string> $keys */
     public static function batch_digest(array $keys): string {
         // Preserve multiplicity but ignore reordering.

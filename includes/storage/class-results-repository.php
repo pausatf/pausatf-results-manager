@@ -240,6 +240,10 @@ class ResultsRepository {
             }
             $key = ResultFields::csv_fingerprint($result, [$format]);
             $keys[] = $key;
+            if ($format === 'html' && isset($result['source_line'], $result['sex'])
+                && (array_key_exists('division_total', $result) || isset($result['division_source_line']))) {
+                $identified[ResultFields::printout_key($result['source_line'], $result['sex'])] = $i + 1;
+            }
             if (($result['bib'] ?? '') !== '' || ($result['athlete_id'] ?? '') !== '') {
                 if (isset($identified[$key])) {
                     return new \WP_Error('duplicate_result', sprintf(
@@ -645,6 +649,10 @@ class ResultsRepository {
             }
             $source = $raw['_csv'] ?? $raw['_upload'] ?? null;
             $key = $source['row'] ?? null;
+            if (is_string($raw['source_line'] ?? null) && is_string($raw['sex'] ?? null)
+                && isset($identified[ResultFields::printout_key($raw['source_line'], $raw['sex'])])) {
+                throw new RepeatedUploadResult();
+            }
             if (isset($raw['bib'], $raw['place']) && is_scalar($raw['bib']) && is_scalar($raw['place'])
                 && isset($identified[ResultFields::pre_identity($raw)])) {
                 throw new RepeatedUploadResult();
