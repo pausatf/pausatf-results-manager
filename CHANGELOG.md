@@ -6,6 +6,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 
 ### Added
 
+- Athlete profiles show paged histories with event names, competition dates and clubs. Existing REST clients can opt into paging with `page` or `limit`.
 - Administrators can [correct and undo a live result](docs/reference.md#correct-a-live-result) with a reason and history. Active corrections block event replacement until reviewed and reversed. The results, posts and post meta tables must use InnoDB.
 
 ### Fixed

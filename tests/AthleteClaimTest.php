@@ -52,12 +52,12 @@ final class AthleteClaimTest extends TestCase {
             INSERT INTO wp_postmeta(post_id,meta_key,meta_value) VALUES (10,'_pausatf_event_date','2019-11-04');
             CREATE TABLE wp_pausatf_results(id INTEGER PRIMARY KEY,event_id INTEGER,athlete_id INTEGER,
                 athlete_name TEXT,place INTEGER,division TEXT,time_seconds INTEGER,time_display TEXT,
-                points INTEGER,payout INTEGER,athlete_age INTEGER,raw_data TEXT);
+                points INTEGER,payout INTEGER,athlete_age INTEGER,raw_data TEXT,club TEXT);
             INSERT INTO wp_pausatf_results VALUES
-                (1,10,40,'Lee <Runner>',1,'Open',901,'15:01',10,0,31,'source'),
-                (2,10,41,'Lee <Runner>',2,'Open',902,'15:02',9,0,34,'source'),
-                (3,10,NULL,'Lee <Runner>',3,'Open',903,'15:03',8,0,39,'source'),
-                (4,11,40,'Lee <Runner>',1,'Open',899,'14:59',10,0,31,'source')");
+                (1,10,40,'Lee <Runner>',1,'Open',901,'15:01',10,0,31,'source',NULL),
+                (2,10,41,'Lee <Runner>',2,'Open',902,'15:02',9,0,34,'source',NULL),
+                (3,10,NULL,'Lee <Runner>',3,'Open',903,'15:03',8,0,39,'source',NULL),
+                (4,11,40,'Lee <Runner>',1,'Open',899,'14:59',10,0,31,'source',NULL)");
         $this->db = $db;
         $GLOBALS['wpdb'] = new PublicResultsWpdb($db);
         $GLOBALS['profile_actions'] = $GLOBALS['profile_mail'] = $GLOBALS['results_test_meta'] = [];

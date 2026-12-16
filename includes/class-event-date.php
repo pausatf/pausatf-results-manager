@@ -70,6 +70,21 @@ final class EventDate {
         return trim($legacy);
     }
 
+    /** Comparable day for known formats. Leave uncertain labels undated. */
+    public static function calendar_day(string $day): string {
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $day, $parts)
+            && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+            return $day;
+        }
+        if (preg_match('/^[a-z]+ \d{1,2}, \d{4}$/iD', $day)) {
+            $date = \DateTimeImmutable::createFromFormat('!F j, Y', $day);
+            if ($date && !\DateTimeImmutable::getLastErrors() && $date->format('Y') !== '0000') {
+                return $date->format('Y-m-d');
+            }
+        }
+        return '';
+    }
+
     /**
      * LEFT JOINs that expose both date keys for the event ID in $event_column,
      * as tables "{$alias}_start" and "{$alias}_legacy". Pair with sql_expr().
@@ -83,6 +98,20 @@ final class EventDate {
     /** SQL expression for the competition date joined by sql_join() under $alias. */
     public static function sql_expr(string $alias): string {
         return "COALESCE(NULLIF(LEFT({$alias}_start.meta_value, 10), ''), {$alias}_legacy.meta_value)";
+    }
+
+    /**
+     * Pick the first value per key, as get_post_meta(..., true) does. On a
+     * paged history, a duplicate metadata row must never repeat a performance.
+     */
+    public static function history_fields_sql(): string {
+        global $wpdb;
+        $first = static fn(string $key): string =>
+            "(SELECT em.meta_value FROM {$wpdb->postmeta} em
+              WHERE em.post_id = r.event_id AND em.meta_key = '{$key}' ORDER BY em.meta_id LIMIT 1)";
+        return $first(self::START_META) . ' AS history_start, '
+            . $first(self::LEGACY_META) . ' AS history_legacy, '
+            . $first(self::TIMEZONE_META) . ' AS history_timezone';
     }
 
     /**

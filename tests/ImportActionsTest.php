@@ -5,17 +5,6 @@
  */
 
 namespace {
-    if (!class_exists('WP_Error')) {
-        class WP_Error {
-            public function __construct(private string $code = '', private string $message = '', $data = '') {}
-            public function get_error_code(): string {
-                return $this->code;
-            }
-            public function get_error_message($code = ''): string {
-                return $this->message;
-            }
-        }
-    }
     if (!defined('OBJECT')) {
         define('OBJECT', 'OBJECT');
     }
