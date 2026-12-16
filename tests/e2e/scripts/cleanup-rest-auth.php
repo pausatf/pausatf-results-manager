@@ -1,7 +1,5 @@
 <?php
 
-declare(strict_types=1);
-
 $json = getenv('WP_REST_AUTH_JSON');
 $credentials = is_string($json) ? json_decode($json, true) : null;
 if (!is_array($credentials)) {

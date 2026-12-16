@@ -1,7 +1,5 @@
 <?php
 
-declare(strict_types=1);
-
 $admin_login = getenv('WP_ADMIN_USERNAME') ?: 'admin';
 $admin = get_user_by('login', $admin_login);
 if (!$admin instanceof WP_User) {
