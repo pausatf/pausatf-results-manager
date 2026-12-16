@@ -65,12 +65,19 @@ class ResultsTableCest
             $I->see('1999-01-31', $table);
             $I->see('18:10', $table);
             $I->dontSee('19:25', $table);
-            $I->pressKey('.pausatf-history-pages button[value="2"]', WebDriverKeys::ENTER);
+            // Both pages have the same table selector. Wait for the opposite
+            // button so WebDriver never reads the departing table during navigation.
+            $next = '.pausatf-history-pages button[value="2"]';
+            $previous = '.pausatf-history-pages button[value="1"]';
+            $I->pressKey($next, WebDriverKeys::ENTER);
+            $I->waitForElementVisible($previous, 10);
             $I->waitForText('19:25', 10, $table);
             $I->see('West', $table);
             $I->dontSee('18:10', $table);
-            $I->click('.pausatf-history-pages button[value="1"]');
+            $I->click($previous);
+            $I->waitForElementVisible($next, 10);
             $I->waitForText('18:10', 10, $table);
+            $I->dontSee('19:25', $table);
             $I->resizeWindow(1920, 1080);
             $I->waitForJS(<<<'JS'
                 const region = document.querySelector('.pausatf-athlete-profile [role="region"]');
