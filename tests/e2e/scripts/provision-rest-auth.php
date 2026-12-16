@@ -17,10 +17,27 @@ if (is_wp_error($subscriber_id)) {
     WP_CLI::error('Could not create the E2E subscriber.');
 }
 
+$director_role = get_role('race_director');
+if (!$director_role || !$director_role->has_cap('pausatf_race_director')) {
+    WP_CLI::error('The plugin did not register the E2E race director role.');
+}
+
+$director_login = 'rm-rest-director-' . wp_generate_password(8, false, false);
+$director_id = wp_insert_user([
+    'user_login' => $director_login,
+    'user_pass' => wp_generate_password(32),
+    'user_email' => $director_login . '@example.invalid',
+    'role' => 'race_director',
+]);
+if (is_wp_error($director_id)) {
+    WP_CLI::error('Could not create the E2E race director.');
+}
+
 $credentials = [];
 foreach ([
     'administrator' => ['id' => $admin->ID, 'username' => $admin_login],
     'subscriber' => ['id' => $subscriber_id, 'username' => $login],
+    'race_director' => ['id' => $director_id, 'username' => $director_login],
 ] as $role => $user) {
     $application_password = WP_Application_Passwords::create_new_application_password(
         $user['id'],
@@ -37,7 +54,8 @@ foreach ([
     ];
 }
 
-if (empty($credentials['administrator']['uuid']) || empty($credentials['subscriber']['uuid'])) {
+if (empty($credentials['administrator']['uuid']) || empty($credentials['subscriber']['uuid'])
+    || empty($credentials['race_director']['uuid'])) {
     WP_CLI::error('Could not identify the E2E application passwords for cleanup.');
 }
 

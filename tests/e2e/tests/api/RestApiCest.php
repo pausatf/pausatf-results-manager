@@ -183,12 +183,14 @@ class RestApiCest
             'url' => 'https://www.pausatf.org/data/2001/e2e-review-unavailable.html',
         ], JSON_THROW_ON_ERROR);
 
-        foreach (['/import', '/events/import'] as $route) {
-            $I->haveHttpHeader('Authorization', 'Basic ' . base64_encode(
-                $credentials['subscriber']['username'] . ':' . $credentials['subscriber']['password']
-            ));
-            $I->sendPost('/wp-json/pausatf/v1' . $route, $route === '/import' ? $blockedSource : '{}');
-            $I->seeResponseCodeIs(403);
+        foreach (['subscriber', 'race_director'] as $role) {
+            foreach (['/import', '/events/import'] as $route) {
+                $I->haveHttpHeader('Authorization', 'Basic ' . base64_encode(
+                    $credentials[$role]['username'] . ':' . $credentials[$role]['password']
+                ));
+                $I->sendPost('/wp-json/pausatf/v1' . $route, $route === '/import' ? $blockedSource : '{}');
+                $I->seeResponseCodeIs(403);
+            }
         }
 
         $I->haveHttpHeader('Authorization', 'Basic ' . base64_encode(
