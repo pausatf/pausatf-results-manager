@@ -231,9 +231,11 @@ final class AthleteClaimTest extends TestCase {
         $GLOBALS['actor'] = 3;
         $this->response($verify, 403);
         $GLOBALS['actor'] = 2;
+        $expires = $meta['_pausatf_token_expires'];
         $meta['_pausatf_token_expires'] = time() - 1;
         $this->response($verify, 403);
-        $meta['_pausatf_token_expires'] = time() + 100;
+        self::assertLessThan(time(), $meta['_pausatf_token_expires']);
+        $meta['_pausatf_token_expires'] = $expires;
         $_POST['token'] = 'wrong';
         $this->response($verify, 403);
         $_POST['token'] = $_GET['token'];

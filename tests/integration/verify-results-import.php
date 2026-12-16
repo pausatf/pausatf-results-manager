@@ -535,7 +535,7 @@ $originals = $claim_rows();
 wp_set_current_user($subscriber);
 check_import(shortcode_exists('pausatf_claim_form') && shortcode_exists('pausatf_my_results'), 'Claim hooks missing.');
 check_import(!current_user_can(get_post_type_object('pausatf_claim')->cap->edit_posts), 'Subscriber can review claims.');
-$lock = 'pausatf-claims-' . md5((defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->usermeta);
+$lock = 'pausatf-claims-' . substr(hash('sha256', (defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->usermeta), 0, 48);
 $writer = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
 try {
     check_import((int) $writer->get_var($writer->prepare('SELECT GET_LOCK(%s, 0)', $lock)) === 1,
@@ -545,6 +545,11 @@ try {
 } finally {
     $writer->close();
 }
+// Closing the socket can return before MySQL processes the disconnect.
+// Wait for the lock itself, then leave it free for the nonblocking application call.
+check_import((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 2)', $lock)) === 1
+    && (int) $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock)) === 1,
+    'Claim lock did not become available after disconnect.');
 $claim = $claims->submit_claim($subscriber, $athletes[0]);
 check_import(($claim['status'] ?? '') === 'pending_review', 'Claim did not reach review.');
 $claim_id = $claim['claim_id'];

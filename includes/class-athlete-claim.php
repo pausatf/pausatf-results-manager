@@ -157,7 +157,7 @@ class AthleteClaim {
     private function locked(callable $operation): array {
         global $wpdb;
         static $busy = false;
-        $lock = 'pausatf-claims-' . md5((defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->usermeta);
+        $lock = 'pausatf-claims-' . substr(hash('sha256', (defined('DB_NAME') ? DB_NAME : '') . ':' . $wpdb->usermeta), 0, 48);
         if ($busy || (int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock)) !== 1) {
             return ['success' => false, 'error' => __('Claims are busy. Please try again.', 'pausatf-results')];
         }
