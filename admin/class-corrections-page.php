@@ -157,8 +157,10 @@ final class CorrectionsPage {
             'denied' => __('You cannot edit this result.', 'pausatf-results'),
         ];
         $status = self::text($_GET, 'outcome');
-        if (isset($messages[$status])) {
-            printf('<p role="%s">%s</p>', $status === 'saved' ? 'status' : 'alert', esc_html($messages[$status]));
+        if ($status === 'saved') {
+            echo '<p role="status">' . esc_html($messages[$status]) . '</p>';
+        } elseif (isset($messages[$status])) {
+            echo '<p role="alert">' . esc_html($messages[$status]) . '</p>';
         }
         $labels = self::labels();
         $row = $state['row'];

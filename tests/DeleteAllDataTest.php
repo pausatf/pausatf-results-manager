@@ -22,7 +22,7 @@ namespace {
         }
     }
     if (!function_exists('current_user_can')) {
-        function current_user_can($capability) {
+        function current_user_can($capability, ...$args) {
             return true;
         }
     }

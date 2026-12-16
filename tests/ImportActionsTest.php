@@ -441,7 +441,9 @@ namespace PAUSATF\Results\Tests {
         }
 
         public function test_legacy_standings_refresh_when_a_place_is_cleared_and_restored(): void {
-            new GrandPrix();
+            $grand_prix = new GrandPrix();
+            $listeners = array_column($GLOBALS['pausatf_test_hooks']['pausatf_result_corrected'] ?? [], 0);
+            self::assertContains([$grand_prix, 'update_standings_for_event'], $listeners);
             $this->db->series_ids = [7];
             $row = ['event_id' => 42, 'athlete_name' => 'Ann Runner', 'division' => 'Open', 'time_display' => '17:00'];
             foreach ([null, 1] as $place) {

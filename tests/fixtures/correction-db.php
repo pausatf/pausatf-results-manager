@@ -85,7 +85,7 @@ function add_query_arg($args, $url) {
     return $url . '?' . implode('&', $parts);
 }
 function wp_safe_redirect($url) { throw new \RuntimeException($url); }
-function current_user_can($cap) { return \PAUSATF\Results\Storage\current_user_can($cap); }
+function current_user_can($cap, ...$args) { return \PAUSATF\Results\Storage\current_user_can($cap, ...$args); }
 function esc_html__($value, $domain) { return esc_html($value); }
 function esc_html_e($value, $domain) { echo esc_html($value); }
 function esc_url($url) { return esc_attr($url); }
