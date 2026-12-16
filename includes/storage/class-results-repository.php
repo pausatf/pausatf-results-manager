@@ -129,25 +129,42 @@ class ResultsRepository {
         $updated = wp_update_post($post, true);
         if (is_wp_error($updated) || !$updated || get_post_status($event_id) !== $post['post_status']) {
             // WordPress publication filters can keep a post in draft even on a positive ID.
-            update_post_meta($event_id, '_pausatf_pending_result_update', [
-                'rows' => $batch->inserted_records,
-                'requested_status' => $post['post_status'],
-                'time' => current_time('mysql', true),
-            ]);
-            if ($source instanceof ParsedResults && isset($source->metadata['html_sha256'])) {
-                update_post_meta($event_id, '_pausatf_pending_html_sha256', $source->metadata['html_sha256']);
-            }
-            return new \WP_Error('event_update_failed', sprintf(
-                /* translators: %d is the WordPress event ID. */
-                __('Results were saved, but event %d could not be updated. Check its status and retry the import.', 'pausatf-results'),
-                $event_id
-            ));
+            return $this->record_pending_update(
+                $event_id,
+                $batch->inserted_records,
+                $post['post_status'],
+                $parsed ? ($source->metadata['html_sha256'] ?? null) : null
+            );
         }
         $set_terms($event_id);
         delete_post_meta($event_id, '_pausatf_pending_result_update');
         delete_post_meta($event_id, '_pausatf_pending_html_sha256');
         $this->notify_import($batch, $parsed);
         return $event_id;
+    }
+
+    private function record_pending_update(int $event_id, int $rows, string $status, ?string $digest): \WP_Error {
+        update_post_meta($event_id, '_pausatf_pending_result_update', [
+            'rows' => $rows,
+            'requested_status' => $status,
+            'time' => current_time('mysql', true),
+        ]);
+        if ($digest !== null) {
+            update_post_meta($event_id, '_pausatf_pending_html_sha256', $digest);
+            // Metadata filters can report success without persisting the value.
+            if (get_post_meta($event_id, '_pausatf_pending_html_sha256', true) !== $digest) {
+                return new \WP_Error('event_update_failed', sprintf(
+                    /* translators: %d is the WordPress event ID. */
+                    __('Results were saved, but the event update failed and the upload could not be tracked. Retry only with event ID %d to avoid creating a duplicate.', 'pausatf-results'),
+                    $event_id
+                ));
+            }
+        }
+        return new \WP_Error('event_update_failed', sprintf(
+            /* translators: %d is the WordPress event ID. */
+            __('Results were saved, but event %d could not be updated. Check its status and retry the import.', 'pausatf-results'),
+            $event_id
+        ));
     }
 
     private function notify_import(StorageResult $batch, bool $parsed): void {

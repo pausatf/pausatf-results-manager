@@ -125,4 +125,24 @@ check_import($draft === (int) $wpdb->get_var("SELECT MAX(ID) FROM {$wpdb->posts}
 $resolved = (new ResultsImporter())->import_from_html($upload, ['event_id' => $draft]);
 check_import($resolved['success'] && $resolved['event_id'] === $draft && !metadata_exists('post', $draft, '_pausatf_pending_html_sha256'),
     'Explicit upload recovery did not clear the pending digest.');
+
+// A metadata filter can report success without saving the upload digest.
+$untracked = str_replace('Replacement', 'Untracked ' . wp_generate_uuid4(), $corrected);
+$skip_digest = static fn($check, $object_id, $key) => $key === '_pausatf_pending_html_sha256' ? true : $check;
+add_filter('wp_insert_post_empty_content', $reject_existing, 10, 2);
+add_filter('update_post_metadata', $skip_digest, 10, 3);
+try {
+    $untracked_import = (new ResultsImporter())->import_from_html($untracked, ['source_file' => 'untracked.html']);
+} finally {
+    remove_filter('update_post_metadata', $skip_digest);
+    remove_filter('wp_insert_post_empty_content', $reject_existing);
+}
+$untracked_id = (int) $wpdb->get_var("SELECT MAX(ID) FROM {$wpdb->posts} WHERE post_type = 'pausatf_event'");
+check_import($untracked_id > $draft && !metadata_exists('post', $untracked_id, '_pausatf_pending_html_sha256'),
+    'Expected a new event without an upload digest.');
+check_import(!$untracked_import['success'] && str_contains($untracked_import['error'], "event ID $untracked_id")
+    && str_contains($untracked_import['error'], 'duplicate'), 'Missing digest must warn against a blind retry.');
+$recovered = (new ResultsImporter())->import_from_html($untracked, ['event_id' => $untracked_id]);
+check_import($recovered['success'] && $recovered['event_id'] === $untracked_id,
+    'Recovery by event ID failed without an upload digest.');
 echo "WordPress import and rollback checks passed.\n";
