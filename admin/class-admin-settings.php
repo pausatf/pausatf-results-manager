@@ -9,6 +9,7 @@
 
 namespace PAUSATF\Results\Admin;
 
+use PAUSATF\Results\EventSummaryCache;
 use PAUSATF\Results\FeatureManager;
 use PAUSATF\Results\Storage\ResultCorrections;
 
@@ -294,7 +295,7 @@ class AdminSettings {
     }
 
     /**
-     * Clear all caches
+     * Clear event summaries and Results Manager transient rows.
      */
     public static function ajax_clear_cache(): void {
         if (!self::verify_nonce()) {
@@ -303,13 +304,10 @@ class AdminSettings {
 
         self::delete_transients();
 
-        // Clear object cache if available
-        if (function_exists('wp_cache_flush_group')) {
-            wp_cache_flush_group('pausatf_results');
-        }
+        EventSummaryCache::clear();
 
         wp_send_json_success([
-            'message' => __('All caches cleared successfully.', 'pausatf-results'),
+            'message' => __('Cleared event summaries and Results Manager database transients.', 'pausatf-results'),
         ]);
     }
 
@@ -378,6 +376,7 @@ class AdminSettings {
             }
         }
 
+        EventSummaryCache::clear();
         $post_types = ['pausatf_athlete', 'pausatf_claim'];
         if (get_option('pausatf_results_event_type_owner') === 'pausatf-results') {
             $post_types[] = 'pausatf_event';

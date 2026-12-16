@@ -367,6 +367,19 @@ final class PublicResultsTest extends TestCase {
         }
     }
 
+    public function test_live_result_responses_are_not_reused_after_withdrawal(): void {
+        $api = RestAPI::instance();
+        foreach (['publish', 'draft'] as $status) {
+            $GLOBALS['wpdb']->db->exec("UPDATE wp_posts SET post_status='$status' WHERE ID=1");
+            $event = $api->get_event_results($this->request(['id' => 1]));
+            $leaders = $api->get_leaderboard($this->request(['limit' => 25]));
+            self::assertSame('private, no-store', $event->get_headers()['Cache-Control']);
+            self::assertSame('private, no-store', $leaders->get_headers()['Cache-Control']);
+            self::assertSame($status === 'publish' ? 4 : 0, $event->get_data()['count']);
+            self::assertSame($status === 'publish' ? 3 : 1, $leaders->get_data()['count']);
+        }
+    }
+
     public function test_history_pages_partition_legacy_results_without_repeating_duplicate_metadata(): void {
         global $wpdb;
         $wpdb->db->exec("INSERT INTO wp_postmeta(post_id, meta_key, meta_value) VALUES

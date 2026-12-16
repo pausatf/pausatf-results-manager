@@ -15,6 +15,7 @@ require __DIR__ . '/../bootstrap.php';
 require __DIR__ . '/../fixtures/results-query-db.php';
 require __DIR__ . '/../fixtures/results-rest-doubles.php';
 require __DIR__ . '/../fixtures/download-doubles.php';
+require __DIR__ . '/../fixtures/event-cache.php';
 require __DIR__ . '/../../includes/class-public-results.php';
 require __DIR__ . '/../../public/class-frontend-display.php';
 
@@ -44,6 +45,12 @@ foreach ([1 => 200, 2 => 5000] as $event => $count) {
         $start = hrtime(true);
         $html = FrontendDisplay::instance()->render_interactive_table(['event_id' => $event]);
         $samples[] = (hrtime(true) - $start) / 1e6;
+        if (!$run) {
+            $cold_queries = $wpdb->queries - $before;
+            $cold_html = $html;
+        } elseif ($html !== $cold_html) {
+            throw new RuntimeException('Repeated render changed the results.');
+        }
     }
     $first = array_shift($samples);
     sort($samples);
@@ -51,14 +58,15 @@ foreach ([1 => 200, 2 => 5000] as $event => $count) {
         'first_ms' => round($first, 3),
         'median_ms' => round(($samples[14] + $samples[15]) / 2, 3),
         'p95_ms' => round($samples[28], 3),
-        'queries' => ($wpdb->queries - $before) / 31,
+        'cold_queries' => $cold_queries,
+        'warm_queries' => ($wpdb->queries - $before - $cold_queries) / 30,
         'html_bytes' => strlen($html),
         'rows' => substr_count($html, '<tr data-division='),
         'plan' => $db->query('EXPLAIN QUERY PLAN ' . $wpdb->last_query)->fetchAll(PDO::FETCH_COLUMN, 3),
     ];
     $paged = $count > 500;
     if ($report[$count]['rows'] !== ($paged ? 50 : min($count, 500))
-        || $report[$count]['queries'] > 3 || !str_contains($html, 'Runner 0001')) {
+        || $cold_queries !== 3 || $report[$count]['warm_queries'] !== 2 || !str_contains($html, 'Runner 0001')) {
         throw new RuntimeException('Unexpected row count, query budget or first place.');
     }
     if ($paged) {

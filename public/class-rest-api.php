@@ -158,6 +158,16 @@ class RestAPI {
     }
 
     /**
+     * Event visibility and results can change between requests.
+     * @param array<string,mixed> $data
+     */
+    private static function live_response(array $data, int $status = 200): \WP_REST_Response {
+        $response = new \WP_REST_Response($data, $status);
+        $response->header('Cache-Control', 'private, no-store');
+        return $response;
+    }
+
+    /**
      * Get results for an event
      */
     public function get_event_results(\WP_REST_Request $request): \WP_REST_Response {
@@ -176,7 +186,7 @@ class RestAPI {
             ($page - 1) * $limit
         ) : [];
 
-        return new \WP_REST_Response([
+        return self::live_response([
             'event' => [
                 'id' => $event_id,
                 'name' => $event ? $event->post_title : '',
@@ -198,17 +208,14 @@ class RestAPI {
             (int) ($request->get_param('limit') ?? 20)
         );
         if (isset($result['errors'])) {
-            return new \WP_REST_Response([
+            return self::live_response([
                 'code' => 'rest_invalid_param',
                 'message' => implode(' ', $result['errors']),
                 'data' => ['status' => 400],
             ], 400);
         }
 
-        $response = new \WP_REST_Response($result);
-        // Published events may be withdrawn or corrected between searches.
-        $response->header('Cache-Control', 'private, no-store');
-        return $response;
+        return self::live_response($result);
     }
 
     /**
@@ -227,21 +234,17 @@ class RestAPI {
             $history = $athlete_db->history_page($name, null, (int) ($page ?? 1), (int) ($limit ?? 100));
             if ($history instanceof \WP_Error) {
                 $data = $history->get_error_data();
-                $response = new \WP_REST_Response([
+                return self::live_response([
                     'code' => $history->get_error_code(),
                     'message' => $history->get_error_message(),
                     'data' => $data,
                 ], $data['status']);
-                $response->header('Cache-Control', 'private, no-store');
-                return $response;
             }
         }
-        $response = new \WP_REST_Response([
+        return self::live_response([
             'athlete' => $name,
             'stats' => $athlete_db->get_athlete_stats($name),
         ] + $history);
-        $response->header('Cache-Control', 'private, no-store');
-        return $response;
     }
 
     /**
@@ -255,7 +258,7 @@ class RestAPI {
         $athlete_db = new AthleteDatabase(public_only: true);
         $leaders = $athlete_db->get_leaderboard($division, $year, $limit);
 
-        return new \WP_REST_Response([
+        return self::live_response([
             'division' => $division,
             'year' => $year,
             'leaders' => $leaders,

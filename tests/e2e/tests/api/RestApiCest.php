@@ -49,6 +49,7 @@ class RestApiCest
         $I->sendGet('/wp-json/pausatf/v1/leaderboard');
         $I->seeResponseCodeIs(200);
         $I->seeResponseContainsJson(['leaders' => [], 'count' => 0]);
+        $I->seeHttpHeader('Cache-Control', 'private, no-store');
     }
 
     public function canGetEventResults(ApiTester $I): void
@@ -115,6 +116,7 @@ class RestApiCest
         $I->seeResponseContainsJson(['athletes' => [['athlete_name' => 'Zoë']], 'has_more' => false]);
         $I->sendGet("/wp-json/pausatf/v1/events/$event/results", ['page' => 2, 'division' => '0'] + $query);
         $I->seeResponseContainsJson(['results' => [['athlete_name' => 'Zoë', 'raw_data' => null]], 'count' => 1]);
+        $I->seeHttpHeader('Cache-Control', 'private, no-store');
         $I->sendGet("/wp-json/pausatf/v1/events/$draft/results");
         $I->seeResponseContainsJson(['results' => [], 'count' => 0]);
     }

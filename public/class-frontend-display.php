@@ -11,6 +11,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once dirname(__DIR__) . '/includes/class-event-summary-cache.php';
+
 /**
  * Handles frontend display, filtering, and widgets
  */
@@ -162,17 +164,30 @@ class FrontendDisplay {
             $summary = ['total' => 0, 'divisions' => []];
         } else {
             $invalid = false;
-            $summary = PublicResults::table_summary($event_id, $fixed);
-            $paged = $summary['total'] > 500 || $input !== [];
-            $limit = $paged ? $per_page : 500;
-            $results = PublicResults::table_rows(
-                $event_id, $division, $search, $limit + 1, ($page - 1) * $limit, $sort
-            );
+            // Refresh both halves once if a write committed between the reads.
+            for ($attempt = 0; ; ++$attempt) {
+                $summary = EventSummaryCache::for_event($event, $fixed, $summary_key);
+                $paged = $summary['total'] > 500 || $input !== [];
+                $limit = $paged ? $per_page : 500;
+                $results = PublicResults::table_rows(
+                    $event_id, $division, $search, $limit + 1, ($page - 1) * $limit, $sort
+                );
+                if (!$results && !PublicResults::event_is_public($event_id)) {
+                    return '<p>' . esc_html__('Event not found.', 'pausatf-results') . '</p>';
+                }
+                if (!$paged || EventSummaryCache::is_current($event_id, $summary_key)) {
+                    break;
+                }
+                if ($attempt > 0) {
+                    return '<p role="alert">' . esc_html__('Results changed. Reload this page to try again.', 'pausatf-results') . '</p>';
+                }
+            }
             // A publication between the two reads can take a local table past
             // 500 rows. The extra row must still produce a server page.
             if (!$paged && count($results) > $limit) {
                 $paged = true;
                 $limit = $per_page;
+                EventSummaryCache::invalidate($event_id);
                 $summary = PublicResults::table_summary($event_id, $fixed);
             }
             $more = count($results) > $limit;

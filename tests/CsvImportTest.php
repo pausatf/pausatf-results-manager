@@ -2,6 +2,8 @@
 namespace PAUSATF\Results\Tests;
 
 use PAUSATF\Results\CSVImporter;
+use PAUSATF\Results\EventSummaryCache;
+use PAUSATF\Results\Storage\ResultsRepository;
 use PAUSATF\Results\Storage\CorrectionDb;
 use PAUSATF\Results\Storage\ResultCorrections;
 use PHPUnit\Framework\TestCase;
@@ -102,6 +104,57 @@ final class CsvImportTest extends TestCase {
     private function count_meta(): array {
         return $this->db->query("SELECT meta_value FROM wp_postmeta WHERE meta_key = '_pausatf_result_count' ORDER BY post_id")
             ->fetchAll(\PDO::FETCH_COLUMN);
+    }
+
+    public function test_summary_tracks_committed_imports_corrections_undo_and_deletion(): void {
+        require_once __DIR__ . '/fixtures/event-cache.php';
+        require_once __DIR__ . '/fixtures/results-query-db.php';
+        require_once __DIR__ . '/../includes/class-public-results.php';
+        $this->db->exec("ALTER TABLE wp_posts ADD COLUMN post_password TEXT DEFAULT ''");
+        // Use the same database for the mysqli write and wpdb read adapters.
+        $reader = new PublicResultsWpdb($this->db);
+        $summary = static function () use ($reader): array {
+            $writer = $GLOBALS['wpdb'];
+            try {
+                $GLOBALS['wpdb'] = $reader;
+                return EventSummaryCache::for_event((object) ['ID' => 42], '');
+            } finally {
+                $GLOBALS['wpdb'] = $writer;
+            }
+        };
+        self::assertSame(1, $summary()['total']);
+        self::assertTrue($this->run_csv("Name,Bib,Division\nAnn,03,Open")['success']);
+        self::assertSame(['total' => 2, 'divisions' => ['Open']], $summary());
+
+        $options = ['event_id' => 42, 'replace' => true];
+        $file = "Name,Bib,Division\nBea,1,Masters\nLee,2,Masters";
+        $GLOBALS['wpdb']->fail = 'COMMIT';
+        self::assertFalse($this->run_csv($file, $options)['success']);
+        self::assertSame(['Open'], $summary()['divisions']);
+        self::assertSame(2, $reader->queries);
+        $GLOBALS['wpdb']->fail = '';
+        self::assertTrue($this->run_csv($file, $options)['success']);
+        self::assertSame(['total' => 2, 'divisions' => ['Masters']], $summary());
+        $id = $this->results()[0]['id'];
+        $version = ResultCorrections::preview(42, $id)['version'];
+        self::assertSame('saved', ResultCorrections::change(42, $id, $version, 'division', 'Open', 'Review'));
+        self::assertSame(['Open', 'Masters'], $summary()['divisions']);
+        $version = ResultCorrections::preview(42, $id)['version'];
+        self::assertSame('saved', ResultCorrections::change(42, $id, $version, 'undo', '', 'Review'));
+        self::assertSame(['Masters'], $summary()['divisions']);
+
+        $repo = new ResultsRepository();
+        $GLOBALS['wpdb']->fail = 'UPDATE `wp_postmeta`';
+        self::assertSame(0, $repo->delete_results(42));
+        self::assertCount(2, $this->results());
+        self::assertSame(['2'], $this->count_meta());
+        self::assertSame(['Masters'], $summary()['divisions']);
+        self::assertSame(5, $reader->queries);
+        $GLOBALS['wpdb']->fail = '';
+        self::assertSame(2, $repo->delete_results(42));
+        self::assertSame(['0'], $this->count_meta());
+        self::assertSame(['total' => 0, 'divisions' => []], $summary());
+        self::assertContains(['updated_post_meta', 1, 42, '_pausatf_result_count', 0], $GLOBALS['notifications']);
     }
 
     public function test_upload_requires_authorized_event_and_explicit_replacement(): void {
