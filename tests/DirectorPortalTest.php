@@ -56,6 +56,23 @@ final class DirectorPortalTest extends TestCase {
         return $this->portal->render_portal('');
     }
 
+    public function test_receipt_binds_the_skipped_heading_count_to_the_upload(): void {
+        $this->dashboard();
+        $_GET = ['rd_upload' => '2', 'rd_saved' => '3', 'rd_headings' => '1',
+            'rd_receipt' => wp_create_nonce('pausatf_rd_headings_2_1_3')];
+        $html = $this->portal->render_portal();
+        self::assertStringContainsString('role="status"', $html);
+        self::assertStringContainsString('Imported 3 results. Skipped 1 repeated table heading.', $html);
+        $_GET['rd_headings'] = '2';
+        self::assertStringNotContainsString('Imported 3 results.', $this->portal->render_portal());
+        unset($_GET['rd_headings']);
+        self::assertStringNotContainsString('Imported 3 results.', $this->portal->render_portal());
+        $_GET['rd_receipt'] = wp_create_nonce('pausatf_rd_saved_2_3');
+        $legacy = $this->portal->render_portal();
+        self::assertStringContainsString('Imported 3 results.', $legacy);
+        self::assertStringNotContainsString('repeated table heading', $legacy);
+    }
+
     public function test_owned_events_counts_and_pending_uploads_in_both_schemas(): void {
         $html = $this->dashboard();
         self::assertCount(1, $GLOBALS['event_queries']);

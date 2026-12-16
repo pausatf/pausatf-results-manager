@@ -344,6 +344,25 @@ final class ImportReviewTest extends TestCase
         self::assertSame([], $GLOBALS['review_requests']);
     }
 
+    public function testHtmlPreviewAndComparisonExplainRepeatedHeadings(): void
+    {
+        $before = $this->db->query('SELECT total_changes()')->fetchColumn();
+        $GLOBALS['review_response']['body'] = str_replace('</table>',
+            '<tr><td>Place</td><td>Name</td><td>Time</td></tr></table>', $GLOBALS['review_response']['body']);
+        $html = render_import_screen(['_wpnonce' => wp_create_nonce('pausatf_import'),
+            'pausatf_analyze_url' => '', 'import_url' => self::SOURCE]);
+        $warning = 'Skipped repeated table headings. Check the finisher count.';
+        self::assertStringContainsString('Preview found 2 results.', $html);
+        self::assertStringContainsString($warning, $html);
+        $response = $this->ajax(['pausatf_check_source' => '2'], true);
+        self::assertStringContainsString($warning, $response['message']);
+        self::assertStringContainsString('Source only: 0. Live only: 0.', $response['message']);
+        self::assertStringContainsString($warning, AdminImport::import_message([
+            'records_imported' => 2, 'event_name' => 'Spring 5K', 'warnings' => [$warning],
+        ]));
+        self::assertSame($before, $this->db->query('SELECT total_changes()')->fetchColumn());
+    }
+
     public function testAnalyzeOnlyUsesCurrentAndLegacyFormFieldsWithoutImports(): void
     {
         $before = $this->db->query('SELECT total_changes()')->fetchColumn();

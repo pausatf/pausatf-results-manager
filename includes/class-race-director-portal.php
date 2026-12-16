@@ -158,7 +158,7 @@ class RaceDirectorPortal {
         $selected = self::positive_id($_GET['rd_upload'] ?? null);
         $editing = self::positive_id($_GET['rd_edit'] ?? null);
         $edit = $editing ? $this->owned_event($editing) : null;
-        $base = remove_query_arg(['rd_upload', 'rd_edit', 'rd_saved', 'rd_receipt']);
+        $base = remove_query_arg(['rd_upload', 'rd_edit', 'rd_saved', 'rd_receipt', 'rd_headings']);
         $notice = $this->notice();
         ob_start();
         require __DIR__ . '/../public/director-portal.php';
@@ -266,7 +266,7 @@ class RaceDirectorPortal {
         wp_send_json_error($message, $status);
     }
 
-    /** @param array{message:string,event_id:int,imported?:int,status?:string} $data */
+    /** @param array{message:string,event_id:int,imported?:int,skipped_headings?:int,status?:string} $data */
     private function success(array $data): never {
         if (!$this->form) {
             wp_send_json_success($data);
@@ -274,29 +274,46 @@ class RaceDirectorPortal {
         $id = $data['event_id'];
         $target = wp_get_referer() ?: admin_url('admin.php?page=pausatf-rd-portal');
         $saved = isset($data['imported']) ? (string) $data['imported'] : 'event';
+        $headings = $data['skipped_headings'] ?? 0;
         $target = add_query_arg([
             'rd_saved' => $saved, 'rd_upload' => $id,
-            'rd_receipt' => wp_create_nonce("pausatf_rd_saved_{$id}_{$saved}"),
+            'rd_headings' => $headings ?: false,
+            'rd_receipt' => wp_create_nonce(self::receipt_action($id, $saved, $headings)),
         ], remove_query_arg('rd_edit', $target));
         wp_safe_redirect($target, 303);
         exit;
+    }
+
+    private static function receipt_action(int $id, string $saved, int $headings): string {
+        // Preserve existing receipts. Bind any heading count to this upload.
+        return $headings ? "pausatf_rd_headings_{$id}_{$headings}_{$saved}" : "pausatf_rd_saved_{$id}_{$saved}";
     }
 
     private function notice(): string {
         $saved = $_GET['rd_saved'] ?? null;
         $token = $_GET['rd_receipt'] ?? null;
         $id = self::positive_id($_GET['rd_upload'] ?? null);
-        if (!$id || !is_string($saved) || !is_string($token) || !wp_verify_nonce($token, "pausatf_rd_saved_{$id}_{$saved}")) {
+        $headings = self::positive_id($_GET['rd_headings'] ?? null);
+        if (!$id || !is_string($saved) || !is_string($token)
+            || !wp_verify_nonce($token, self::receipt_action($id, $saved, $headings))) {
             return '';
         }
-        return $saved === 'event' ? __('Event saved.', 'pausatf-results') : self::imported_message((int) $saved);
+        return $saved === 'event' ? __('Event saved.', 'pausatf-results') : self::imported_message((int) $saved, $headings);
     }
 
-    private static function imported_message(int $count): string {
-        return sprintf(
+    private static function imported_message(int $count, int $headings): string {
+        $message = sprintf(
             /* translators: %d is the number of imported results. */
             _n('Imported %d result.', 'Imported %d results.', $count, 'pausatf-results'), $count
         );
+        if ($headings) {
+            $message .= ' ' . sprintf(
+                /* translators: %d is the number of repeated headings omitted from the results. */
+                _n('Skipped %d repeated table heading. Check the finisher count.',
+                    'Skipped %d repeated table headings. Check the finisher count.', $headings, 'pausatf-results'), $headings
+            );
+        }
+        return $message;
     }
 
     public function ajax_upload_results(): void {
@@ -373,8 +390,10 @@ class RaceDirectorPortal {
 
         if (!empty($result['success'])) {
             $imported = (int) ($result['imported'] ?? $result['records_imported'] ?? 0);
+            $headings = (int) ($result['skipped_headings'] ?? 0);
             $this->success([
-                'message' => self::imported_message($imported),
+                'message' => self::imported_message($imported, $headings),
+                'skipped_headings' => $headings,
                 'imported' => $imported,
                 'event_id' => $event_id,
             ]);

@@ -42,6 +42,7 @@ if ($actions && !$action) {
         if ($preview['success']) {
             /* translators: %d: Number of parsed results. */
             $message = sprintf(__('Preview found %d results. Nothing was imported.', 'pausatf-results'), count($preview['parsed']->results));
+            $message = AdminImport::with_warning($message, $preview['parsed']->warnings);
             $message_type = 'info';
         } else {
             $message = $preview['error'];
@@ -49,12 +50,7 @@ if ($actions && !$action) {
     } else {
         $result = (new ResultsImporter())->import_from_url($url);
         if ($result['success']) {
-            $message = sprintf(
-                /* translators: 1: Result count. 2: Event title. */
-                __('Successfully imported %1$d results from "%2$s".', 'pausatf-results'),
-                $result['records_imported'],
-                $result['event_name'] ?? __('Unknown Event', 'pausatf-results')
-            );
+            $message = AdminImport::import_message($result);
             $message_type = 'success';
         } else {
             $message = __('Import failed: ', 'pausatf-results') . ($result['error'] ?? __('Unknown error', 'pausatf-results'));
@@ -95,11 +91,7 @@ if ($action === 'pausatf_upload_file') {
     }
 
     if ($result['success']) {
-        $message = sprintf(
-            __('Successfully imported %d results from "%s"', 'pausatf-results'),
-            $result['records_imported'],
-            $result['event_name'] ?: 'Unknown Event'
-        );
+        $message = AdminImport::import_message($result);
         $message_type = 'success';
     } else {
         $error = $result['error'] ?? implode('; ', array_map('strval', (array) ($result['errors'] ?? [])));

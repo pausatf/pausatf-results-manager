@@ -186,6 +186,7 @@ class ResultsImporter {
             'success' => true,
             'event_id' => $event_id,
             'records_imported' => count($parsed->results),
+            'skipped_headings' => count($parsed->repeated_headers),
             'divisions' => $parsed->divisions,
             'warnings' => $parsed->warnings,
             'parser' => $result['parser'],
@@ -328,7 +329,7 @@ class ResultsImporter {
             // The repository locks the selected event post before writing any rows.
             return (new ResultsRepository())->store_upload(
                 $selected, $parsed->results, ($options['replace'] ?? false) === true, 'html',
-                $options['director_id'] ?? null
+                $options['director_id'] ?? null, $parsed->repeated_headers
             );
         }
 

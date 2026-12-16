@@ -133,6 +133,14 @@ Compare the row count and warnings with the original page. If exactly one publis
 
 The `pausatf_reparse_all` AJAX action accepts POST with the settings nonce. Without `pausatf_check_source` it returns a message and `review_url`. Supply an import log ID in `pausatf_check_source` to check one source.
 
+### HTML results tables
+
+Use one event per import. The preview and importer stop on recognized entry forms, series standings with numbered race scores, or different values in an Event column. Keep the original report intact. Obtain separate event exports for a multi-event meet. Preserve series standings in the reviewed archive.
+
+The preview, source check and import notice show the first parser warning. When a table repeats its complete results heading, the race director’s receipt also shows how many headings the importer skipped. Check the finisher count against the original. Uploading the same report again checks both the corrected count and the earlier batch including the headings. Existing events keep their stored rows until a reviewed correction. Inspect partial headings and layout changes manually.
+
+The table importer retains the decoded text of cells headed **City** and **State** in the private source fields `raw_data.city_raw` and `raw_data.state_raw`. An empty cell stays empty. A missing column produces no field. Printed hometowns do not set the event venue or distinguish uploads of the same performance. Keep the original HTML with its checksum for review.
+
 ### Fixed-width HTML results
 
 Use one race per document. The importer reads individual finishers from `<pre>` sections. It accepts UTF-8 and can convert a declared Windows-1252 or ISO-8859-1 source. Keep the original file separately. Each accepted row stores its decoded text in `raw_data.source_line`. HTML tags and original file bytes are not stored there.

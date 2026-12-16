@@ -1358,6 +1358,47 @@ namespace PAUSATF\Results\Tests {
             self::assertSame([[42, 1]], $this->fired('pausatf_results_imported'));
         }
 
+        public static function non_race_tables(): iterable {
+            yield 'series scores' => [
+                '<tr><td>Rank</td><td>Name</td><td>Team</td><td>Park #1</td><td>City#2</td><td>Total&nbsp; (Best 7)</td></tr>'
+                . '<tr><td>1</td><td>Example</td><td>Club</td><td>8</td><td>7</td><td>15</td></tr>', 'series standings',
+            ];
+            yield 'entry sheet' => [
+                '<tr><td>Club Name or Unattached:</td><td>Coach’s Name</td><td>E-mail address</td></tr>'
+                . '<tr><td>Athlete Name</td><td>USATF&nbsp; Membership #</td><td>Age Group</td><td>Male or Female</td></tr>'
+                . '<tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>', 'entry form',
+            ];
+            $labels = '<tr><td>Time</td><td>Event</td><td>No.</td><td>Name</td><td>Age</td><td>Club</td></tr>';
+            $race = '<tr><td>18.2</td><td>100M</td><td>2</td><td>Example</td><td>33</td><td>Club</td></tr>';
+            $mixed = str_replace('>Event<', '>Event&nbsp;<', $labels) . $race
+                . str_replace(['100M', 'Example'], ['200M', ''], $race);
+            yield 'unnamed finisher' => [$mixed, 'different events'];
+            yield 'apparent header' => ['<tr><td>Club Name</td><td>Date</td></tr>' . $mixed, 'column headings'];
+            yield 'participant alias' => ['<tr><td>Meet</td></tr>' . str_replace('>Name<', '>Participant<', $mixed), 'column headings'];
+            yield 'title row' => ['<tr><td colspan="6">Meet report</td></tr>' . $mixed, 'column headings'];
+            foreach (['', '</table><table>' . $labels] as $split) {
+                yield [$labels . $race . $split . str_replace('100M', '200M', $race), 'different events'];
+            }
+        }
+
+        #[\PHPUnit\Framework\Attributes\DataProvider('non_race_tables')]
+        public function test_non_race_reports_do_not_change_events(string $rows, string $problem): void {
+            $before = $this->existing_results();
+            $html = str_replace('</body>', '<table>' . $rows . '</table></body>', $this->table_html());
+            $importer = new ResultsImporter();
+            foreach ([['source_url' => 'https://example.test/a.html'],
+                ['event_id' => 42, 'results_only' => true], ['event_id' => 42, 'results_only' => true, 'replace' => true]] as $options) {
+                $result = $importer->import_from_html($html, $options);
+                self::assertFalse($result['success']);
+                self::assertStringContainsString($problem, $result['error']);
+            }
+            self::assertSame($before, $this->db->results);
+            self::assertSame(1, get_post_meta(42, '_pausatf_result_count', true));
+            self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+            self::assertSame([], $GLOBALS['pausatf_test_inserted_posts']);
+            self::assertSame([], $this->fired('pausatf_results_imported'));
+        }
+
         public function test_incomplete_html_table_cannot_replace_an_event(): void {
             $original = $this->existing_results();
             $html = str_replace('Bea Runner', '', $this->table_html());
@@ -1481,6 +1522,74 @@ namespace PAUSATF\Results\Tests {
             self::assertTrue((new ResultsImporter())->import_from_html($this->table_html(), $options)['success']);
             self::assertSame(['Ann Runner', 'Bea Runner'], array_column($this->db->results[42], 'athlete_name'));
             self::assertSame([], $GLOBALS['pausatf_test_updated_posts']);
+        }
+
+        public function test_repeated_headings_do_not_bypass_old_or_new_bibless_uploads(): void {
+            $this->existing_results();
+            $options = ['event_id' => 42, 'results_only' => true];
+            $header = '<tr><td>Place</td><td>Name</td><td>Time</td></tr>';
+            $html = str_replace('</table>', $header . $header . '</table>', $this->table_html());
+            $importer = new ResultsImporter();
+            $old = (new \PAUSATF\Results\Parsers\ParserTable())->parse($this->table_html());
+            for ($i = 0; $i < 2; $i++) {
+                $old->add_result(['place' => 0, 'athlete_name' => 'Name', 'time_display' => 'Time', 'division' => 'Open']);
+            }
+            self::assertIsInt((new ResultsRepository())->store_upload(42, $old->results, true, 'html'));
+            $saved = $this->db->results[42];
+            self::assertCount(4, $saved);
+            self::assertFalse($importer->import_from_html($html, $options)['success']);
+            self::assertSame($saved, $this->db->results[42]);
+
+            $receipt = $importer->import_from_html($html, $options + ['replace' => true]);
+            self::assertTrue($receipt['success']);
+            self::assertSame(2, $receipt['skipped_headings']);
+            self::assertSame(['Ann Runner', 'Bea Runner'], array_column($this->db->results[42], 'athlete_name'));
+            self::assertFalse($importer->import_from_html($this->table_html(), $options)['success']);
+            self::assertFalse($importer->import_from_html($html, $options)['success']);
+            self::assertSame([[42, 4], [42, 2]], $this->fired('pausatf_results_imported'));
+        }
+
+        public function test_printed_cities_survive_without_changing_upload_identity(): void {
+            $this->existing_results();
+            $options = ['event_id' => 42, 'results_only' => true, 'replace' => true];
+            $importer = new ResultsImporter();
+            $html = str_replace(
+                ['<th>Time', 'Runner</td><td>17:00', 'Runner</td><td>17:30'],
+                ['<th>City</th><th>State</th><th>Time', 'Runner</td><td>San Jos&eacute;</td><td>CA</td><td>17:00',
+                    'Runner</td><td></td><td></td><td>17:30'],
+                $this->table_html()
+            );
+            self::assertTrue($importer->import_from_html($html, $options)['success']);
+            $saved = $this->db->results[42];
+            $first = json_decode($saved[0]['raw_data'], true, flags: JSON_THROW_ON_ERROR);
+            $second = json_decode($saved[1]['raw_data'], true, flags: JSON_THROW_ON_ERROR);
+            self::assertSame('San José', $first['city_raw']);
+            self::assertSame('CA', $first['state_raw']);
+            self::assertSame('', $second['city_raw']);
+            self::assertSame('', $second['state_raw']);
+            self::assertArrayNotHasKey('city_raw', $saved[0]);
+            self::assertArrayNotHasKey('state_raw', $saved[0]);
+
+            $options['replace'] = false;
+            self::assertFalse($importer->import_from_html($this->table_html(), $options)['success']);
+            self::assertFalse($importer->import_from_html(str_replace('San Jos&eacute;', 'Davis', $html), $options)['success']);
+            self::assertSame($saved, $this->db->results[42]);
+            self::assertSame([[42, 2]], $this->fired('pausatf_results_imported'));
+        }
+
+        public function test_city_columns_cannot_hide_a_previously_imported_bib(): void {
+            $this->existing_results();
+            $importer = new ResultsImporter();
+            $options = ['event_id' => 42, 'results_only' => true];
+            $start = '<table><tr><th>Name</th><th>Bib</th>';
+            $row = '</tr><tr><td>Ann Runner</td><td>004</td>';
+            $legacy = $start . $row . '</tr></table>';
+            $new = $start . '<th>City</th>' . $row . '<td>Oakland</td></tr>'
+                . '<tr><td>Bea Runner</td><td>005</td><td>Fresno</td></tr></table>';
+            self::assertTrue($importer->import_from_html($legacy, $options)['success']);
+            $saved = $this->db->results[42];
+            self::assertFalse($importer->import_from_html($new, $options)['success']);
+            self::assertSame($saved, $this->db->results[42]);
         }
 
         public function test_append_checks_legacy_html_bibs_before_writing(): void {

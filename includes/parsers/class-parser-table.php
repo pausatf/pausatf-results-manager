@@ -218,6 +218,7 @@ class ParserTable implements ParserInterface {
 
         $current_division = 'Open';
         $current_sex = null;
+        $event = null;
 
         foreach ($tables as $table) {
             // Check for division header before this table
@@ -244,19 +245,45 @@ class ParserTable implements ParserInterface {
             // Parse table rows
             $rows = $xpath->query('.//tr', $table);
             $headers = [];
+            $labels = [];
             $is_first_row = true;
 
             $place_column = null;
+            $event_column = null;
             foreach ($rows as $row_number => $row) {
                 $cells = $xpath->query('.//td|.//th', $row);
                 $cell_values = [];
+                $check_labels = !$labels || $row_number < 2;
 
-                foreach ($cells as $cell) {
-                    $cell_values[] = trim(preg_replace('/\s+/', ' ', $cell->textContent));
+                foreach ($cells as $column => $cell) {
+                    $field = $headers[$column] ?? null;
+                    $check_labels = $check_labels || self::label($cell->textContent) === 'event';
+                    $cell_values[] = $field === 'city_raw' || $field === 'state_raw'
+                        ? $cell->textContent
+                        : trim(preg_replace('/\s+/', ' ', $cell->textContent));
                 }
 
-                // Detect header row
-                if ($is_first_row && $this->is_header_row($cell_values)) {
+                // A title can resemble a header. Check later Event headings even when
+                // an earlier row has already selected a different set of columns.
+                $is_header = $is_first_row && $this->is_header_row($cell_values);
+                if ($check_labels) {
+                    $lower = array_map(self::label(...), $cell_values);
+                    $problem = $this->unsupported_table($lower);
+                    if ($problem !== null) {
+                        $results->add_error($problem);
+                        break 2;
+                    }
+                    $column = array_search('event', $lower, true);
+                    if (is_int($column) && array_intersect(['athlete_name', 'name_age'], $this->normalize_headers($lower))) {
+                        if (!$is_header && !$this->repeats_heading($cell_values, $labels)) {
+                            $results->add_error(__('Start each results table with its column headings. Check the Event column before importing.', 'pausatf-results'));
+                            break 2;
+                        }
+                        $event_column = $column;
+                    }
+                }
+
+                if ($is_header) {
                     $headers = $this->normalize_headers($cell_values);
                     if (array_intersect(['athlete_name', 'name_age'], $headers)) {
                         if (!empty($context['background']) && preg_grep('/\b(?:event|distance|race)\b/i', $cell_values)) {
@@ -264,6 +291,7 @@ class ParserTable implements ParserInterface {
                             return;
                         }
                         $place_column = array_search('place', $headers, true);
+                        $labels = $cell_values;
                     }
                     $is_first_row = false;
                     continue;
@@ -277,6 +305,23 @@ class ParserTable implements ParserInterface {
 
                 // Parse result row
                 $result = $this->parse_result_row($cell_values, $headers, $current_division, $current_sex);
+                if ($result && $labels && $this->repeats_heading($cell_values, $labels)) {
+                    if (!$results->repeated_headers) {
+                        $results->add_warning(__('Skipped repeated table headings. Check the finisher count.', 'pausatf-results'));
+                    }
+                    $results->add_repeated_header($result);
+                    continue;
+                }
+                if (is_int($event_column)) {
+                    $printed = self::label($cell_values[$event_column] ?? '');
+                    if ($printed !== '') {
+                        $event ??= $printed;
+                        if ($event !== $printed) {
+                            $results->add_error(__('The Event column contains different events. Import one event at a time.', 'pausatf-results'));
+                            break 2;
+                        }
+                    }
+                }
                 if ($result) {
                     $first_result_header ??= $rows ? $rows->item(0) : null;
                     $results->add_result($result);
@@ -297,6 +342,50 @@ class ParserTable implements ParserInterface {
         $results->divisions = array_unique(array_column($results->results, 'division'));
 
         libxml_clear_errors();
+    }
+
+    /** Compare labels and event values without changing the printed result fields. */
+    private static function label(string $value): string {
+        return strtolower(trim(preg_replace('/\s+/u', ' ', $value) ?? $value));
+    }
+
+    /** @param list<string> $labels */
+    private function unsupported_table(array $labels): ?string {
+        if (array_intersect(['time', 'finish time', 'mark', 'result'], $labels)) {
+            return null;
+        }
+        if (in_array('athlete name', $labels, true) && in_array('usatf membership #', $labels, true)
+            && in_array('age group', $labels, true) && in_array('male or female', $labels, true)
+            && !in_array('place', $labels, true)) {
+            return __('This table contains an entry form. Select a results report.', 'pausatf-results');
+        }
+        // In standings, columns like “Davis #3” represent scores for separate races.
+        if (array_intersect(['rank', 'pl.', 'pl', 'place'], $labels)
+            && array_intersect(['name', 'athlete name', 'name/age'], $labels)
+            && preg_grep('/^total(?: \(best \d+\))?$/D', $labels)
+            && count(preg_grep('/[a-z].*#\s*\d+$/D', $labels) ?: []) >= 2) {
+            return __('This table lists series standings. Select results from one race.', 'pausatf-results');
+        }
+        return null;
+    }
+
+    /**
+     * A name that looks like a label is insufficient. Require the entire printed heading.
+     *
+     * @param list<string> $cells
+     * @param list<string> $labels
+     */
+    private function repeats_heading(array $cells, array $labels): bool {
+        if (count($cells) !== count($labels)) {
+            return false;
+        }
+        foreach ($labels as $index => $label) {
+            if (strcasecmp(trim($cells[$index]), $label) !== 0
+                && self::label($cells[$index]) !== self::label($label)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -339,6 +428,11 @@ class ParserTable implements ParserInterface {
 
         foreach ($headers as $index => $header) {
             $lower = strtolower(trim($header));
+            // Require the complete heading so unrelated text cannot become a hometown.
+            if ($lower === 'city' || $lower === 'state') {
+                $normalized[$index] = $lower . '_raw';
+                continue;
+            }
 
             foreach ($mapping as $standard => $variants) {
                 foreach ($variants as $variant) {
@@ -405,6 +499,8 @@ class ParserTable implements ParserInterface {
                         $result['payout'] = (float) str_replace(',', '', $matches[2]);
                     }
                 }
+            } elseif ($field === 'city_raw' || $field === 'state_raw') {
+                $result[$field] = $value;
             } elseif ($field === 'club') {
                 $result['club'] = $value;
             } elseif ($field === 'bib') {

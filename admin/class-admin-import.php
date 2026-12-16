@@ -23,6 +23,22 @@ class AdminImport {
 
     public const ALLOWED_EXTENSIONS = ['html', 'htm'];
 
+    /** @param array<string,mixed> $result Successful HTML file or URL import. */
+    public static function import_message(array $result): string {
+        $message = sprintf(
+            /* translators: 1: Result count. 2: Event title. */
+            __('Successfully imported %1$d results from "%2$s".', 'pausatf-results'),
+            $result['records_imported'],
+            ($result['event_name'] ?? '') ?: __('Unknown Event', 'pausatf-results')
+        );
+        return self::with_warning($message, $result['warnings'] ?? []);
+    }
+
+    /** @param list<string> $warnings Keep the status notice short for large reports. */
+    public static function with_warning(string $message, array $warnings): string {
+        return $warnings ? $message . ' ' . $warnings[0] : $message;
+    }
+
     /** @return array<string, string> */
     public static function review_filters(): array {
         return [
@@ -83,7 +99,7 @@ class AdminImport {
             $message .= ' ' . sprintf(__('Source only: %1$d. Live only: %2$d.', 'pausatf-results'),
                 $comparison['source_only'], $comparison['live_only']);
         }
-        return ['success' => true, 'message' => $message];
+        return ['success' => true, 'message' => self::with_warning($message, $parsed->warnings)];
     }
 
     /**
