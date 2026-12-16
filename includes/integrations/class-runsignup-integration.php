@@ -2,26 +2,28 @@
 /**
  * RunSignUp API Integration
  *
- * Imports results from RunSignUp races and syncs with USATF membership
+ * Imports one published result set from a RunSignup event.
  *
  * @package PAUSATF\Results\Integrations
  */
 
 namespace PAUSATF\Results\Integrations;
 
-use PAUSATF\Results\ListedSex;
+use PAUSATF\Results\ProviderRace;
 use PAUSATF\Results\PlacementTime;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once dirname(__DIR__) . '/class-provider-race.php';
+
 /**
  * RunSignUp API client and result importer
  */
 class RunSignUpIntegration {
-    private const API_BASE = 'https://runsignup.com/Rest';
-    private const API_VERSION = '2';
+    private const API_BASE = 'https://api.runsignup.com/rest';
+    private const PAGE_SIZE = 1000;
 
     private string $api_key;
     private string $api_secret;
@@ -41,15 +43,15 @@ class RunSignUpIntegration {
     /**
      * Search for races
      *
-     * @param array $params Search parameters
-     * @return array Search results
+     * @param array<string,mixed> $params Search parameters
+     * @return array<mixed> Search results
      */
     public function search_races(array $params = []): array {
         $defaults = [
             'state' => 'CA',
             'distance_units' => 'K',
             'start_date' => date('Y-m-d'),
-            'end_date' => date('Y-m-d', strtotime('+1 year')),
+            'end_date' => (new \DateTimeImmutable('+1 year'))->format('Y-m-d'),
             'results_per_page' => 25,
         ];
 
@@ -57,230 +59,381 @@ class RunSignUpIntegration {
 
         $response = $this->api_request('races', $params);
 
-        if (!$response || !isset($response['races'])) {
+        if (!is_array($response['races'] ?? null)) {
             return [];
         }
 
         return $response['races'];
     }
 
-    /**
-     * Get race details
-     *
-     * @param int $race_id RunSignUp race ID
-     * @return array|null Race details
-     */
+    /** @return array<string,mixed>|null */
     public function get_race(int $race_id): ?array {
-        $response = $this->api_request("race/{$race_id}");
+        if ($race_id < 1) {
+            return null;
+        }
+        $reply = $this->api_request("race/{$race_id}", ['future_events_only' => 'F']);
+        if (!$reply || !self::matches($reply, 'race_id', $race_id)) {
+            return null;
+        }
+        $race = $reply['race'] ?? null;
+        return is_array($race) && self::id($race['race_id'] ?? null) === $race_id ? $race : null;
+    }
 
-        return $response['race'] ?? null;
+    /** @return list<array<string,mixed>> */
+    public function get_result_sets(int $race_id, int $event_id): array {
+        if ($race_id < 1 || $event_id < 1) {
+            return [];
+        }
+        $reply = $this->api_request("race/{$race_id}/results/get-result-sets", [
+            'event_id' => $event_id, 'include_total_finishers' => 'T',
+        ]);
+        if (!$reply || !self::belongs_to($reply, $race_id, $event_id)) {
+            return [];
+        }
+        $sets = $reply['individual_results_sets'] ?? null;
+        return is_array($sets) && array_is_list($sets) ? $sets : [];
     }
 
     /**
-     * Get race results
-     *
-     * @param int   $race_id RunSignUp race ID
-     * @param int   $event_id Event ID within the race
-     * @param array $params Additional parameters
-     * @return array Results
+     * Read one page. Multiple sets are separate leaderboards, not pages of one race.
+     * @param array<string,mixed> $params
+     * @return list<array<string,mixed>>
      */
     public function get_results(int $race_id, int $event_id = 0, array $params = []): array {
-        $endpoint = "race/{$race_id}/results";
-
-        if ($event_id) {
-            $params['event_id'] = $event_id;
+        if ($race_id < 1 || $event_id < 0) {
+            return [];
         }
-
-        $params['results_per_page'] = $params['results_per_page'] ?? 1000;
-
-        $response = $this->api_request($endpoint, $params);
-
-        return $response['results'] ?? [];
+        if (!$event_id) {
+            $event_id = isset($params['event_id']) ? self::id($params['event_id'])
+                : self::id($this->select_event($race_id, [], $this->get_race($race_id))['event_id'] ?? null);
+        }
+        $set_id = self::id($params['individual_result_set_id'] ?? null);
+        if (!$event_id || (array_key_exists('individual_result_set_id', $params) && !$set_id)) {
+            return [];
+        }
+        $expected = $params['expected_finishers'] ?? null;
+        unset($params['expected_finishers']);
+        $params['event_id'] = $event_id;
+        $params['results_per_page'] ??= self::PAGE_SIZE;
+        $params['include_total_finishers'] = 'T';
+        $params['supports_nb'] = 'T';
+        $reply = $this->api_request("race/{$race_id}/results/get-results", $params);
+        if (!$reply || !self::belongs_to($reply, $race_id, $event_id)) {
+            return [];
+        }
+        $sets = $reply['individual_results_sets'] ?? null;
+        if (!is_array($sets) || !array_is_list($sets) || count($sets) !== 1 || !is_array($sets[0])) {
+            return [];
+        }
+        $set = $sets[0];
+        $rows = $set['results'] ?? null;
+        if (!self::publishable($set) || ($set_id && self::id($set['individual_result_set_id']) !== $set_id)
+            || ($expected !== null && self::id($set['num_finishers'] ?? null) !== $expected)
+            || !self::belongs_to($set, $race_id, $event_id)
+            || !is_array($rows) || !array_is_list($rows)) {
+            return [];
+        }
+        $selected = (int) $set['individual_result_set_id'];
+        $page = self::id($params['page'] ?? 1);
+        if (!$page || !self::matches($reply, 'individual_result_set_id', $selected)
+            || !self::matches($reply, 'page', $page) || !self::matches($set, 'page', $page)) {
+            return [];
+        }
+        foreach ($rows as $row) {
+            if (!self::valid_row($row, $race_id, $event_id, $selected)) {
+                return [];
+            }
+        }
+        return $rows;
     }
 
     /**
-     * Import results from a RunSignUp race
-     *
-     * @param int   $race_id RunSignUp race ID
-     * @param array $options Import options
-     * @return array Import result
+     * @param array<string,mixed> $options
+     * @return array<string,mixed>
      */
     public function import_race_results(int $race_id, array $options = []): array {
         if (!$this->is_configured()) {
-            return ['success' => false, 'error' => 'RunSignUp API not configured'];
+            return ProviderRace::failure(__('Configure the RunSignup API first.', 'pausatf-results'));
         }
-
-        // Get race info
         $race = $this->get_race($race_id);
-        if (!$race) {
-            return ['success' => false, 'error' => 'Race not found'];
+        $event = $this->select_event($race_id, $options, $race);
+        $date = self::date($event['start_time'] ?? null);
+        $address = $race['address'] ?? [];
+        if (!$event || !$date || !self::belongs_to($event, $race_id, (int) $event['event_id'])
+            || !is_string($race['name'] ?? null) || !is_string($event['name'] ?? '')
+            || !is_array($address) || !is_string($address['city'] ?? '') || !is_string($address['state'] ?? '')) {
+            return ProviderRace::failure(__('Choose one public RunSignup event with a valid start date.', 'pausatf-results'));
+        }
+        $event_id = (int) $event['event_id'];
+        $set = self::select($this->get_result_sets($race_id, $event_id), 'individual_result_set_id', $options);
+        $total = self::id($set['num_finishers'] ?? null);
+        if (!$set || !self::publishable($set) || !$total || $total > 100000
+            || !self::belongs_to($set, $race_id, $event_id)) {
+            return ProviderRace::failure(__('Choose one final public result set with 1 to 100,000 finishers.', 'pausatf-results'));
         }
 
-        // Get results
-        $results = $this->get_results($race_id, $options['event_id'] ?? 0);
-        if (empty($results)) {
-            return ['success' => false, 'error' => 'No results found'];
+        $set_id = (int) $set['individual_result_set_id'];
+        $results = [];
+        for ($page = 1; count($results) < $total; ++$page) {
+            $rows = $this->get_results($race_id, $event_id, [
+                'individual_result_set_id' => $set_id, 'expected_finishers' => $total,
+                'page' => $page, 'results_per_page' => self::PAGE_SIZE,
+            ]);
+            if (count($rows) !== min(self::PAGE_SIZE, $total - count($results))) {
+                return ProviderRace::failure(__('RunSignup returned an incomplete or changed result set.', 'pausatf-results'));
+            }
+            foreach ($rows as $row) {
+                if (!self::valid_row($row, $race_id, $event_id, $set_id)) {
+                    return ProviderRace::failure(__('Check the identifiers in the RunSignup results.', 'pausatf-results'));
+                }
+                $results[] = $row;
+            }
         }
-
-        // Create event
-        $event_id = $this->create_event($race, $options);
-        if (!$event_id) {
-            return ['success' => false, 'error' => 'Could not create event'];
+        $name = trim($race['name']);
+        $distance = trim($event['name'] ?? '');
+        if ($name === '') {
+            return ProviderRace::failure(__('Check the RunSignup race name.', 'pausatf-results'));
         }
+        $details = [
+            'name' => $distance === '' || $name === $distance ? $name : $name . ' - ' . $distance,
+            'date' => $date->format('Y-m-d'),
+            'location' => implode(', ', array_filter([$address['city'] ?? '', $address['state'] ?? ''])),
+            'type' => $this->detect_event_type($race),
+            'event_id' => (string) $event_id,
+            'set_id' => (string) $set_id,
+        ];
+        $saved = ProviderRace::import('runsignup', (string) $race_id, $details, $results,
+            fn(array $row, string $basis): array => $this->map_result($row, $basis, $date)
+        );
+        return $saved['success'] ? $saved + ['race_name' => $race['name'], 'source_id' => $race_id] : $saved;
+    }
 
-        // Import results
-        $imported = $this->save_results($event_id, $results);
+    private static function valid_row(mixed $row, int $race_id, int $event_id, int $set_id): bool {
+        return is_array($row) && self::id($row['result_id'] ?? null) > 0 && self::belongs_to($row, $race_id, $event_id)
+            && self::matches($row, 'individual_result_set_id', $set_id);
+    }
 
+    /** @param array<string,mixed> $data */
+    private static function belongs_to(array $data, int $race_id, int $event_id): bool {
+        return self::matches($data, 'race_id', $race_id) && self::matches($data, 'event_id', $event_id);
+    }
+
+    /** @param array<string,mixed> $data */
+    private static function matches(array $data, string $field, int $expected): bool {
+        return !array_key_exists($field, $data) || self::id($data[$field]) === $expected;
+    }
+
+    private static function id(mixed $value): int {
+        if ((!is_int($value) && !is_string($value)) || (string) (int) $value !== (string) $value || (int) $value < 1) {
+            return 0;
+        }
+        return (int) $value;
+    }
+
+    /**
+     * @param array<string,mixed>|null $race
+     * @param array<string,mixed> $options
+     * @return array<string,mixed>|null
+     */
+    private function select_event(int $race_id, array $options, ?array $race): ?array {
+        if ($race_id < 1 || self::id($race['race_id'] ?? null) !== $race_id
+            || ($race['is_private_race'] ?? null) !== 'F' || ($race['is_draft_race'] ?? null) !== 'F') {
+            return null;
+        }
+        return self::select($race['events'] ?? null, 'event_id', $options);
+    }
+
+    /**
+     * @param array<string,mixed> $options
+     * @return array<string,mixed>|null
+     */
+    private static function select(mixed $items, string $field, array $options): ?array {
+        if (!is_array($items) || !array_is_list($items)) {
+            return null;
+        }
+        $requested = self::id($options[$field] ?? null);
+        if (!$requested && (count($items) !== 1 || (array_key_exists($field, $options)
+            && !in_array($options[$field], [0, '0'], true)))) {
+            return null;
+        }
+        $selected = null;
+        foreach ($items as $item) {
+            if (!is_array($item) || !($id = self::id($item[$field] ?? null))) {
+                return null;
+            }
+            if (!$requested || $id === $requested) {
+                if ($selected !== null) {
+                    return null;
+                }
+                $selected = $item;
+            }
+        }
+        return $selected;
+    }
+
+    /** @param array<string,mixed> $set */
+    private static function publishable(array $set): bool {
+        return self::id($set['individual_result_set_id'] ?? null) > 0
+            && ($set['public_results'] ?? null) === 'T' && ($set['preliminary_results'] ?? null) === 'F';
+    }
+
+    /**
+     * @param array<string,mixed> $params
+     * @return array<string,mixed>|null
+     */
+    private function api_request(string $endpoint, array $params = []): ?array {
+        $headers = ['Accept' => 'application/json'];
+        unset($params['api_key'], $params['api_secret'], $params['rsu_api_key'], $params['sp_api_key'], $params['rsu_api_reg']);
+        if (defined('PAUSATF_RUNSIGNUP_V2') && PAUSATF_RUNSIGNUP_V2) {
+            $params['rsu_api_key'] = $this->api_key;
+            $headers['X-RSU-API-SECRET'] = $this->api_secret;
+        } else {
+            $params['api_key'] = $this->api_key;
+            $params['api_secret'] = $this->api_secret;
+        }
+        if (defined('PAUSATF_RUNSIGNUP_API_REG') || defined('PAUSATF_RUNSIGNUP_API_REG_SECRET')) {
+            if (!defined('PAUSATF_RUNSIGNUP_API_REG') || !defined('PAUSATF_RUNSIGNUP_API_REG_SECRET')
+                || !PAUSATF_RUNSIGNUP_API_REG || !PAUSATF_RUNSIGNUP_API_REG_SECRET) {
+                return null;
+            }
+            $params['rsu_api_reg'] = PAUSATF_RUNSIGNUP_API_REG;
+            $headers['X-RSU-API-REG-SECRET'] = PAUSATF_RUNSIGNUP_API_REG_SECRET;
+        }
+        $params['format'] = 'json';
+        $response = wp_remote_get(self::API_BASE . '/' . $endpoint . '?' . http_build_query($params), [
+            'timeout' => 30, 'redirection' => 0, 'headers' => $headers,
+        ]);
+        if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
+            return null;
+        }
+        $body = json_decode(wp_remote_retrieve_body($response), true, 64, JSON_BIGINT_AS_STRING);
+        if (!is_array($body) || !empty($body['error']) || !empty($body['errors'])
+            || (array_key_exists('success', $body) && !in_array($body['success'], [true, 1, '1', 'T', 'true'], true))) {
+            return null;
+        }
+        return $body;
+    }
+
+    /** Parse the event's local calendar date without consulting the current year. */
+    private static function date(mixed $value): ?\DateTimeImmutable {
+        if (!is_string($value) || !preg_match(
+            '/^(\d{1,2}\/\d{1,2}\/\d{4}|\d{4}-\d\d-\d\d)(?:[ T](?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?$/D',
+            trim($value), $m
+        )) {
+            return null;
+        }
+        $format = str_contains($m[1], '/') ? '!n/j/Y' : '!Y-m-d';
+        $date = \DateTimeImmutable::createFromFormat($format, $m[1], new \DateTimeZone('UTC'));
+        return $date && !\DateTimeImmutable::getLastErrors() && $date->format('Y') !== '0000' ? $date : null;
+    }
+
+    private static function number(mixed $value): ?int {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if ((!is_int($value) && !is_string($value)) || !ctype_digit((string) $value)) {
+            throw new \InvalidArgumentException();
+        }
+        return (int) $value;
+    }
+
+    /** Resolve a single field across current and legacy records without losing a zero bib. */
+    private static function identity(mixed $first, mixed $second, bool $bib = false): ?string {
+        $value = null;
+        foreach ([$first, $second] as $field) {
+            if ($bib && is_int($field)) {
+                $field = (string) $field;
+            }
+            if ($field === null || (is_string($field) && trim($field) === '')) {
+                continue;
+            }
+            if (!is_string($field) || ($value !== null && $value !== trim($field))) {
+                throw new \InvalidArgumentException();
+            }
+            $value = trim($field);
+        }
+        return $value;
+    }
+
+    /**
+     * Profile age changes over time. Compare each supplied birth date and the
+     * result age against the selected competition day.
+     * @param array<string,mixed> $row
+     * @param array<string,mixed> $user
+     */
+    private static function race_age(array $row, array $user, \DateTimeImmutable $date): ?int {
+        $age = self::number($row['age'] ?? null);
+        $birth = null;
+        foreach ([$row['dob'] ?? '', $user['dob'] ?? ''] as $value) {
+            if ($value === '') {
+                continue;
+            }
+            $parsed = self::date($value);
+            if (!$parsed || $parsed > $date || ($birth && $birth != $parsed)) {
+                throw new \InvalidArgumentException();
+            }
+            $birth = $parsed;
+        }
+        if ($birth === null) {
+            return $age;
+        }
+        $on_day = $birth->diff($date)->y;
+        if ($age !== null && $on_day !== $age) {
+            throw new \InvalidArgumentException();
+        }
+        return $on_day;
+    }
+
+    /**
+     * @param array<string,mixed> $row
+     * @return array<string,mixed>
+     */
+    private function map_result(array $row, string $basis, \DateTimeImmutable $date): array {
+        $user = $row['user'] ?? [];
+        $clock = $row['clock_time'] ?? '';
+        $chip = $row['chip_time'] ?? '';
+        if (!is_array($user) || (isset($row['user']) && array_is_list($user))
+            || !is_string($clock) || !is_string($chip) || strlen($clock) > 20 || strlen($chip) > 20) {
+            throw new \InvalidArgumentException();
+        }
+        $clock_code = strtoupper(trim($clock));
+        $chip_code = strtoupper(trim($chip));
+        $gun = $clock_code === 'NONE' ? null : ProviderRace::duration($clock);
+        $net = $chip_code === 'NONE' ? null : ProviderRace::duration($chip);
+        $clock_status = $gun === null && !in_array($clock_code, ['', 'NONE'], true);
+        $chip_status = $net === null && !in_array($chip_code, ['', 'NONE'], true);
+        if (($clock_code === '' && $chip_code === '') || ($clock_status && $net !== null)
+            || ($chip_status && $gun !== null) || ($clock_status && $chip_status && $clock_code !== $chip_code)) {
+            throw new \InvalidArgumentException();
+        }
+        [$seconds, $used] = PlacementTime::choose($gun, $net, $basis, $row);
+        if ($seconds === null && ($gun !== null || $net !== null)) {
+            throw new \InvalidArgumentException();
+        }
+        $display = $used === PlacementTime::NET || ($used === null && ($clock_code === '' || $chip_status)) ? $chip : $clock;
+        $age = self::race_age($row, $user, $date);
+        $first = self::identity($row['first_name'] ?? null, $user['first_name'] ?? null);
+        $last = self::identity($row['last_name'] ?? null, $user['last_name'] ?? null);
+        $division = $row['age_group'] ?? '';
         return [
-            'success' => true,
-            'event_id' => $event_id,
-            'imported' => $imported,
-            'race_name' => $race['name'] ?? '',
-            'source_id' => $race_id,
+            'athlete_name' => trim($first . ' ' . $last),
+            'athlete_age' => $age,
+            'sex' => self::identity($row['gender'] ?? null, $user['gender'] ?? null),
+            'bib' => self::identity($row['bib'] ?? null, $row['bib_num'] ?? null, true),
+            'place' => self::number($row['place'] ?? null) ?? 0,
+            'division' => $division === '' && $age ? $this->age_to_division($age) : ($division === '' ? null : $division),
+            'division_place' => self::number($row['age_group_place'] ?? null) ?? 0,
+            'time_seconds' => PlacementTime::official_seconds($seconds),
+            'time_display' => $display,
+            'club' => $row['team_name'] ?? null,
+            'pace' => $row['pace'] ?? null,
         ];
     }
 
     /**
-     * Make API request
+     * @param array<string,mixed> $race
      */
-    private function api_request(string $endpoint, array $params = []): ?array {
-        $url = self::API_BASE . '/' . $endpoint;
-
-        $params['api_key'] = $this->api_key;
-        $params['api_secret'] = $this->api_secret;
-        $params['format'] = 'json';
-
-        $url .= '?' . http_build_query($params);
-
-        $response = wp_remote_get($url, [
-            'timeout' => 30,
-            'headers' => [
-                'Accept' => 'application/json',
-            ],
-        ]);
-
-        if (is_wp_error($response)) {
-            error_log('RunSignUp API Error: ' . $response->get_error_message());
-            return null;
-        }
-
-        $body = wp_remote_retrieve_body($response);
-        $data = json_decode($body, true);
-
-        if (json_last_error() !== JSON_ERROR_NONE) {
-            error_log('RunSignUp API: Invalid JSON response');
-            return null;
-        }
-
-        return $data;
-    }
-
-    /**
-     * Create event from race data
-     */
-    private function create_event(array $race, array $options): int {
-        $event_name = $race['name'] ?? 'RunSignUp Race';
-
-        // Extract date
-        $date = null;
-        if (!empty($race['next_date'])) {
-            $date = date('Y-m-d', strtotime($race['next_date']));
-        } elseif (!empty($race['last_date'])) {
-            $date = date('Y-m-d', strtotime($race['last_date']));
-        }
-
-        // Extract location
-        $location = '';
-        if (!empty($race['address'])) {
-            $addr = $race['address'];
-            $location = trim(implode(', ', array_filter([
-                $addr['city'] ?? '',
-                $addr['state'] ?? '',
-            ])));
-        }
-
-        $event_id = wp_insert_post([
-            'post_type' => 'pausatf_event',
-            'post_title' => $event_name,
-            'post_status' => 'publish',
-            'meta_input' => [
-                '_pausatf_event_date' => $date,
-                '_pausatf_event_location' => $location,
-                '_pausatf_import_source' => 'runsignup',
-                '_pausatf_runsignup_id' => $race['race_id'] ?? null,
-                '_pausatf_imported_at' => current_time('mysql'),
-            ],
-        ]);
-
-        if (!is_wp_error($event_id)) {
-            // Set event type based on distance
-            $event_type = $this->detect_event_type($race);
-            if ($event_type) {
-                wp_set_object_terms($event_id, $event_type, 'pausatf_event_type');
-            }
-
-            // Set year
-            if ($date) {
-                wp_set_object_terms($event_id, date('Y', strtotime($date)), 'pausatf_season');
-            }
-        }
-
-        return is_wp_error($event_id) ? 0 : $event_id;
-    }
-
-    /**
-     * Save results to database
-     */
-    private function save_results(int $event_id, array $results): int {
-        global $wpdb;
-        $table = $wpdb->prefix . 'pausatf_results';
-        $imported = 0;
-        $basis = PlacementTime::basis($event_id);
-
-        foreach ($results as $result) {
-            $user = $result['user'] ?? [];
-            [$seconds, $used] = PlacementTime::choose(
-                $this->parse_time((string) ($result['clock_time'] ?? '')),
-                $this->parse_time((string) ($result['chip_time'] ?? '')),
-                $basis,
-                $result
-            );
-
-            $data = [
-                'event_id' => $event_id,
-                'athlete_name' => trim(($user['first_name'] ?? '') . ' ' . ($user['last_name'] ?? '')),
-                'athlete_age' => $this->calculate_age($user['dob'] ?? null),
-                'place' => (int) ($result['place'] ?? 0),
-                'time_seconds' => PlacementTime::official_seconds($seconds),
-                'time_display' => (string) (($used === PlacementTime::NET ? $result['chip_time'] ?? null : $result['clock_time'] ?? null) ?? ''),
-                'division' => $result['age_group'] ?? null,
-                'division_place' => (int) ($result['age_group_place'] ?? 0),
-                'bib' => $result['bib_num'] ?? null,
-                'club' => $result['team_name'] ?? null,
-                'raw_data' => json_encode($result),
-            ];
-            $data += ListedSex::columns($user['gender'] ?? $result['gender'] ?? null);
-
-            // Determine division if not set
-            if (empty($data['division']) && $data['athlete_age']) {
-                $data['division'] = $this->age_to_division($data['athlete_age']);
-            }
-
-            if ($wpdb->insert($table, $data)) {
-                $imported++;
-            }
-        }
-
-        update_post_meta($event_id, '_pausatf_result_count', $imported);
-        do_action('pausatf_results_imported', $event_id, $imported);
-
-        return $imported;
-    }
-
-    /**
-     * Detect event type from race data
-     */
-    private function detect_event_type(array $race): ?string {
+    private function detect_event_type(array $race): string {
         $name = strtolower($race['name'] ?? '');
 
         if (strpos($name, 'cross country') !== false || strpos($name, 'xc') !== false) {
@@ -300,41 +453,6 @@ class RunSignUpIntegration {
         }
 
         return 'Road Race';
-    }
-
-    /**
-     * Calculate age from DOB
-     */
-    private function calculate_age(?string $dob): ?int {
-        if (!$dob) {
-            return null;
-        }
-
-        try {
-            $birth = new \DateTime($dob);
-            $now = new \DateTime();
-            return $birth->diff($now)->y;
-        } catch (\Exception $e) {
-            return null;
-        }
-    }
-
-    /**
-     * Parse time string to seconds
-     */
-    private function parse_time(string $time): ?float {
-        $time = trim($time);
-
-        // Keep fractions: the official time is rounded up later, not truncated here.
-        if (preg_match('/^(\d+):(\d{2}):(\d{2}(?:\.\d+)?)/', $time, $m)) {
-            return ((int) $m[1] * 3600) + ((int) $m[2] * 60) + (float) $m[3];
-        }
-
-        if (preg_match('/^(\d+):(\d{2}(?:\.\d+)?)/', $time, $m)) {
-            return ((int) $m[1] * 60) + (float) $m[2];
-        }
-
-        return null;
     }
 
     /**

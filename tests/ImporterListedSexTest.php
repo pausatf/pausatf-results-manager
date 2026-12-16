@@ -23,17 +23,6 @@ namespace {
             return '2026-01-01 00:00:00';
         }
     }
-    if (!function_exists('get_post_meta')) {
-        function get_post_meta($post_id, $key = '', $single = false) {
-            return $GLOBALS['pausatf_test_post_meta'][$post_id][$key] ?? '';
-        }
-    }
-    if (!function_exists('update_post_meta')) {
-        function update_post_meta($post_id, $key, $value) {
-            $GLOBALS['pausatf_test_post_meta'][$post_id][$key] = $value;
-            return true;
-        }
-    }
     require_once __DIR__ . '/fixtures/import-posts.php';
     if (!function_exists('delete_post_meta')) {
         function delete_post_meta($post_id, $key, $value = '') {
@@ -243,12 +232,19 @@ namespace PAUSATF\Results\Tests {
         }
 
         public function test_runsignup_import_keeps_the_listed_sex(): void {
-            $client = self::getStubBuilder(RunSignUpIntegration::class)->onlyMethods(['is_configured', 'get_race', 'get_results'])->getStub();
+            $client = self::getStubBuilder(RunSignUpIntegration::class)->onlyMethods(['is_configured', 'get_race', 'get_result_sets', 'get_results'])->getStub();
             $client->method('is_configured')->willReturn(true);
-            $client->method('get_race')->willReturn(['name' => 'Spring 5K']);
+            $client->method('get_race')->willReturn([
+                'name' => 'Spring 5K', 'race_id' => 9, 'is_private_race' => 'F', 'is_draft_race' => 'F',
+                'events' => [['event_id' => 90, 'start_time' => '04/25/1998 09:00']],
+            ]);
+            $client->method('get_result_sets')->willReturn([[
+                'individual_result_set_id' => 91, 'public_results' => 'T', 'preliminary_results' => 'F',
+                'num_finishers' => count(self::LISTED),
+            ]]);
             $client->method('get_results')->willReturn(array_map(
-                static fn(string $sex): array => ['user' => ['first_name' => 'Pat', 'last_name' => 'Runner', 'gender' => $sex], 'place' => 1, 'clock_time' => '17:00'],
-                array_map('strval', array_keys(self::LISTED))
+                static fn(string $sex, int $id): array => ['result_id' => $id, 'user' => ['first_name' => 'Pat', 'last_name' => 'Runner', 'gender' => $sex], 'place' => 1, 'clock_time' => '17:00'],
+                array_map('strval', array_keys(self::LISTED)), range(1, count(self::LISTED))
             ));
 
             $client->import_race_results(9);

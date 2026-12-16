@@ -44,6 +44,29 @@ if (!function_exists('term_exists')) {
         return ['term_id' => (string) crc32($term)];
     }
 }
+if (!function_exists('get_post_stati')) {
+    function get_post_stati() {
+        return ['draft', 'publish', 'trash'];
+    }
+}
+if (!function_exists('update_meta_cache')) {
+    function update_meta_cache($type, $ids) {
+        return [];
+    }
+}
+
+if (!function_exists('get_post_meta')) {
+    function get_post_meta($post_id, $key = '', $single = false) {
+        $value = $GLOBALS['pausatf_test_post_meta'][$post_id][$key] ?? null;
+        return $single ? ($value ?? '') : ($value === null ? [] : [$value]);
+    }
+}
+if (!function_exists('update_post_meta')) {
+    function update_post_meta($post_id, $key, $value) {
+        $GLOBALS['pausatf_test_post_meta'][$post_id][$key] = $value;
+        return true;
+    }
+}
 if (!function_exists('get_current_user_id')) {
     function get_current_user_id() { return 17; }
 }
@@ -56,10 +79,5 @@ if (!function_exists('get_post')) {
         return $post === null ? null : (object) (['ID' => $post_id, 'post_status' => get_post_status($post_id)] + $post + [
             'post_author' => 17, 'post_content' => '', 'post_excerpt' => '',
         ]);
-    }
-}
-if (!function_exists('get_post_stati')) {
-    function get_post_stati() {
-        return ['draft', 'publish', 'trash'];
     }
 }

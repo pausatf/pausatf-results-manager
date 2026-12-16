@@ -16,12 +16,13 @@ final class ProviderRace {
      * @return array<string,mixed>
      */
     public static function import(string $source, string $race_id, array $event, array $results, callable $map): array {
-        if (!in_array($source, ['chronotrack', 'mylaps', 'webscorer', 'ultrasignup'], true)
+        if (!in_array($source, ['chronotrack', 'mylaps', 'webscorer', 'ultrasignup', 'runsignup'], true)
             || !self::valid_id($race_id) || !$results || !array_is_list($results)
             || sanitize_text_field($event['name'] ?? '') === '') {
             return self::failure(__('Check the race details and results.', 'pausatf-results'));
         }
 
+        $field = $source === 'runsignup' ? 'result_id' : 'resultId';
         $rows = $seen = [];
         $hash = hash_init('sha256');
         hash_update($hash, serialize([$source, $race_id, $event]));
@@ -38,14 +39,14 @@ final class ProviderRace {
                 // Preserve tied or unnamed-bib performances and distinct heats.
                 $key = ResultFields::csv_fingerprint($raw);
                 $identity = $key;
-                if (isset($raw['resultId'])) {
-                    $id = $raw['resultId'];
+                if (isset($raw[$field])) {
+                    $id = $raw[$field];
                     if ((!is_string($id) && !is_int($id)) || !self::valid_id((string) $id)) {
                         throw new \InvalidArgumentException();
                     }
                     $identity = 'id:' . $id;
                 }
-                if (($row['bib'] ?? '') !== '' || isset($raw['resultId'])) {
+                if (($row['bib'] ?? '') !== '' || isset($raw[$field])) {
                     if (isset($seen[$identity])) {
                         return self::failure(sprintf(
                             /* translators: 1: repeated result number, 2: original result number. */
@@ -75,13 +76,17 @@ final class ProviderRace {
         try {
             $key = '_pausatf_' . $source . '_id';
             $digest = hash_final($hash);
-            // A trashed event can still be restored with its original results.
+            // Include recoverable events in the trash. Restoring an event should
+            // never leave two copies of a published result set.
             $existing = get_posts([
                 'post_type' => 'pausatf_event', 'post_status' => array_values(get_post_stati()), 'fields' => 'ids',
-                'posts_per_page' => 2, 'meta_key' => $key, 'meta_value' => $race_id,
+                'posts_per_page' => $source === 'runsignup' ? -1 : 2, 'meta_key' => $key, 'meta_value' => $race_id,
                 'cache_results' => false,
             ]);
             global $wpdb;
+            if (empty($wpdb->last_error) && $source === 'runsignup' && $existing) {
+                $existing = self::matching_events($existing, $event);
+            }
             if (!empty($wpdb->last_error) || count($existing) > 1) {
                 return self::failure(__('Could not identify a single event for this race. Review the event list.', 'pausatf-results'));
             }
@@ -92,6 +97,10 @@ final class ProviderRace {
                 '_pausatf_event_date' => $event['date'] ?? '',
                 '_pausatf_event_location' => sanitize_text_field($event['location'] ?? ''),
             ];
+            if ($source === 'runsignup') {
+                $meta['_pausatf_runsignup_event_id'] = $event['event_id'];
+                $meta['_pausatf_runsignup_set_id'] = $event['set_id'];
+            }
             if ($source === 'ultrasignup') {
                 $meta['_pausatf_event_distance'] = $event['distance'] ?? '';
                 $meta['_pausatf_event_distance_unit'] = $event['distance_unit'] ?? '';
@@ -112,7 +121,7 @@ final class ProviderRace {
             // Placement filters need the actual event ID. Validate both source times
             // before creating the draft, then apply the stated basis once it exists.
             $basis = PlacementTime::basis($id);
-            if ($source === 'chronotrack' && $basis !== PlacementTime::GUN) {
+            if (in_array($source, ['chronotrack', 'runsignup'], true) && $basis !== PlacementTime::GUN) {
                 foreach ($results as $i => $raw) {
                     $selected = $map($raw, $basis);
                     $rows[$i]['time_seconds'] = $selected['time_seconds'];
@@ -150,6 +159,29 @@ final class ProviderRace {
         }
     }
 
+    /**
+     * A RunSignup race spans editions and distances. Only exclude an existing
+     * post when both identifiers establish that its results belong elsewhere.
+     * @param int[] $ids
+     * @param array<string,string> $event
+     * @return list<int>
+     */
+    private static function matching_events(array $ids, array $event): array {
+        update_meta_cache('post', $ids);
+        $matches = [];
+        foreach ($ids as $id) {
+            foreach (['event_id' => '_pausatf_runsignup_event_id', 'set_id' => '_pausatf_runsignup_set_id'] as $name => $key) {
+                $values = get_post_meta((int) $id, $key, false);
+                if (!is_array($values) || count($values) !== 1 || !is_string($values[0])
+                    || !preg_match('/^[1-9]\d*$/D', $values[0]) || $values[0] === $event[$name]) {
+                    $matches[] = (int) $id;
+                    break;
+                }
+            }
+        }
+        return $matches;
+    }
+
     /** @param array<string,string> $event */
     private static function race_terms(int $id, array $event, bool $complete): bool {
         $terms = ['pausatf_event_type' => $event['type']];
@@ -181,7 +213,7 @@ final class ProviderRace {
      */
     private static function untouched_draft(int $id, array $event, array $meta): bool {
         foreach ($meta as $field => $value) {
-            if (get_post_meta($id, $field, true) !== $value) {
+            if (get_post_meta($id, $field, false) !== [$value]) {
                 return false;
             }
         }

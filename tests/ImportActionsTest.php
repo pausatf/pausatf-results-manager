@@ -34,17 +34,6 @@ namespace {
             return '2026-01-01 00:00:00';
         }
     }
-    if (!function_exists('get_post_meta')) {
-        function get_post_meta($post_id, $key = '', $single = false) {
-            return $GLOBALS['pausatf_test_post_meta'][$post_id][$key] ?? '';
-        }
-    }
-    if (!function_exists('update_post_meta')) {
-        function update_post_meta($post_id, $key, $value) {
-            $GLOBALS['pausatf_test_post_meta'][$post_id][$key] = $value;
-            return true;
-        }
-    }
     if (!function_exists('delete_post_meta')) {
         function delete_post_meta($post_id, $key, $value = '') {
             unset($GLOBALS['pausatf_test_post_meta'][$post_id][$key]);
@@ -856,12 +845,19 @@ namespace PAUSATF\Results\Tests {
         public function test_runsignup_import_fires_once(): void {
             $GLOBALS['pausatf_test_options']['pausatf_runsignup_api_key'] = 'key';
             $GLOBALS['pausatf_test_options']['pausatf_runsignup_api_secret'] = 'secret';
-            $client = self::getStubBuilder(RunSignUpIntegration::class)->onlyMethods(['is_configured', 'get_race', 'get_results'])->getStub();
+            $client = self::getStubBuilder(RunSignUpIntegration::class)->onlyMethods(['is_configured', 'get_race', 'get_result_sets', 'get_results'])->getStub();
             $client->method('is_configured')->willReturn(true);
-            $client->method('get_race')->willReturn(['name' => 'Spring 5K']);
+            $client->method('get_race')->willReturn([
+                'name' => 'Spring 5K', 'race_id' => 9, 'is_private_race' => 'F', 'is_draft_race' => 'F',
+                'events' => [['event_id' => 90, 'start_time' => '04/25/1998 09:00']],
+            ]);
+            $client->method('get_result_sets')->willReturn([[
+                'individual_result_set_id' => 91, 'public_results' => 'T', 'preliminary_results' => 'F',
+                'num_finishers' => 2,
+            ]]);
             $client->method('get_results')->willReturn([
-                ['user' => ['first_name' => 'Ann', 'last_name' => 'Runner'], 'place' => 1, 'clock_time' => '17:00'],
-                ['user' => ['first_name' => 'Bea', 'last_name' => 'Runner'], 'place' => 2, 'clock_time' => '17:30'],
+                ['result_id' => 1, 'user' => ['first_name' => 'Ann', 'last_name' => 'Runner'], 'place' => 1, 'clock_time' => '17:00'],
+                ['result_id' => 2, 'user' => ['first_name' => 'Bea', 'last_name' => 'Runner'], 'place' => 2, 'clock_time' => '17:30'],
             ]);
 
             $result = $client->import_race_results(9);

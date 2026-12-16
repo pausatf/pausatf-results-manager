@@ -136,6 +136,20 @@ Results and counts commit together on InnoDB. Each result retains the provider f
 
 If an import fails, inspect `error` and the returned `event_id` when present. The same user can retry the same feed in the same row order to finish an unchanged draft. A failed publication can leave all results in that draft. A retry checks the saved count and rows before publishing. If a calendar update changes the competition day, the results stay in draft. Restore a trashed event before reviewing it. Review changed drafts, existing events and reused race IDs manually. A repeat import cannot replace published results. If another import seems to be running, confirm the job has ended and inspect drafts and the provider ID before investigating a stale `pausatf_race_create_` option.
 
+### RunSignup imports
+
+Use `RunSignUpIntegration` from a trusted job or from code that checks who can create and publish events. Enable `runsignup_integration` and configure the key and secret in **Settings > Integrations**. Existing keys use the legacy format. For a [v2 API key](https://runsignup.com/API/ApiKeys), set the PHP constant `PAUSATF_RUNSIGNUP_V2` to `true`. Load any secrets from the site's secret store.
+
+RunSignup has [announced a caller registration requirement](https://runsignup.com/API/ChangeLog) for January 1, 2027 or later. Supply the caller token and password together through `PAUSATF_RUNSIGNUP_API_REG` and `PAUSATF_RUNSIGNUP_API_REG_SECRET`. Caller registration is separate from race access. Check [access to historical results](https://runsignup.com/API/race/:race_id/results/get-results/GET) before importing races over a year old.
+
+1. Call `get_race($race_id)`. Find the intended distance and year in `events`. The same race can contain [several years of events](https://runsignup.com/API/race/:race_id/GET).
+2. Call `get_result_sets($race_id, $event_id)` to list the [result sets](https://runsignup.com/API/race/:race_id/results/get-result-sets/GET). Choose one final public set. Site code can read a single page with `get_results($race_id, $event_id, $params)`.
+3. Call `import_race_results($race_id, ['event_id' => $event_id, 'individual_result_set_id' => $set_id])`. Both IDs come from RunSignup. You can omit an ID when the corresponding list contains only one choice. The returned `event_id` identifies the local WordPress post.
+
+The importer checks pages of 1,000 rows against the reported total. It stops on missing rows, repeated result IDs, conflicting times, or a total outside 1 to 100,000. If a set includes nonfinishers that the provider excludes from its count, review the full export. The event start supplies the local competition date. The importer uses the reported result age or computes age on race day from a supplied date of birth. Conflicting ages, birth dates, names, bibs and listed sex values require review. A current profile age alone cannot supply historical age.
+
+Results for different distances or years can share a race ID. An existing event or set ID, an older import without those IDs, or a matching event in the trash needs review. Only an unchanged pending draft is eligible for [automatic recovery](#timing-system-imports). A second leaderboard cannot replace the first.
+
 ### UltraSignup imports
 
 With `ultrasignup_import` enabled, trusted site code can call `$client->import_race($race_id)` on an `UltraSignupImport` instance. Pass the positive `did` from the results URL. The caller controls access. The importer reads one complete static UTF-8 HTML table with ID `list` or a class containing `results`. PHP DOM and mbstring are required. A JavaScript-only table, a page advertising more results, or an ambiguous layout needs a complete export for manual review. Check the provider's total before relying on a page with no published count.
