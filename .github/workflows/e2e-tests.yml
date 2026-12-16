@@ -94,6 +94,7 @@ jobs:
             --dbpass="$DB_PASSWORD" \
             --dbhost="$DB_HOST" \
             --skip-check
+          wp config set WP_ENVIRONMENT_TYPE local --raw
           wp core install \
             --url="$WP_URL" \
             --title="PAUSATF Test" \

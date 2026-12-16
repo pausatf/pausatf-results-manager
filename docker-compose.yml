@@ -19,7 +19,7 @@ services:
         define('WP_HTTP_BLOCK_EXTERNAL', true);
         define('DISABLE_WP_CRON', true);
         define('SCRIPT_DEBUG', true);
-        define('WP_ENVIRONMENT_TYPE', 'development');
+        define('WP_ENVIRONMENT_TYPE', 'local');
     volumes:
       - wordpress_data:/var/www/html
       - ./tests/e2e/mu-plugins:/var/www/html/wp-content/mu-plugins:ro

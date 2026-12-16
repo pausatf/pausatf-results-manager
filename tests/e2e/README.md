@@ -54,6 +54,7 @@ Run these commands from `tests/e2e` against a disposable local WordPress install
 
    For local API tests, provision the temporary REST credentials against the disposable WordPress installation before running Codeception, then clean them up:
    ```bash
+   wp --path=/path/to/disposable-wordpress config set WP_ENVIRONMENT_TYPE local --raw
    export WP_REST_AUTH_JSON="$(wp --path=/path/to/disposable-wordpress eval-file "$PWD/scripts/provision-rest-auth.php")"
    vendor/bin/codecept run api
    WP_REST_AUTH_JSON="$WP_REST_AUTH_JSON" wp --path=/path/to/disposable-wordpress eval-file "$PWD/scripts/cleanup-rest-auth.php"
