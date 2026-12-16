@@ -43,7 +43,7 @@ All screens need `manage_options`, except the Race Director Portal.
 | Screen | Where | What it does |
 | --- | --- | --- |
 | Dashboard | **PAUSATF Results** | Event, athlete and result counts, quick links and recent imports. |
-| Import | **PAUSATF Results > Import** | Import one page by URL, analyze a URL's format, queue a batch import for a year from 1994 to 2025, upload one `.html` or `.htm` results page (up to 10 MB), and see the next scheduled sync. An upload goes through the same parsers as a URL import (`ResultsImporter::import_from_html()`); it is parsed from PHP's temporary file and not kept. |
+| Import | **PAUSATF Results > Import** | Import one page by URL, analyze a URL's format, queue a batch import for a year from 1994 through the current site year, upload one `.html` or `.htm` results page (up to 10 MB), and see the next scheduled sync. An upload goes through the same parsers as a URL import (`ResultsImporter::import_from_html()`); it is parsed from PHP's temporary file and not kept. |
 | Settings | **PAUSATF Results > Settings** | Four tabs, below. |
 | RDF/SPARQL | **PAUSATF Results > RDF/SPARQL** | Endpoint list, query form, export links and documentation. RDF feature only. |
 | Webhooks | **PAUSATF Results > Webhooks** | List registered webhooks, add one, and see the selectable events. Deliveries are logged in `pausatf_webhook_logs`. Webhooks feature only. |
@@ -54,11 +54,11 @@ All screens need `manage_options`, except the Race Director Portal.
 Settings tabs:
 
 - **Features.** The toggles, with Enable All, Disable Optional and Reset to Defaults buttons.
-- **General.** Automatic sync (on or off, and `hourly`, `twicedaily`, `daily` or `weekly`), automatic athlete creation, the minimum event count for a profile, and the read-only legacy source URL (`https://www.pausatf.org/data/`, the constant `PAUSATF_LEGACY_SOURCE_URL`).
+- **General.** Automatic sync (on or off, and `hourly`, `twicedaily`, `daily` or `weekly`), a retained automatic creation preference, the minimum event count for the bulk profile tool (1 to 20), and the read-only legacy source URL (`https://www.pausatf.org/data/`, the constant `PAUSATF_LEGACY_SOURCE_URL`).
 - **Integrations.** Enter a key and secret for RunSignUp or USATF, a key for Athlinks, or a client ID and secret for Strava. The form shows only enabled providers. Blank fields keep their saved values. To clear one, leave it blank, select **Remove** and save. Disabling a provider keeps its settings.
 - **Tools.** Bulk operations and maintenance:
   - [Create Missing Athlete Profiles](reference.md#bulk-athlete-profiles) counts distinct public events. It skips ambiguous names and never reassigns a result.
-  - Re-parse All Events marks completed import-log rows as pending so the sync can pick them up. It does not download anything itself.
+  - Re-parse All Events marks completed import-log rows as pending. It does not download pages. Background jobs leave existing events for manual review.
   - Scan All Results for Potential Records, which queues pending records for review. It uses each result's stored sex and skips results with no M or F category (see [classification-and-records.md](classification-and-records.md)).
   - Regenerate All Rankings rebuilds every event, sex and division for the current year.
   - Repair Database Tables re-runs the table installers for enabled features.
@@ -72,7 +72,7 @@ Settings tabs:
 | Path | Entry point | Stores through | Notes |
 | --- | --- | --- | --- |
 | Legacy HTML by URL or upload | Import screen (URL or file), `POST /pausatf/v1/import`, the sync | `ResultsImporter` | Detects table, fixed-width and Word-generated HTML. Replaces the event's existing results. |
-| Scheduled sync and batch | `pausatf_results_sync`, `pausatf_batch_import` | `ResultsImporter` | Reads the file listing at `PAUSATF_LEGACY_SOURCE_URL`. |
+| Scheduled sync and batch | `pausatf_results_sync`, `pausatf_batch_import` | `ResultsImporter` | Reads new pages from `PAUSATF_LEGACY_SOURCE_URL`. [Scheduling and recovery](reference.md#cron). |
 | Canonical event JSON | `POST /pausatf/v1/events/import`, the calendar command | `CanonicalEventService`, then `ResultsRepository` | Creates or updates the event by `event_uid`. Links athletes by source identifier. Sets PAUSATF Site's start, timezone and state keys when that module is loaded. |
 | CSV | Race Director Portal upload handler and site code | `CSVImporter`, then `ResultsRepository` | [Validation and recovery](reference.md#csv-imports). |
 | Hy-Tek | Race Director Portal and site code | `HyTekImporter` | [Supported records and limits](reference.md#director-uploads). |

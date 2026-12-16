@@ -120,7 +120,12 @@ class ResultsRepository {
      * @param array<int, array<string, mixed>>|ParsedResults $source
      * @param callable(int): void $set_terms
      */
-    public function replace_event_results(array $post, array|ParsedResults $source, callable $set_terms): int|\WP_Error {
+    public function replace_event_results(
+        array $post, array|ParsedResults $source, callable $set_terms, bool $new_only = false
+    ): int|\WP_Error {
+        if ($new_only && isset($post['ID'])) {
+            return new \WP_Error('existing_event', __('Background imports require a new event.', 'pausatf-results'));
+        }
         $event_id = $post['ID'] ?? wp_insert_post(['post_status' => 'draft'] + $post, true);
         if (is_wp_error($event_id)) {
             return $event_id;
@@ -128,9 +133,19 @@ class ResultsRepository {
 
         $parsed = $source instanceof ParsedResults;
         $hytek = $parsed && ($source->metadata['source'] ?? '') === 'hytek';
-        $batch = $this->write_batch($event_id, $parsed ? $source->results : $source, true, $parsed, hytek: $hytek);
+        $batch = $this->write_batch(
+            $event_id, $parsed ? $source->results : $source, !$new_only, $parsed, hytek: $hytek, new: $new_only
+        );
         if (!$batch->is_success()) {
             return new \WP_Error('results_storage_failed', $batch->errors[0]['message']);
+        }
+
+        // Count listeners run after commit. Never replay the original draft over a concurrent edit.
+        if ($new_only) {
+            if (!self::unchanged_background_draft($event_id, $post)) {
+                return new \WP_Error('draft_changed', __('The draft changed during import. Review its saved results before publishing.', 'pausatf-results'));
+            }
+            $post = ['post_status' => 'publish'];
         }
 
         $post['ID'] = $event_id;
@@ -149,6 +164,25 @@ class ResultsRepository {
         delete_post_meta($event_id, '_pausatf_pending_html_sha256');
         $this->notify_import($batch, $parsed);
         return $event_id;
+    }
+
+    /** @param array<string,mixed> $post */
+    private static function unchanged_background_draft(int $event_id, array $post): bool {
+        wp_cache_delete($event_id, 'posts');
+        wp_cache_delete($event_id, 'post_meta');
+        $current = get_post($event_id);
+        if (!is_object($current) || $current->post_type !== 'pausatf_event' || $current->post_status !== 'draft'
+            || $current->post_password !== '' || $current->post_content !== '' || $current->post_excerpt !== ''
+            || wp_specialchars_decode($current->post_title, ENT_QUOTES) !== wp_specialchars_decode($post['post_title'], ENT_QUOTES)
+            || EventDate::get($event_id) !== $post['meta_input']['_pausatf_event_date']) {
+            return false;
+        }
+        foreach ($post['meta_input'] as $field => $value) {
+            if (get_post_meta($event_id, $field, true) !== ($value ?? '')) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private function record_pending_update(int $event_id, int $rows, string $status, ?string $digest): \WP_Error {
@@ -234,7 +268,7 @@ class ResultsRepository {
      */
     private function write_batch(
         int $event_id, array $results, bool $replace, bool $parsed, ?string $digest = null, array $identified = [],
-        bool $hytek = false, ?int $director = null
+        bool $hytek = false, ?int $director = null, bool $new = false
     ): StorageResult {
         $batch = new StorageResult();
         $batch->event_id = $event_id;
@@ -268,7 +302,7 @@ class ResultsRepository {
             $results[$index] = $row;
         }
 
-        return $this->commit_batch($batch, $results, $replace, $digest, $identified, director: $director, matches: $matches);
+        return $this->commit_batch($batch, $results, $replace, $digest, $identified, $new, $director, $matches);
     }
 
     /**
@@ -592,7 +626,7 @@ class ResultsRepository {
      * @param array<string,int> $identified
      */
     private function check_upload_append(
-        object $db, int $event_id, string $digest, array $identified, bool $new, ?ImportAthleteMatches $matches
+        object $db, int $event_id, ?string $digest, array $identified, bool $new, ?ImportAthleteMatches $matches
     ): void {
         $check_links = $matches?->needs_append_check() ?? false;
         foreach ($this->event_rows($db, $event_id, $check_links) as $row) {
@@ -732,7 +766,7 @@ class ResultsRepository {
                 $matches?->confirm($connection);
                 if ($replace) {
                     $batch->deleted_records = $this->remove_rows($connection, $event_id);
-                } elseif ($digest !== null) {
+                } elseif ($new || $digest !== null) {
                     $this->check_upload_append($connection, $event_id, $digest, $identified, $new, $matches);
                 } elseif ($matches?->needs_append_check()) {
                     foreach ($this->event_rows($connection, $event_id, true) as $prior) {
@@ -897,6 +931,9 @@ class ResultsRepository {
                  WHERE p.post_type = 'pausatf_event' AND m.meta_key = '_pausatf_event_uid' AND m.meta_value = %s LIMIT 1",
                 $event_uid
             ));
+            if (!empty($metadata['background']) && !empty($wpdb->last_error)) {
+                return null;
+            }
             if ($existing) {
                 return (int) $existing;
             }

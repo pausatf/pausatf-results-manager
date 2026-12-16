@@ -52,7 +52,7 @@ Core tables are created on activation and upgraded on `admin_init` (see [upgradi
 | --- | --- |
 | `pausatf_features` | Feature toggles. |
 | `pausatf_sync_enabled`, `pausatf_sync_frequency` | Scheduled sync switch and interval (`hourly`, `twicedaily`, `daily`, `weekly`). |
-| `pausatf_auto_create_athletes`, `pausatf_min_events_for_athlete` | Athlete profile creation settings (default minimum 3 events). |
+| `pausatf_auto_create_athletes`, `pausatf_min_events_for_athlete` | The first flag is retained for compatibility. Results Manager creates missing profiles through Tools. The bulk minimum is 1 to 20 events and defaults to 3. |
 | `pausatf_results_version` | Installed plugin version, used to trigger the schema upgrade. |
 | `pausatf_results_schema` | Results schema revision (1 adds `sex_listed`). |
 | `pausatf_results_gp_schema` | Grand Prix schema revision (2 adds `ruleset` and drops the name key). |
@@ -267,10 +267,18 @@ RM has no CLI command for Grand Prix, sanctions export or rankings. The sanction
 
 ## Cron
 
+Set the interval in **Settings > General**. **Import** shows the next run in the site time zone. WP-Cron needs traffic or a system scheduler to run due events. Activation checks the saved switch and interval. Deactivation removes the recurring job. An administrator opening a dashboard page also reconciles old schedules after an upgrade. If a change fails, an earlier job can remain active. Check WP-Cron and save General settings again. Turning sync off also prevents the callback from fetching results.
+
+A batch request is independent of the recurring switch. Check the import log before retrying a year. Both jobs require a successful directory listing and skip completed URLs. One job at a time can import a given year. If the year is busy, check the server log and queue the batch again after the other job finishes. A failed fetch or parse can be retried. A matching source, event identifier or title and date requires review. Compare the source and current results before [replacing an event](#fixed-width-html-results). A background job checks for an empty draft before writing and checks visibility again before publishing.
+
+Background jobs require a title, a competition date, at least one timed finisher with a positive place and a time or recognized status for every row. Missing or invalid times, duplicate rows and parser warnings require manual review. Reports with event or distance columns need review before import. Jobs compare competition dates in the event’s local time zone. A same-title event with an uncertain date also needs review.
+
+The [2026 source inventory](2026-results-sources.md) lists 22 PA archive pages awaiting review. Scheduled and batch imports skip those pages, including the marathon with conflicting finisher counts. Keep those filenames in the scheduler’s review list until reconciliation is complete.
+
 | Hook | Schedule | Purpose |
 | --- | --- | --- |
-| `pausatf_results_sync` | Scheduled on activation as `daily`; rescheduled when the sync settings change | Reads `PAUSATF_LEGACY_SOURCE_URL` for the current year and imports new `.html` files, skipping index, schedule, form, flyer and info pages. Does nothing unless `pausatf_sync_enabled` is on. |
-| `pausatf_batch_import` | Single event queued from **Import > Batch Import by Year** | Imports every file for a year (1994 to 2025). |
+| `pausatf_results_sync` | Scheduled when enabled, daily by default | Reads `PAUSATF_LEGACY_SOURCE_URL` for the current year and imports new `.html` files, skipping index, schedule, form, flyer and info pages. Does nothing unless `pausatf_sync_enabled` is on. |
+| `pausatf_batch_import` | Single event queued from **Import > Batch Import by Year** | Checks new pages for a year from 1994 through the current year in the site time zone. |
 | `pausatf_deliver_webhook` | Single event per delivery | Webhook delivery and retry (1 minute, 5 minutes, 30 minutes, 2 hours, 6 hours; five attempts). |
 | `pausatf_sanction_reminders` | Retired | Cleared on the next `init` and on deactivation. |
 

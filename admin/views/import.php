@@ -9,11 +9,19 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+if (!current_user_can('manage_options')) {
+    wp_die(esc_html__('You cannot import results.', 'pausatf-results'), '', ['response' => 403]);
+}
+
+$current_year = (int) wp_date('Y');
+$verified = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && is_string($_POST['_wpnonce'] ?? null)
+    && wp_verify_nonce($_POST['_wpnonce'], 'pausatf_import');
+
 // Handle form submissions
 $message = '';
 $message_type = '';
 
-if (isset($_POST['pausatf_import_url']) && wp_verify_nonce($_POST['_wpnonce'] ?? '', 'pausatf_import')) {
+if (isset($_POST['pausatf_import_url']) && $verified) {
     $url = esc_url_raw($_POST['import_url'] ?? '');
 
     if ($url) {
@@ -34,27 +42,32 @@ if (isset($_POST['pausatf_import_url']) && wp_verify_nonce($_POST['_wpnonce'] ??
     }
 }
 
-// Handle batch import
-if (isset($_POST['pausatf_batch_import']) && wp_verify_nonce($_POST['_wpnonce'] ?? '', 'pausatf_import')) {
-    $year = (int) ($_POST['batch_year'] ?? 0);
-
-    if ($year >= 1994 && $year <= 2025) {
-        // Queue batch import
-        $batch_url = PAUSATF_LEGACY_SOURCE_URL . $year . '/';
+// The same year argument identifies a queued job in WP-Cron.
+if (isset($_POST['pausatf_batch_import'])) {
+    $raw_year = $_POST['batch_year'] ?? null;
+    $year = is_string($raw_year) && preg_match('/^[0-9]{4}$/D', $raw_year) ? (int) $raw_year : 0;
+    $message_type = 'error';
+    if (!$verified) {
+        $message = __('Could not verify this request. Reload the page and try again.', 'pausatf-results');
+    } elseif ($year < 1994 || $year > $current_year) {
+        $message = __('Select a listed year for the batch import.', 'pausatf-results');
+    } elseif (wp_next_scheduled('pausatf_batch_import', [$year])) {
+        $message = __('A batch import is already queued for that year.', 'pausatf-results');
+        $message_type = 'info';
+    } elseif (wp_schedule_single_event(time(), 'pausatf_batch_import', [$year])
+        && wp_get_scheduled_event('pausatf_batch_import', [$year])) {
+        /* translators: %d: Competition year. */
         $message = sprintf(__('Batch import queued for year %d. Check import history for progress.', 'pausatf-results'), $year);
         $message_type = 'info';
-
-        // Schedule background import
-        wp_schedule_single_event(time(), 'pausatf_batch_import', [$year]);
+    } else {
+        $message = __('WordPress could not queue the batch import. Check WP-Cron and try again.', 'pausatf-results');
     }
 }
 
 // Handle HTML file upload
-if (isset($_POST['pausatf_upload_file']) && wp_verify_nonce($_POST['_wpnonce'] ?? '', 'pausatf_import')) {
+if (isset($_POST['pausatf_upload_file']) && $verified) {
     $uploaded = $_FILES['results_file'] ?? [];
-    if (!current_user_can('manage_options')) {
-        $result = ['success' => false, 'error' => __('Permission denied.', 'pausatf-results')];
-    } elseif (($uploaded['error'] ?? null) === UPLOAD_ERR_OK && !is_uploaded_file($uploaded['tmp_name'] ?? '')) {
+    if (($uploaded['error'] ?? null) === UPLOAD_ERR_OK && !is_uploaded_file($uploaded['tmp_name'] ?? '')) {
         $result = ['success' => false, 'error' => __('No file was uploaded.', 'pausatf-results')];
     } else {
         $result = \PAUSATF\Results\Admin\AdminImport::import_html_upload($uploaded);
@@ -76,7 +89,7 @@ if (isset($_POST['pausatf_upload_file']) && wp_verify_nonce($_POST['_wpnonce'] ?
 
 // Handle URL analysis
 $analysis = null;
-if (isset($_POST['pausatf_analyze_url']) && wp_verify_nonce($_POST['_wpnonce'] ?? '', 'pausatf_import')) {
+if (isset($_POST['pausatf_analyze_url']) && $verified) {
     $url = esc_url_raw($_POST['analyze_url'] ?? '');
 
     if ($url) {
@@ -95,7 +108,8 @@ if (isset($_POST['pausatf_analyze_url']) && wp_verify_nonce($_POST['_wpnonce'] ?
     <h1><?php esc_html_e('Import Results', 'pausatf-results'); ?></h1>
 
     <?php if ($message) : ?>
-        <div class="notice notice-<?php echo esc_attr($message_type); ?> is-dismissible">
+        <div class="notice notice-<?php echo esc_attr($message_type); ?> is-dismissible"
+             role="<?php echo $message_type === 'error' ? 'alert' : 'status'; ?>">
             <p><?php echo esc_html($message); ?></p>
         </div>
     <?php endif; ?>
@@ -109,7 +123,7 @@ if (isset($_POST['pausatf_analyze_url']) && wp_verify_nonce($_POST['_wpnonce'] ?
             </p>
 
             <form method="post">
-                <?php wp_nonce_field('pausatf_import'); ?>
+                <input type="hidden" name="_wpnonce" value="<?php echo esc_attr(wp_create_nonce('pausatf_import')); ?>">
 
                 <table class="form-table">
                     <tr>
@@ -167,18 +181,18 @@ if (isset($_POST['pausatf_analyze_url']) && wp_verify_nonce($_POST['_wpnonce'] ?
         <div class="pausatf-section">
             <h2><?php esc_html_e('Batch Import by Year', 'pausatf-results'); ?></h2>
             <p class="description">
-                <?php esc_html_e('Import all results from a specific year. This runs in the background.', 'pausatf-results'); ?>
+                <?php esc_html_e('Check a year for new result pages in the background. Existing events need manual review.', 'pausatf-results'); ?>
             </p>
 
             <form method="post">
-                <?php wp_nonce_field('pausatf_import'); ?>
+                <input type="hidden" name="_wpnonce" value="<?php echo esc_attr(wp_create_nonce('pausatf_import')); ?>">
 
                 <table class="form-table">
                     <tr>
                         <th><label for="batch_year"><?php esc_html_e('Year', 'pausatf-results'); ?></label></th>
                         <td>
                             <select name="batch_year" id="batch_year">
-                                <?php for ($y = 2025; $y >= 1994; $y--) : ?>
+                                <?php for ($y = $current_year; $y >= 1994; $y--) : ?>
                                     <option value="<?php echo $y; ?>"><?php echo $y; ?></option>
                                 <?php endfor; ?>
                             </select>
@@ -202,7 +216,7 @@ if (isset($_POST['pausatf_analyze_url']) && wp_verify_nonce($_POST['_wpnonce'] ?
             </p>
 
             <form method="post" enctype="multipart/form-data" id="pausatf-upload-form">
-                <?php wp_nonce_field('pausatf_import'); ?>
+                <input type="hidden" name="_wpnonce" value="<?php echo esc_attr(wp_create_nonce('pausatf_import')); ?>">
 
                 <table class="form-table">
                     <tr>
@@ -225,20 +239,25 @@ if (isset($_POST['pausatf_analyze_url']) && wp_verify_nonce($_POST['_wpnonce'] ?
         <div class="pausatf-section">
             <h2><?php esc_html_e('Automatic Sync', 'pausatf-results'); ?></h2>
             <?php
-            $next_sync = wp_next_scheduled('pausatf_results_sync');
+            $next_sync = wp_get_scheduled_event('pausatf_results_sync');
             ?>
             <p>
-                <?php if ($next_sync) : ?>
-                    <?php printf(
-                        esc_html__('Next scheduled sync: %s', 'pausatf-results'),
-                        date_i18n(get_option('date_format') . ' ' . get_option('time_format'), $next_sync)
-                    ); ?>
+                <?php if (!get_option('pausatf_sync_enabled', 0)) : ?>
+                    <?php esc_html_e('Automatic sync is disabled.', 'pausatf-results'); ?>
+                <?php elseif (!$next_sync || $next_sync->schedule !== get_option('pausatf_sync_frequency', 'daily')) : ?>
+                    <?php esc_html_e('The sync schedule does not match your settings. Check WP-Cron and save General settings again.', 'pausatf-results'); ?>
                 <?php else : ?>
-                    <?php esc_html_e('No sync scheduled.', 'pausatf-results'); ?>
+                    <?php
+                    printf(
+                        /* translators: %s: Date and time in the site time zone. */
+                        esc_html__('Next scheduled sync: %s', 'pausatf-results'),
+                        esc_html((string) wp_date(get_option('date_format') . ' ' . get_option('time_format'), $next_sync->timestamp))
+                    );
+                    ?>
                 <?php endif; ?>
             </p>
             <p>
-                <a href="<?php echo admin_url('admin.php?page=pausatf-results-settings'); ?>" class="button">
+                <a href="<?php echo esc_url(admin_url('admin.php?page=pausatf-results-settings&tab=general')); ?>" class="button">
                     <?php esc_html_e('Configure Sync Settings', 'pausatf-results'); ?>
                 </a>
             </p>

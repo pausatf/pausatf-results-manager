@@ -13,16 +13,29 @@ namespace {
             return $GLOBALS['pausatf_test_options'][$name] ?? $default;
         }
     }
+    if (!function_exists('wp_date')) {
+        function wp_date($format, $timestamp = null, $timezone = null) {
+            return date($format, $timestamp ?? time());
+        }
+    }
     if (!function_exists('wp_remote_get')) {
-        // Records each request and answers with an empty listing, so the caller stops there.
+        // Only the synthetic directory listing succeeds. No request leaves the fixture.
         function wp_remote_get($url, $args = []) {
             $GLOBALS['pausatf_test_http'][] = ['url' => $url, 'args' => $args];
-            return ['body' => ''];
+            if (str_ends_with($url, '/')) {
+                return $GLOBALS['sync_listing'] ?? ['body' => ''];
+            }
+            return ['response' => ['code' => 503], 'body' => ''];
         }
     }
     if (!function_exists('is_wp_error')) {
         function is_wp_error($thing) {
             return false;
+        }
+    }
+    if (!function_exists('wp_remote_retrieve_response_code')) {
+        function wp_remote_retrieve_response_code($response) {
+            return $response['response']['code'] ?? 200;
         }
     }
     if (!function_exists('wp_remote_retrieve_body')) {
@@ -36,9 +49,12 @@ namespace PAUSATF\Results\Tests {
     use PAUSATF\Results\SyncScheduler;
     use PHPUnit\Framework\TestCase;
 
+    #[\PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses]
+    #[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
     final class SyncSchedulerTest extends TestCase {
         protected function setUp(): void {
             defined('PAUSATF_LEGACY_SOURCE_URL') || define('PAUSATF_LEGACY_SOURCE_URL', 'https://www.pausatf.org/data/');
+            require_once dirname(__DIR__) . '/includes/parsers/interface-parser.php';
             require_once dirname(__DIR__) . '/includes/parsers/class-parser-detector.php';
             require_once dirname(__DIR__) . '/includes/parsers/class-parser-table.php';
             require_once dirname(__DIR__) . '/includes/parsers/class-parser-pre.php';
@@ -51,6 +67,72 @@ namespace PAUSATF\Results\Tests {
 
         protected function tearDown(): void {
             unset($GLOBALS['pausatf_test_http'], $GLOBALS['pausatf_test_options']['pausatf_sync_enabled']);
+        }
+
+        public function test_listing_checks_http_status_and_completed_sources_before_importing(): void {
+            // PHPUnit treats any child-process stderr as a failure. Capture the expected errors.
+            $log = tmpfile();
+            self::assertIsResource($log);
+            ini_set('error_log', stream_get_meta_data($log)['uri']);
+            $base = PAUSATF_LEGACY_SOURCE_URL . '2005/';
+            $GLOBALS['wpdb'] = $db = new class($base) {
+                public string $prefix = 'wp_';
+                public int $insert_id = 17;
+                public string $last_error = '';
+                public array $states = [];
+                public int $released = 0;
+
+                public function __construct(private string $base) {}
+                public function prepare($sql, ...$values) { return $sql; }
+                public function esc_like($value) { return $value; }
+                public function get_var($sql) {
+                    if (str_contains($sql, 'RELEASE_LOCK')) {
+                        $this->released++;
+                    }
+                    return 1;
+                }
+                public function get_col($sql) { return [$this->base . 'old.html']; }
+                public function insert($table, $row) { $this->states[] = $row['status']; return 1; }
+                public function update($table, $row, $where) { $this->states[] = $row['status']; return 1; }
+            };
+            $body = '<a href="old.html">old</a><a href="index.html">index</a>'
+                . '<a href="one.html">new</a><a href="./one.html">copy</a><a href="%6Fne.html">encoded</a>'
+                . '<a href="sub/./one.html">dot</a><a href="sub/../other.html">parent</a>'
+                . '<a href="../other.html">up</a><a href="/other.html">root</a><a href="flyer.html">flyer</a>'
+                . '<a href="https://example.invalid/a.html">external</a><div data-href="not-a-link.html"></div>';
+            $inventory = fopen(dirname(__DIR__) . '/docs/2026-results-sources.csv', 'r');
+            $review = '';
+            while (($row = fgetcsv($inventory, escape: '')) !== false) {
+                if (str_starts_with($row[6], PAUSATF_LEGACY_SOURCE_URL . '2026/')) {
+                    $review .= '<a href="' . basename($row[6]) . '">pending</a>';
+                }
+            }
+            fclose($inventory);
+            self::assertStringContainsString('RRMarathon2026.html', $review);
+            $review .= '<a href="./%52RMarathon2026.html">encoded</a>';
+            $GLOBALS['sync_listing'] = ['response' => ['code' => 200], 'body' => $review];
+            SyncScheduler::instance()->run_batch_import(2026);
+            self::assertSame([PAUSATF_LEGACY_SOURCE_URL . '2026/'], array_column($GLOBALS['pausatf_test_http'], 'url'));
+            $GLOBALS['pausatf_test_http'] = [];
+
+            $GLOBALS['sync_listing'] = ['response' => ['code' => 503], 'body' => $body];
+            SyncScheduler::instance()->run_batch_import(2005);
+            self::assertCount(1, $GLOBALS['pausatf_test_http']);
+            self::assertSame([], $db->states);
+            $GLOBALS['sync_listing']['response']['code'] = 200;
+            SyncScheduler::instance()->run_batch_import(2005);
+            self::assertSame([$base, $base, $base . 'one.html'], array_column($GLOBALS['pausatf_test_http'], 'url'));
+            self::assertSame(['processing', 'failed'], $db->states);
+            self::assertSame(1, $db->released);
+
+            $db->last_error = 'history unavailable';
+            SyncScheduler::instance()->run_batch_import(2005);
+            self::assertCount(4, $GLOBALS['pausatf_test_http']);
+            self::assertSame(2, $db->released);
+            rewind($log);
+            self::assertStringContainsString('Could not read completed imports', stream_get_contents($log));
+            ini_restore('error_log');
+            fclose($log);
         }
 
         public function test_sync_and_batch_listing_requests_verify_certificates(): void {

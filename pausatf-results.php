@@ -107,10 +107,8 @@ final class Plugin {
             Webhooks::create_tables();
         }
 
-        // Schedule sync cron
-        if (!wp_next_scheduled('pausatf_results_sync')) {
-            wp_schedule_event(time(), 'daily', 'pausatf_results_sync');
-        }
+        require_once PAUSATF_RESULTS_DIR . 'cron/class-sync-scheduler.php';
+        SyncScheduler::update_schedule();
 
         // Rebuild on the next wp_loaded, once the event type is registered.
         delete_option('pausatf_results_event_type_owner');
@@ -344,6 +342,10 @@ final class Plugin {
 
     /** Run non-destructive schema upgrades for sites upgraded without reactivation. */
     public function maybe_upgrade(): void {
+        // In-place upgrades skip activation. Retire legacy daily jobs and repair missing schedules.
+        if (!wp_doing_ajax() && current_user_can('manage_options')) {
+            SyncScheduler::update_schedule();
+        }
         $installed = get_option('pausatf_results_version', '0');
         // The schema option lets a column be added without a release version bump.
         if (version_compare($installed, PAUSATF_RESULTS_VERSION, '<') || !ListedSex::schema_ready()) {
@@ -515,8 +517,9 @@ final class Plugin {
         require_once PAUSATF_RESULTS_DIR . 'public/class-frontend-display.php';
         require_once PAUSATF_RESULTS_DIR . 'public/class-event-jsonld.php';
 
-        // Cron
+        // Already inside init. Register the callbacks before WordPress dispatches cron.
         require_once PAUSATF_RESULTS_DIR . 'cron/class-sync-scheduler.php';
+        SyncScheduler::instance();
     }
 
     public function admin_menu(): void {

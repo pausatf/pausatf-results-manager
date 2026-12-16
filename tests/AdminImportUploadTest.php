@@ -78,14 +78,20 @@ namespace PAUSATF\Results\Tests {
             self::assertTrue(AdminImport::import_html_upload($this->file(['name' => 'RESULTS.HTM']), $importer)['success']);
         }
 
+        #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
+        #[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
         public function test_the_view_checks_nonce_and_capability_before_importing(): void {
-            $view = (string) file_get_contents(dirname(__DIR__) . '/admin/views/import.php');
-            $handler = substr($view, (int) strpos($view, "isset(\$_POST['pausatf_upload_file'])"));
-            $handler = substr($handler, 0, (int) strpos($handler, 'AdminImport::import_html_upload'));
-
-            self::assertStringContainsString("wp_verify_nonce(\$_POST['_wpnonce'] ?? '', 'pausatf_import')", $handler);
-            self::assertStringContainsString("current_user_can('manage_options')", $handler);
-            self::assertStringContainsString('is_uploaded_file(', $handler);
+            require __DIR__ . '/fixtures/sync-options.php';
+            $_FILES['results_file'] = $this->file();
+            $post = ['pausatf_upload_file' => ''];
+            self::assertStringNotContainsString('No file was uploaded.', render_import_screen(['_wpnonce' => 'expired'] + $post));
+            $post['_wpnonce'] = wp_create_nonce('pausatf_import');
+            // A real file is not a PHP upload, even with an otherwise valid form.
+            self::assertStringContainsString('No file was uploaded.', render_import_screen($post));
+            $GLOBALS['settings_admin'] = false;
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionCode(403);
+            render_import_screen($post);
         }
     }
 }

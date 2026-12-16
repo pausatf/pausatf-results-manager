@@ -12,6 +12,7 @@ namespace PAUSATF\Results\Admin;
 use PAUSATF\Results\AthleteDatabase;
 use PAUSATF\Results\EventSummaryCache;
 use PAUSATF\Results\FeatureManager;
+use PAUSATF\Results\SyncScheduler;
 use PAUSATF\Results\Storage\ResultCorrections;
 
 if (!defined('ABSPATH')) {
@@ -35,6 +36,61 @@ class AdminSettings {
         add_action('wp_ajax_pausatf_repair_tables', [self::class, 'ajax_repair_tables']);
         add_action('wp_ajax_pausatf_clear_cache', [self::class, 'ajax_clear_cache']);
         add_action('wp_ajax_pausatf_delete_all', [self::class, 'ajax_delete_all']);
+    }
+
+    /** @return array<string, string> */
+    public static function sync_frequencies(): array {
+        return [
+            'hourly' => __('Hourly', 'pausatf-results'),
+            'twicedaily' => __('Twice Daily', 'pausatf-results'),
+            'daily' => __('Daily', 'pausatf-results'),
+            'weekly' => __('Weekly', 'pausatf-results'),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $input Slashed form data.
+     * @return array{type: string, message: string, field?: string}
+     */
+    public static function save_general(array $input): array {
+        if (!current_user_can('manage_options') || !is_string($input['_wpnonce'] ?? null)
+            || !wp_verify_nonce($input['_wpnonce'], 'pausatf_settings')) {
+            return ['type' => 'error', 'message' => __('Could not verify this request. Reload the page and try again.', 'pausatf-results')];
+        }
+
+        $frequency = $input['sync_frequency'] ?? null;
+        $minimum = $input['min_events'] ?? null;
+        if (!is_string($frequency) || !isset(self::sync_frequencies()[$frequency])) {
+            return ['type' => 'error', 'field' => 'sync_frequency', 'message' => __('Select a listed sync frequency.', 'pausatf-results')];
+        }
+        if (!is_string($minimum) || !preg_match('/^(?:[1-9]|1[0-9]|20)$/D', $minimum)) {
+            return ['type' => 'error', 'field' => 'min_events', 'message' => __('Minimum Events must be a whole number from 1 to 20.', 'pausatf-results')];
+        }
+        foreach (['sync_enabled', 'auto_create_athletes'] as $checkbox) {
+            if (array_key_exists($checkbox, $input) && $input[$checkbox] !== '1') {
+                return ['type' => 'error', 'message' => __('Invalid checkbox value. Reload the page and try again.', 'pausatf-results')];
+            }
+        }
+
+        // Disable first or enable last so the option hooks never start a job at an interim frequency.
+        $sync = ['pausatf_sync_frequency' => $frequency, 'pausatf_sync_enabled' => (int) isset($input['sync_enabled'])];
+        $options = (isset($input['sync_enabled']) ? $sync : array_reverse($sync)) + [
+            'pausatf_auto_create_athletes' => (int) isset($input['auto_create_athletes']),
+            'pausatf_min_events_for_athlete' => (int) $minimum,
+        ];
+        foreach ($options as $key => $value) {
+            update_option($key, $value);
+            $stored = get_option($key, null);
+            if (!is_scalar($stored) || (string) $stored !== (string) $value) {
+                return ['type' => 'error', 'message' => __('Some settings could not be saved. Review the current values and try again.', 'pausatf-results')];
+            }
+        }
+
+        // Unchanged options do not fire hooks. Saving again can restore a missing job.
+        if (!SyncScheduler::reconcile_schedule()) {
+            return ['type' => 'error', 'message' => __('Settings saved, but WordPress could not update the sync schedule. Check WP-Cron and save again.', 'pausatf-results')];
+        }
+        return ['type' => 'success', 'message' => __('Settings saved.', 'pausatf-results')];
     }
 
     /**
