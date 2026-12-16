@@ -14,7 +14,9 @@ Dates are inclusive competition dates. Blank dates indicate a series index or an
 
 ## Archived copies
 
-The `wayback_url` column links to 43 snapshots reported by Save Page Now on December 15, 2026. Four cells are blank. The Masters index and both 2025 references returned HTTP 503 to the archive. The Clarksburg timing site returned HTTP 403. The PA Clarksburg results page has a snapshot.
+The `wayback_url` column links to 46 of the 47 sources. Save Page Now reported 43 snapshots on December 15, 2026. A separate Wayback lookup found the Masters index and both 2025 reference PDFs. All three replayed successfully.
+
+The Clarksburg timing provider is the only blank entry. Its replay returned HTTP 403. The PA Clarksburg results page has a snapshot.
 
 Check the selected event, filters, pagination and actual rows on replay. Some timing sites load data separately. A timestamped page can be missing results. Keep the publisher’s original files and their checksums for archive review.
 
