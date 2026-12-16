@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use PAUSATF\Results\Admin\AdminSettings;
+use PAUSATF\Results\GraphQLAPI;
 use PAUSATF\Results\ResultsImporter;
 use PAUSATF\Results\Storage\ResultsRepository;
 
@@ -22,6 +23,7 @@ if (DB_NAME !== $fixture || DB_HOST !== '127.0.0.1:3306' || $wpdb->prefix !== 'a
     throw new RuntimeException('Unexpected WordPress installation.');
 }
 require_once PAUSATF_RESULTS_DIR . 'admin/class-admin-settings.php';
+require_once PAUSATF_RESULTS_DIR . 'includes/class-graphql-api.php';
 
 function verify_reset(bool $ok, string $reason): void {
     if (!$ok) {
@@ -65,10 +67,49 @@ try {
     verify_reset($wpdb->query('DROP TABLE archive_ci_reject_reset') !== false, 'Fixture cleanup failed.');
 }
 
+// Site keeps its migration counts. Exercise both public views against the same
+// events before and after reset, including WordPress's term relationship cache.
+$sample = [];
+foreach (range(1, 20) as $i) {
+    $id = wp_insert_post([
+        'post_type' => 'pausatf_event', 'post_status' => 'publish', 'post_title' => "Count fixture $i",
+        'meta_input' => ['_pausatf_result_count' => 1, '_pausatf_event_date' => '2026-01-01'],
+    ], true);
+    verify_reset(is_int($id) && $id > 0
+        && !is_wp_error(wp_set_object_terms($id, ['Trail fixture', 'Count fixture'], 'pausatf_event_type'))
+        && !is_wp_error(wp_set_object_terms($id, ['2026'], 'pausatf_season'))
+        && $wpdb->insert($table, ['event_id' => $id, 'athlete_name' => "Runner $i"]) === 1, 'Missing count fixture.');
+    $sample[] = $id;
+}
+$verify_counts = static function (int $total) use ($sample, $wpdb): void {
+    $api = new GraphQLAPI();
+    $query = new ReflectionMethod($api, 'execute_query');
+    $before = $wpdb->num_queries;
+    $data = $query->invoke($api, '{ events(type: "count-fixture", limit: 20) { id resultCount type season } }', []);
+    $events = $data['data']['events'] ?? [];
+    verify_reset($wpdb->num_queries - $before < count($sample), 'GraphQL issued per-event queries.');
+    verify_reset(count($events) === count($sample) && !array_diff($sample, array_column($events, 'id'))
+        && array_unique(array_column($events, 'type')) === ['Count fixture']
+        && array_unique(array_column($events, 'season')) === ['2026']
+        && array_unique(array_column($events, 'resultCount')) === [$total], 'GraphQL event collection changed.');
+    $single = $query->invoke($api, '{ event(id: ' . $sample[0] . ') { resultCount } }', []);
+    verify_reset(($single['data']['event']['resultCount'] ?? null) === $total, 'Incorrect single event count.');
+    $widget = do_shortcode('[pausatf_recent_results type="count-fixture" limit="20"]');
+    verify_reset(substr_count($widget, 'pausatf-event-item') === count($sample)
+        && substr_count($widget, '1 result') === $total * count($sample), 'Incorrect recent results widget.');
+    // Read persisted metadata directly. A warm post cache could mask a lost count.
+    $ids = implode(',', array_map('intval', $sample));
+    $retained = $wpdb->get_col("SELECT post_id FROM {$wpdb->postmeta} WHERE post_id IN ($ids)
+        AND meta_key = '_pausatf_result_count' GROUP BY post_id HAVING COUNT(*) = 1 AND MIN(meta_value) = '1'");
+    verify_reset(!$wpdb->last_error && !array_diff($sample, $retained), 'Migration count changed.');
+};
+$verify_counts(1);
+
 update_option('pausatf_results_event_type_owner', 'pausatf-site');
 $meta = get_post_meta($event);
 $profile = wp_insert_post(['post_type' => 'pausatf_athlete', 'post_status' => 'draft', 'post_title' => 'Reset test'], true);
 verify_reset(is_int($profile) && $profile > 0, 'Could not prepare a profile.');
+$before = $rows();
 update_user_meta(get_current_user_id(), '_pausatf_athlete_id', '+' . $profile);
 verify_reset((AdminSettings::delete_all_data()['failure'] ?? '') === 'claims' && $rows() === $before,
     'An account link did not stop the reset.');
@@ -97,4 +138,5 @@ verify_reset(!isset($done['failure']) && !isset($done['blocked']) && in_array('p
 clean_post_cache($event);
 verify_reset(get_post_type($event) === 'pausatf_event' && get_post_meta($event) === $meta,
     'Site event or its migration metadata changed.');
+$verify_counts(0);
 echo "WordPress reset and rollback checks passed.\n";

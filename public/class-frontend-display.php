@@ -370,14 +370,16 @@ class FrontendDisplay {
      * Render recent results widget
      *
      * [pausatf_recent_results limit="5"]
+     *
+     * @param array<string,mixed>|string $atts
      */
-    public function render_recent_results(array $atts): string {
+    public function render_recent_results(array|string $atts = []): string {
         wp_enqueue_style('pausatf-frontend');
 
         $atts = shortcode_atts([
             'limit' => 5,
             'type' => '',
-        ], $atts);
+        ], is_array($atts) ? $atts : []);
 
         $args = [
             'post_type' => 'pausatf_event',
@@ -398,32 +400,46 @@ class FrontendDisplay {
 
         /** @var \WP_Post[] $events */
         $events = PublicResults::filter_posts(get_posts(EventDate::order_query($args)));
+        $counts = PublicResults::event_counts(array_column($events, 'ID'));
+        $archive = get_post_type_archive_link('pausatf_event');
 
         ob_start();
         ?>
         <div class="pausatf-recent-results">
             <ul class="pausatf-event-list">
                 <?php foreach ($events as $event) :
+                    if (!isset($counts[$event->ID])) {
+                        continue;
+                    }
+                    $url = get_permalink($event->ID);
+                    if (!$url) {
+                        continue;
+                    }
+                    $count = $counts[$event->ID];
                     $date = EventDate::get((int) $event->ID);
-                    $count = get_post_meta($event->ID, '_pausatf_result_count', true);
                     ?>
                     <li class="pausatf-event-item">
-                        <a href="<?php echo get_permalink($event->ID); ?>">
+                        <a href="<?php echo esc_url($url); ?>">
                             <strong><?php echo esc_html($event->post_title); ?></strong>
                         </a>
                         <span class="pausatf-event-meta">
                             <?php $timestamp = $date !== '' ? strtotime($date) : false; echo $timestamp !== false ? esc_html(date('M j, Y', $timestamp)) : ''; ?>
                             <?php if ($count) : ?>
-                                &bull; <?php echo number_format($count); ?> results
+                                &bull; <?php
+                                /* translators: %s: Localized number of live result rows. */
+                                echo esc_html(sprintf(_n('%s result', '%s results', $count, 'pausatf-results'), number_format_i18n($count)));
+                                ?>
                             <?php endif; ?>
                         </span>
                     </li>
                 <?php endforeach; ?>
             </ul>
 
-            <a href="<?php echo get_post_type_archive_link('pausatf_event'); ?>" class="pausatf-view-all">
-                View All Results &rarr;
-            </a>
+            <?php if ($archive): ?>
+                <a href="<?php echo esc_url($archive); ?>" class="pausatf-view-all">
+                    <?php echo esc_html(__('View All Results', 'pausatf-results')); ?> &rarr;
+                </a>
+            <?php endif; ?>
         </div>
         <?php
         return ob_get_clean();

@@ -2,6 +2,7 @@
 /** WordPress boundary for isolated linked data tests. */
 namespace {
     class WP_Post {
+        public string $post_name = 'event-slug';
         public string $post_content = '';
         public string $post_date = '1998-09-12 10:00:00';
         public string $post_modified = '1998-09-12 10:00:00';
@@ -37,6 +38,26 @@ namespace PAUSATF\Results {
 
     function wp_strip_all_tags($text): string {
         return strip_tags($text);
+    }
+
+    function shortcode_atts($defaults, $atts): array {
+        return array_replace($defaults, $atts);
+    }
+
+    function number_format_i18n($number): string {
+        return number_format($number);
+    }
+
+    function esc_url($url): string {
+        return esc_attr($url);
+    }
+
+    function get_post_type_archive_link($type): string {
+        return home_url('/events/');
+    }
+
+    function get_the_terms($post, $taxonomy): array|false|\WP_Error {
+        return $GLOBALS['event_terms'][$taxonomy] ?? false;
     }
 
     function wp_get_post_terms($id, $taxonomy): array {
