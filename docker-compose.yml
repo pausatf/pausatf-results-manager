@@ -1,7 +1,7 @@
 services:
   # WordPress with our plugin for E2E testing
   wordpress:
-    image: wordpress:7.1-php8.4-apache
+    image: wordpress:${WP_VERSION:-7.2}-php8.4-apache
     depends_on:
       db:
         condition: service_healthy
