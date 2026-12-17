@@ -178,14 +178,13 @@
                 $info = $('<p class="file-info description"></p>');
                 $(this).after($info);
             }
-            $info.text('Selected: ' + file.name + ' (' + formatBytes(file.size) + ')');
+            $info.text(window.pausatfResults.selectedFile.replace('%1$s', () => file.name).replace('%2$s', () => formatBytes(file.size, window.pausatfResults.fileSizeUnits)));
         }
     });
 
-    function formatBytes(bytes) {
-        if (bytes === 0) return '0 Bytes';
+    function formatBytes(bytes, sizes) {
+        if (bytes === 0) return '0 ' + sizes[0];
         var k = 1024;
-        var sizes = ['Bytes', 'KB', 'MB', 'GB'];
         var i = Math.floor(Math.log(bytes) / Math.log(k));
         return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
     }

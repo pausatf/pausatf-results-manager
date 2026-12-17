@@ -17,7 +17,8 @@ if (!FeatureManager::is_enabled('rdf_support')) {
     echo '<div class="wrap"><h1>' . esc_html__('Semantic Web', 'pausatf-results') . '</h1>';
     echo '<div class="notice notice-warning"><p>';
     printf(
-        esc_html__('RDF & Linked Data feature is not enabled. Enable it in the %sFeatures%s settings.', 'pausatf-results'),
+        /* translators: 1: opening link tag, 2: closing link tag. */
+        esc_html__('RDF & Linked Data feature is not enabled. Enable it in the %1$sFeatures%2$s settings.', 'pausatf-results'),
         '<a href="' . esc_url(admin_url('admin.php?page=pausatf-results-settings&tab=features')) . '">',
         '</a>'
     );

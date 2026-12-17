@@ -359,8 +359,8 @@ class AdminSettings {
             wp_send_json_error(__('Permission denied.', 'pausatf-results'));
         }
         $result = (new AthleteDatabase())->bulk_create_athletes((int) get_option('pausatf_min_events_for_athlete', 3));
-        /* translators: 1: published profiles, 2: skipped names, 3: names meeting the event threshold. */
         $result['message'] = sprintf(
+            /* translators: 1: published profiles, 2: skipped names, 3: names meeting the event threshold. */
             __('Profiles published: %1$d. Skipped: %2$d. Names meeting the threshold: %3$d.', 'pausatf-results'),
             $result['created'], $result['skipped'], $result['total_eligible']
         );
@@ -405,6 +405,7 @@ class AdminSettings {
             $records = $records_db->scan_for_records((int) date('Y'));
             wp_send_json_success([
                 'message' => sprintf(
+                    /* translators: %d is the number of potential new records found. */
                     __('Found %d potential new records. Review them in the Records section.', 'pausatf-results'),
                     count($records)
                 ),
@@ -433,6 +434,7 @@ class AdminSettings {
 
             wp_send_json_success([
                 'message' => sprintf(
+                    /* translators: %d is the year of the regenerated rankings. */
                     __('Rankings regenerated for %d.', 'pausatf-results'),
                     $year
                 ),
@@ -479,7 +481,8 @@ class AdminSettings {
 
         wp_send_json_success([
             'message' => sprintf(
-                __('Repaired %d database tables: %s', 'pausatf-results'),
+                /* translators: 1: number of repaired tables, 2: comma-separated table names. */
+                __('Repaired %1$d database tables: %2$s', 'pausatf-results'),
                 count($tables_created),
                 implode(', ', $tables_created)
             ),

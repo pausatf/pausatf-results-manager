@@ -327,7 +327,7 @@ class AthleteSearch {
         this.#dropdown.id = 'pausatf-suggestions-' + ++AthleteSearch.#sequence;
         this.#dropdown.className = 'pausatf-athlete-search-dropdown';
         this.#dropdown.setAttribute('role', 'listbox');
-        this.#dropdown.setAttribute('aria-label', this.#messages.label ?? 'Athlete suggestions');
+        this.#dropdown.setAttribute('aria-label', this.#messages.label);
         this.#dropdown.hidden = true;
         this.#status = document.createElement('div');
         this.#status.setAttribute('role', 'status');
@@ -384,7 +384,7 @@ class AthleteSearch {
             this.#showResults(rows);
         } catch {
             if (!controller.signal.aborted) {
-                this.#status.textContent = this.#messages.failed ?? 'Suggestions unavailable.';
+                this.#status.textContent = this.#messages.failed;
             }
         }
     }
@@ -408,7 +408,7 @@ class AthleteSearch {
             if (Number.isSafeInteger(count) && count > 0) {
                 const meta = document.createElement('span');
                 meta.className = 'pausatf-athlete-meta';
-                meta.textContent = ' (' + (this.#messages.events ?? 'Events') + ' ' + count + ')';
+                meta.textContent = ' (' + this.#messages.eventsCount.replace('%s', String(count)) + ')';
                 option.append(meta);
             }
             option.addEventListener('mousedown', (event) => event.preventDefault());
@@ -419,8 +419,8 @@ class AthleteSearch {
         this.#dropdown.hidden = !available;
         this.#input.setAttribute('aria-expanded', String(available));
         this.#status.textContent = available
-            ? (this.#messages.available ?? 'Suggestions available.')
-            : (this.#messages.empty ?? 'No athletes found.');
+            ? this.#messages.available
+            : this.#messages.empty;
     }
 
     #close() {
@@ -560,7 +560,7 @@ async function refreshRows(container, division, search) {
         container.dispatchEvent(new Event('pausatf:results-updated'));
     } catch {
         if (!controller.signal.aborted && error) {
-            error.textContent = config?.filterError ?? 'Could not refresh results.';
+            error.textContent = config.filterError;
         }
     } finally {
         if (pendingTables.get(container) === controller) {
@@ -614,7 +614,7 @@ function init() {
             } else {
                 await navigator.clipboard.writeText(url);
                 const originalText = button.textContent;
-                button.textContent = 'Link copied!';
+                button.textContent = window.pausatfFrontend.copiedLink;
                 setTimeout(() => {
                     button.textContent = originalText;
                 }, 2000);

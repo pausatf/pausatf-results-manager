@@ -86,6 +86,7 @@ $endpoint = admin_url('admin-post.php');
                 <tbody>
                 <?php foreach ($events as $event) :
                     $id = $event['id'];
+                    /* translators: %d is the event ID. */
                     $title = $event['title'] ?: sprintf(__('Event #%d', 'pausatf-results'), $id);
                     $published = $event['status'] === 'publish';
                     $editor = $published ? get_edit_post_link($id, 'raw') : add_query_arg('rd_edit', $id, $base) . '#' . $uid . '-edit';
@@ -101,15 +102,15 @@ $endpoint = admin_url('admin-post.php');
                         <td>
                             <?php if ($editor) : ?>
                                 <a href="<?php echo esc_url($editor); ?>"
-                                   aria-label="<?php echo esc_attr(sprintf(__('Edit %s', 'pausatf-results'), $title)); ?>"><?php esc_html_e('Edit', 'pausatf-results'); ?></a>
+                                   aria-label="<?php /* translators: %s is the event title. */ echo esc_attr(sprintf(__('Edit %s', 'pausatf-results'), $title)); ?>"><?php esc_html_e('Edit', 'pausatf-results'); ?></a>
                             <?php endif; ?>
                             <?php if ($can_upload) : ?>
                                 <a href="<?php echo esc_url(add_query_arg('rd_upload', $id, $base) . '#' . $uid . '-upload'); ?>"
-                                   aria-label="<?php echo esc_attr(sprintf(__('Upload results for %s', 'pausatf-results'), $title)); ?>"><?php esc_html_e('Upload', 'pausatf-results'); ?></a>
+                                   aria-label="<?php /* translators: %s is the event title. */ echo esc_attr(sprintf(__('Upload results for %s', 'pausatf-results'), $title)); ?>"><?php esc_html_e('Upload', 'pausatf-results'); ?></a>
                             <?php endif; ?>
                             <?php if ($published && ($link = get_permalink($id))) : ?>
                                 <a href="<?php echo esc_url($link); ?>"
-                                   aria-label="<?php echo esc_attr(sprintf(__('View %s', 'pausatf-results'), $title)); ?>"><?php esc_html_e('View', 'pausatf-results'); ?></a>
+                                   aria-label="<?php /* translators: %s is the event title. */ echo esc_attr(sprintf(__('View %s', 'pausatf-results'), $title)); ?>"><?php esc_html_e('View', 'pausatf-results'); ?></a>
                             <?php endif; ?>
                         </td>
                     </tr>

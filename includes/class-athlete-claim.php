@@ -498,6 +498,7 @@ class AthleteClaim {
             $admin_email,
             __('New athlete profile claim request', 'pausatf-results'),
             sprintf(
+                /* translators: %s is the URL where an administrator reviews the claim. */
                 __("A new athlete profile claim has been submitted.\n\nReview it here: %s", 'pausatf-results'),
                 $this->review_url($claim_id)
             )
@@ -517,7 +518,8 @@ class AthleteClaim {
             $user->user_email,
             __('Your PAUSATF athlete profile claim has been approved', 'pausatf-results'),
             sprintf(
-                __("Your claim for the athlete profile \"%s\" has been approved.\n\nView your profile: %s", 'pausatf-results'),
+                /* translators: 1: athlete profile title, 2: profile URL. */
+                __("Your claim for the athlete profile \"%1\$s\" has been approved.\n\nView your profile: %2\$s", 'pausatf-results'),
                 get_the_title($athlete_id),
                 get_permalink($athlete_id)
             )

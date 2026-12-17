@@ -297,7 +297,7 @@ class Shortcodes {
                         <ul>
                             <?php foreach ($result['athletes'] as $athlete):
                                 $count = (int) $athlete['event_count'];
-                                // translators: %s is the number of distinct events.
+                                // translators: %s is the number of events for this athlete.
                                 $events = sprintf(_n('%s event', '%s events', $count, 'pausatf-results'), number_format_i18n($count));
                                 ?>
                                 <li><strong><?php echo esc_html($athlete['athlete_name']); ?></strong> &ndash; <?php echo esc_html($events); ?></li>

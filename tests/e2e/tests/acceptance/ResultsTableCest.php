@@ -157,6 +157,7 @@ class ResultsTableCest
         $selector = '.pausatf-athlete-search[role="combobox"]';
         $I->waitForElementVisible($selector, 10);
         $I->executeJS(<<<'JS'
+            window.pausatfFrontend.searchMessages.eventsCount = 'Épreuves : %s';
             const original = window.fetch;
             const response = name => ({
                 ok: true,
@@ -184,6 +185,7 @@ class ResultsTableCest
             field.dispatchEvent(new CompositionEvent('compositionend', { data: field.value }));
             JS);
         $I->waitForText('林雨', 10, '.pausatf-search [role="option"]');
+        $I->see('Épreuves : 1', '.pausatf-search [role="option"] .pausatf-athlete-meta');
         $I->executeJS('window.finishOldSearch(); setTimeout(() => { window.oldSearchFinished = true; }, 0);');
         $I->waitForJS('return window.oldSearchFinished === true', 10);
         $I->see('林雨', '.pausatf-search [role="option"]');

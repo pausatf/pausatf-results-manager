@@ -620,6 +620,14 @@ final class Plugin {
         wp_localize_script('pausatf-results-admin', 'pausatfResults', [
             'ajaxUrl' => admin_url('admin-ajax.php'),
             'nonce' => wp_create_nonce('pausatf_results_nonce'),
+            /* translators: 1: file name, 2: formatted file size. */
+            'selectedFile' => __('Selected: %1$s (%2$s)', 'pausatf-results'),
+            'fileSizeUnits' => [
+                __('Bytes', 'pausatf-results'),
+                __('KB', 'pausatf-results'),
+                __('MB', 'pausatf-results'),
+                __('GB', 'pausatf-results'),
+            ],
         ]);
     }
 

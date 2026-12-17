@@ -26,6 +26,22 @@ class AdminPagesCest
         $I->see('Import Results', 'h1');
     }
 
+    public function filePreviewUsesLocalizedLabelAndSizeUnit(AcceptanceTester $I): void
+    {
+        $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-import');
+        $I->waitForJS('return !!window.pausatfResults?.selectedFile', 10);
+        $I->executeJS(<<<'JS'
+            window.pausatfResults.selectedFile = 'Sélection : %1$s (%2$s)';
+            window.pausatfResults.fileSizeUnits[0] = 'octets';
+            const transfer = new DataTransfer();
+            transfer.items.add(new File(['x'], 'résultat-$&.csv', {type: 'text/csv'}));
+            const input = document.querySelector('#results_file');
+            input.files = transfer.files;
+            input.dispatchEvent(new Event('change', {bubbles: true}));
+            JS);
+        $I->waitForText('Sélection : résultat-$&.csv (1 octets)', 5, '.file-info');
+    }
+
     public function settingsPageLoads(AcceptanceTester $I): void
     {
         $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-settings');
