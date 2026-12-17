@@ -72,7 +72,11 @@ final class DirectorPortalCest
                 const rect = target?.getBoundingClientRect();
                 if (!rect) return true;
                 return rect.width < 24 || rect.height < 24;
-            }).map(element => `${element.tagName.toLowerCase()}.${element.className}`);
+            }).map(element => {
+                const target = ['checkbox', 'radio'].includes(element.type) ? element.labels?.[0] : element;
+                const rect = target?.getBoundingClientRect();
+                return `${element.tagName.toLowerCase()}[type=${element.type}] ${rect?.width ?? 0}x${rect?.height ?? 0}`;
+            });
             const duplicateIds = [...portal.querySelectorAll('[id]')].map(element => element.id)
                 .filter((id, index, ids) => ids.indexOf(id) === index
                     && [...document.querySelectorAll('[id]')].filter(candidate => candidate.id === id).length > 1);
