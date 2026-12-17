@@ -52,7 +52,7 @@ class ResultsTableCest
             ]);
         }
 
-        $I->resizeWindow(360, 720);
+        $I->resizeWindow(320, 720);
         try {
             $I->amOnPage('/?page_id=' . $page);
             $table = '.pausatf-athlete-profile [role="region"][tabindex="0"]';
@@ -211,7 +211,7 @@ class ResultsTableCest
                 'points' => $place === 1 ? '1.25' : '0.00',
             ]);
         }
-        $I->resizeWindow(360, 720);
+        $I->resizeWindow(320, 720);
         try {
             $I->amOnPage('/?page_id=' . $page);
             $I->waitForText($club, 10, '.pausatf-club-profile');
@@ -227,6 +227,7 @@ class ResultsTableCest
                 const list = panel.querySelector('.pausatf-member-list');
                 const meta = list.querySelector('.pausatf-meta');
                 return panel.scrollWidth <= panel.clientWidth + 1 &&
+                    document.documentElement.scrollWidth <= window.innerWidth &&
                     getComputedStyle(meta).color === getComputedStyle(meta.parentElement).color;
                 JS, 3);
         } finally {
@@ -303,7 +304,7 @@ class ResultsTableCest
             'athlete_name' => $name,
         ]);
 
-        $I->resizeWindow(360, 720);
+        $I->resizeWindow(320, 720);
         try {
             $I->amOnPage('/?page_id=' . $page);
             $selector = '.pausatf-athlete-search[role="combobox"]';
@@ -313,6 +314,7 @@ class ResultsTableCest
             $I->click('.pausatf-search button[type="submit"]');
             $I->waitForElementVisible('.pausatf-search-results', 10);
             $I->see($name, '.pausatf-search-results');
+            $I->waitForJS('return document.documentElement.scrollWidth <= window.innerWidth', 5);
         } finally {
             $I->resizeWindow(1920, 1080);
         }
