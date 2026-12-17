@@ -78,7 +78,7 @@ final class ArchiveViewTest extends TestCase
     private function cell(DOMXPath $xpath, string $caption, int $row, string $heading): string
     {
         $column = $this->column($xpath, $caption, $heading);
-        return $this->text($xpath, '//table[caption="' . $caption . '"]/tbody/tr[' . $row . ']/td[' . $column . ']');
+        return $this->text($xpath, '//table[caption="' . $caption . '"]/tbody/tr[' . $row . ']/*[self::th or self::td][' . $column . ']');
     }
 
     private function header(DOMXPath $xpath, string $caption, string $heading): string
@@ -94,6 +94,7 @@ final class ArchiveViewTest extends TestCase
         self::assertSame('gimme-shelter-5k-1996', $this->text($xpath, '//section/h2'));
         self::assertSame(16, $this->nodes($xpath, '//table[caption="Performances"]/thead/tr/th[@scope="col"]')->length);
         self::assertSame(2, $this->nodes($xpath, '//table[caption="Performances"]/tbody/tr')->length);
+        self::assertSame(2, $this->nodes($xpath, '//table[caption="Performances"]/tbody/tr/th[@scope="row"]')->length);
         self::assertSame('Christophe Impens, Albuqu', $this->cell($xpath, 'Performances', 1, 'Name as recorded'));
         self::assertSame('Matt Guisto, Albuquerque', $this->cell($xpath, 'Performances', 2, 'Name as recorded'));
         self::assertSame('14:13', $this->cell($xpath, 'Performances', 1, 'Mark'));

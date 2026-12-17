@@ -129,7 +129,7 @@ final class ArchiveCompetitionContextTest extends TestCase {
         self::assertNotFalse($headers);
         foreach ($headers as $index => $header) {
             if ($header->textContent === $heading) {
-                return $xpath->evaluate('string(//table[caption="Performances"]/tbody/tr[' . $row . ']/td[' . ($index + 1) . '])');
+                return $xpath->evaluate('string(//table[caption="Performances"]/tbody/tr[' . $row . ']/*[self::th or self::td][' . ($index + 1) . '])');
             }
         }
         self::fail('Missing performance heading: ' . $heading);
