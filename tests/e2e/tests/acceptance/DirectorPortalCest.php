@@ -8,6 +8,8 @@ use AcceptanceTester;
 final class DirectorPortalCest
 {
     private ?int $uploadEvent = null;
+    private ?int $publicPage = null;
+    private ?int $publicEvent = null;
 
     public function _after(AcceptanceTester $I): void
     {
@@ -15,6 +17,72 @@ final class DirectorPortalCest
             $I->removeDirectorUploadFixture($this->uploadEvent);
             $this->uploadEvent = null;
         }
+        if ($this->publicEvent !== null) {
+            $I->removeDirectorUploadFixture($this->publicEvent);
+        }
+        if ($this->publicPage !== null || $this->publicEvent !== null) {
+            $I->removePublicShortcodeFixtures(
+                $this->publicPage === null ? [] : [$this->publicPage],
+                $this->publicEvent === null ? [] : [$this->publicEvent],
+                [],
+                null
+            );
+            $this->publicPage = $this->publicEvent = null;
+        }
+    }
+
+    public function publicShortcodeLoadsAccessiblePortal(AcceptanceTester $I): void
+    {
+        $date = gmdate('Y-m-d H:i:s', time() - 60);
+        $this->publicPage = $I->haveInDatabase('wp_posts', [
+            'post_type' => 'page',
+            'post_status' => 'publish',
+            'post_title' => 'Race director shortcode',
+            'post_name' => 'director-shortcode-' . bin2hex(random_bytes(5)),
+            'post_content' => '[pausatf_rd_portal]',
+            'post_date' => $date,
+            'post_date_gmt' => $date,
+            'post_modified' => $date,
+            'post_modified_gmt' => $date,
+            'post_excerpt' => '',
+            'post_content_filtered' => '',
+            'to_ping' => '',
+            'pinged' => '',
+        ]);
+
+        $url = '/?page_id=' . $this->publicPage;
+        $I->amOnPage($url);
+        $I->see('Log in to the Race Director Portal', '.pausatf-login-required');
+        $I->assertNoAxeViolations('.pausatf-login-required', 'a', 'Race director sign-in prompt');
+
+        $director = $I->loginAsRaceDirector();
+        $this->publicEvent = $I->haveInDatabase('wp_posts', [
+            'post_author' => $director,
+            'post_type' => 'pausatf_event',
+            'post_status' => 'draft',
+            'post_title' => 'Public portal event',
+            'post_name' => 'public-portal-event-' . bin2hex(random_bytes(5)),
+            'post_content' => '',
+            'post_date' => $date,
+            'post_date_gmt' => $date,
+            'post_modified' => $date,
+            'post_modified_gmt' => $date,
+            'post_excerpt' => '',
+            'post_content_filtered' => '',
+            'to_ping' => '',
+            'pinged' => '',
+        ]);
+        $I->haveInDatabase('wp_postmeta', [
+            'post_id' => $this->publicEvent,
+            'meta_key' => '_pausatf_event_date',
+            'meta_value' => '2026-06-01',
+        ]);
+        $I->amOnPage($url);
+        $I->waitForElementVisible('.pausatf-rd-portal [data-year-filter]', 10);
+        $I->see('Public portal event', '.pausatf-rd-portal');
+        $I->assertVisibleControlsAreAccessible('.pausatf-rd-portal', '[data-year-filter]', 'Public race director portal');
+        $I->assertNoAxeViolations('.pausatf-rd-portal', '[data-year-filter]', 'Public race director portal');
+        $I->waitForJS("return !!window.pausatfRD?.nonce && !!document.querySelector('script[src*=\\\"rd-portal\\\"]') && !!document.querySelector('link[href*=\\\"rd-portal.css\\\"]')", 5);
     }
 
     public function browseDirectorDraftsAndChooseAnUpload(AcceptanceTester $I): void
