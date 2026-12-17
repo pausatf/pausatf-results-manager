@@ -56,7 +56,7 @@ final class WebhooksCest
         \PHPUnit\Framework\Assert::assertSame(32, strlen($secret));
         $I->fillField('#webhook-name', $name);
         $I->fillField('#webhook-url', 'https://hooks.example.com/pausatf');
-        $I->checkOption('#pausatf-webhook-event-result-created');
+        $I->checkOption('#pausatf-webhook-event-resultcreated');
         $I->assertVisibleControlsAreAccessible('.wrap', '#webhook-secret', 'Webhook settings');
         $I->assertNoAxeViolations('.wrap', '#webhook-secret', 'Webhook settings');
         $I->click('Add Webhook');
