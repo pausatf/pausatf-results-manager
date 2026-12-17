@@ -359,9 +359,9 @@ class FrontendDisplay {
         ob_start();
         ?>
         <div class="pausatf-upcoming-events">
-            <h3>Upcoming Events</h3>
+            <h3><?php esc_html_e('Upcoming Events', 'pausatf-results'); ?></h3>
             <p class="pausatf-notice">
-                Visit <a href="https://www.pausatf.org" target="_blank">pausatf.org</a> for the event calendar.
+                <?php esc_html_e('Visit', 'pausatf-results'); ?> <a href="https://www.pausatf.org" target="_blank" rel="noopener">pausatf.org</a> <?php esc_html_e('for the event calendar.', 'pausatf-results'); ?>
             </p>
         </div>
         <?php
