@@ -50,9 +50,13 @@ final class AthleteClaimsCest
         $I->see('Please log in to view your results.');
         $I->loginToWordPress();
         $I->amOnPage($url);
+        $I->assertVisibleControlsAreAccessible('.pausatf-claim-form', 'input[name="claim_search"]', 'Athlete claim search');
+        $I->assertNoAxeViolations('.pausatf-claim-form', 'input[name="claim_search"]', 'Athlete claim search');
         $I->fillField('input[name="claim_search"]', $name);
         $I->click('.pausatf-claim-form button[type="submit"]');
         $I->waitForElementVisible('.pausatf-claim-list', 10);
+        $I->assertVisibleControlsAreAccessible('.pausatf-claim-form', '.pausatf-claim-list', 'Athlete claim results');
+        $I->assertNoAxeViolations('.pausatf-claim-form', '.pausatf-claim-list', 'Athlete claim results');
         $I->see($name . ' (#' . $athlete . ')', '.pausatf-claim-list');
         $I->click('.pausatf-claim-btn');
         $I->waitForText('Your claim is pending review.', 10, '.pausatf-claim-form');
@@ -70,6 +74,8 @@ final class AthleteClaimsCest
         $I->waitForText('Claim decision saved.', 10, '.notice-success');
         $I->amOnPage($url);
         $I->see($name, '.pausatf-my-results');
+        $I->assertVisibleControlsAreAccessible('.pausatf-my-results', 'button[type="submit"]', 'My results');
+        $I->assertNoAxeViolations('.pausatf-my-results', 'button[type="submit"]', 'My results');
         $I->checkOption('input[name="confirm"]');
         $I->click('.pausatf-my-results button[type="submit"]');
         $I->waitForText('Profile disconnected.', 10, '.pausatf-claim-form');
