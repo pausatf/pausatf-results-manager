@@ -90,7 +90,7 @@ final class ArchiveReviewCest
                 if ($I->executeJS("return document.activeElement.matches('.pausatf-archive-table')")) {
                     break;
                 }
-                $I->pressKey(':focus', WebDriverKeys::TAB);
+                $I->pressKey(['css' => ':focus'], WebDriverKeys::TAB);
             }
             $I->waitForJS("const region = document.querySelector('.pausatf-archive-table'); const style = getComputedStyle(region); return document.activeElement === region && region.matches(':focus-visible') && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 3", 5);
         } finally {
