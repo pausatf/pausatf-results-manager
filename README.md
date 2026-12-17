@@ -21,7 +21,7 @@ It is built for the PAUSATF site and runs next to PAUSATF Site, which owns event
 
 ## Requirements
 
-- WordPress 6.0 or newer (CI runs 7.1.x)
+- WordPress 6.0 or newer (CI runs 7.2)
 - PHP 8.4 or newer
 - MySQL 8.0 or newer (rankings use window functions; CI runs 8.4)
 

@@ -87,7 +87,7 @@ jobs:
         run: |
           mkdir -p /tmp/wordpress
           cd /tmp/wordpress
-          wp core download --version=7.1.1
+          wp core download --version=7.2
           wp config create \
             --dbname="$DB_NAME" \
             --dbuser="$DB_USER" \
