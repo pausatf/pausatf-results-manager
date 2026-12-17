@@ -225,7 +225,16 @@ jobs:
         run: |
           set -euo pipefail
           wp eval-file "$GITHUB_WORKSPACE/tests/e2e/scripts/seed-recovery.php" --path=/tmp/wordpress
-          docker exec -i "$MYSQL_CONTAINER" bash -s < tests/e2e/scripts/verify-restore.sh
+          restore_database="rm_restore_$(openssl rand -hex 8)"
+          cleanup_restore() {
+            wp config set DB_NAME "$DB_NAME" --type=constant --path=/tmp/wordpress >/dev/null
+            docker exec -e RESTORE_DATABASE="$restore_database" "$MYSQL_CONTAINER" bash -c \
+              'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --no-defaults --protocol=socket --socket=/var/run/mysqld/mysqld.sock --user=root --execute="DROP DATABASE IF EXISTS $RESTORE_DATABASE"'
+          }
+          trap cleanup_restore EXIT
+          docker exec -i -e RESTORE_DATABASE="$restore_database" "$MYSQL_CONTAINER" bash -s < tests/e2e/scripts/verify-restore.sh
+          wp config set DB_NAME "$restore_database" --type=constant --path=/tmp/wordpress
+          RESTORE_DATABASE="$restore_database" wp eval-file "$GITHUB_WORKSPACE/tests/e2e/scripts/verify-restored-corrections.php" --path=/tmp/wordpress
 
       - name: Upload test artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

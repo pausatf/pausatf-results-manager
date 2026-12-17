@@ -1,6 +1,7 @@
 <?php
 /** Seed only a disposable WordPress E2E database, after the empty-state API checks. */
 use PAUSATF\Results\CanonicalEventService;
+use PAUSATF\Results\Storage\ResultCorrections;
 
 if (!defined('WP_CLI') || !WP_CLI || PHP_SAPI !== 'cli') {
     exit(1);
@@ -44,5 +45,21 @@ foreach ([1996, 2006, 2026] as $year) {
     if ((int) get_post_meta($id, '_pausatf_result_count', true) !== count($rows) || !get_permalink($id)) {
         WP_CLI::error("Incomplete metadata for {$year}.");
     }
+    if ($year === 1996) {
+        wp_set_current_user(1);
+        $result_id = (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT id FROM {$wpdb->prefix}pausatf_results WHERE event_id = %d ORDER BY id LIMIT 1", $id
+        ));
+        $preview = ResultCorrections::preview($id, $result_id);
+        if (!$preview || $preview['row']['time_display'] !== '16:00'
+            || ResultCorrections::change($id, $result_id, $preview['version'], 'time_display', '16:01', 'Recovery fixture correction') !== 'saved') {
+            WP_CLI::error('Could not seed correction history for the recovery fixture.');
+        }
+        $preview = ResultCorrections::preview($id, $result_id);
+        if (!$preview || ResultCorrections::change($id, $result_id, $preview['version'], 'undo', '', 'Recovery fixture reversal') !== 'saved'
+            || count(ResultCorrections::history($id) ?? []) !== 2) {
+            WP_CLI::error('Could not reverse the recovery fixture correction.');
+        }
+    }
 }
-WP_CLI::success('Seeded 360 results across three seasons.');
+WP_CLI::success('Seeded 360 results across three seasons and one corrected and reversed result.');
