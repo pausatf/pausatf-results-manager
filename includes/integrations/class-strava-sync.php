@@ -32,7 +32,6 @@ class StravaSync {
         $this->client_secret = get_option('pausatf_strava_client_secret', '');
 
         add_action('wp_ajax_pausatf_strava_callback', [$this, 'handle_oauth_callback']);
-        add_action('wp_ajax_nopriv_pausatf_strava_callback', [$this, 'handle_oauth_callback']);
     }
 
     /**
@@ -66,11 +65,21 @@ class StravaSync {
      * Handle OAuth callback
      */
     public function handle_oauth_callback(): void {
-        $code = sanitize_text_field($_GET['code'] ?? '');
-        $state = sanitize_text_field($_GET['state'] ?? '');
+        $user_id = get_current_user_id();
+        if (!$user_id) {
+            wp_die(esc_html__('Sign in to connect your Strava account.', 'pausatf-results'), '', ['response' => 403]);
+        }
 
-        if (empty($code)) {
-            wp_die('Authorization failed');
+        $code = $_GET['code'] ?? null;
+        $state = $_GET['state'] ?? null;
+
+        if (!is_string($code) || !is_string($state)
+            || !wp_verify_nonce(wp_unslash($state), 'pausatf_strava_' . $user_id)) {
+            wp_die(esc_html__('Authorization failed. Start the connection again from your profile.', 'pausatf-results'), '', ['response' => 403]);
+        }
+        $code = sanitize_text_field(wp_unslash($code));
+        if ($code === '') {
+            wp_die(esc_html__('Authorization failed.', 'pausatf-results'), '', ['response' => 403]);
         }
 
         // Exchange code for token
@@ -78,12 +87,6 @@ class StravaSync {
 
         if (!$token_data) {
             wp_die('Token exchange failed');
-        }
-
-        // Get current user
-        $user_id = get_current_user_id();
-        if (!$user_id) {
-            wp_die('Not logged in');
         }
 
         // Save tokens
