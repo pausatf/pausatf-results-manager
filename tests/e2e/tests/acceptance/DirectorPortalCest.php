@@ -83,6 +83,17 @@ final class DirectorPortalCest
         $I->assertVisibleControlsAreAccessible('.pausatf-rd-portal', '[data-year-filter]', 'Public race director portal');
         $I->assertNoAxeViolations('.pausatf-rd-portal', '[data-year-filter]', 'Public race director portal');
         $I->waitForJS("return !!window.pausatfRD?.nonce && !!document.querySelector('script[src*=\\\"rd-portal\\\"]') && !!document.querySelector('link[href*=\\\"rd-portal.css\\\"]')", 5);
+        $I->resizeWindow(320, 720);
+        try {
+            $I->waitForJS(<<<'JS'
+                const region = document.querySelector('.pausatf-rd-portal .rd-scroll');
+                return region.tabIndex === 0 && region.scrollWidth > region.clientWidth
+                    && document.documentElement.scrollWidth <= window.innerWidth;
+                JS, 5);
+            $I->seeElement('.pausatf-rd-portal .rd-scroll[role="region"][tabindex="0"][aria-labelledby]');
+        } finally {
+            $I->resizeWindow(1920, 1080);
+        }
     }
 
     public function browseDirectorDraftsAndChooseAnUpload(AcceptanceTester $I): void
