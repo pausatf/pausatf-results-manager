@@ -169,6 +169,21 @@ class Acceptance extends Module
         }
     }
 
+    /** Remove the release fixture before its source to satisfy archive foreign keys. */
+    public function removePublishedArchiveFixture(?int $release, ?int $source, ?int $page): void
+    {
+        $db = $this->getModule('Db')->_getDbh();
+        if ($release !== null) {
+            $db->prepare('DELETE FROM wp_pausatf_archive_releases WHERE id = ?')->execute([$release]);
+        }
+        if ($source !== null) {
+            $db->prepare('DELETE FROM wp_pausatf_archive_sources WHERE id = ?')->execute([$source]);
+        }
+        if ($page !== null) {
+            $db->prepare('DELETE FROM wp_posts WHERE ID = ?')->execute([$page]);
+        }
+    }
+
     /** Codeception removes fixture rows, but the application inserts its own history. */
     public function removeCorrectionHistoryFixture(int $event): void
     {

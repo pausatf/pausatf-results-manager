@@ -225,7 +225,13 @@ final class ArchiveView {
         $out .= '</tr></thead><tbody>';
         foreach ($records as $record) {
             $out .= '<tr>';
-            foreach ($columns as $field => $label) { $out .= '<td>' . self::escape($record[$field] ?? null) . '</td>'; }
+            $first = true;
+            foreach ($columns as $field => $label) {
+                $tag = $first ? '<th scope="row">' : '<td>';
+                $close = $first ? '</th>' : '</td>';
+                $out .= $tag . self::escape($record[$field] ?? null) . $close;
+                $first = false;
+            }
             $out .= '</tr>';
         }
         return $out . '</tbody></table></div>';
