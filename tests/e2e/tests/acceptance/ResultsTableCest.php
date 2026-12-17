@@ -229,6 +229,65 @@ class ResultsTableCest
         }
     }
 
+    public function recentResultMetadataMeetsNormalTextContrast(AcceptanceTester $I): void
+    {
+        [$page, $event] = $this->createPage($I, '[pausatf_recent_results]');
+        $I->haveInDatabase('wp_pausatf_results', [
+            'event_id' => $event, 'athlete_name' => 'Contrast fixture', 'club' => 'West',
+        ]);
+
+        $I->amOnPage('/?page_id=' . $page);
+        $I->waitForElementVisible('.pausatf-event-meta', 10);
+        $contrast = $I->executeJS(<<<'JS'
+            const text = document.querySelector('.pausatf-event-meta');
+            if (!text) return 0;
+
+            const channels = value => value.match(/[\d.]+/g)?.map(Number) ?? [];
+            const over = (top, bottom) => {
+                const alpha = top.alpha + bottom.alpha * (1 - top.alpha);
+                if (alpha === 0) return { color: [0, 0, 0], alpha: 0 };
+                return {
+                    color: top.color.map((channel, index) =>
+                        (channel * top.alpha + bottom.color[index] * bottom.alpha * (1 - top.alpha)) / alpha
+                    ),
+                    alpha,
+                };
+            };
+            const textColor = channels(getComputedStyle(text).color);
+            if (textColor.length < 3) return 0;
+            const renderPixel = includeText => {
+                let pixel = includeText
+                    ? { color: textColor.slice(0, 3), alpha: textColor[3] ?? 1 }
+                    : { color: [0, 0, 0], alpha: 0 };
+                for (let element = text; element; element = element.parentElement) {
+                    const background = channels(getComputedStyle(element).backgroundColor);
+                    if (background.length >= 3) {
+                        pixel = over(pixel, {
+                            color: background.slice(0, 3),
+                            alpha: background[3] ?? 1,
+                        });
+                    }
+                    pixel.alpha *= Number(getComputedStyle(element).opacity);
+                }
+                return over(pixel, { color: [255, 255, 255], alpha: 1 }).color;
+            };
+            const foreground = renderPixel(true);
+            const background = renderPixel(false);
+            const luminance = color => color
+                .map(channel => channel / 255)
+                .map(channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
+                .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+            const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+            return (values[0] + 0.05) / (values[1] + 0.05);
+            JS);
+
+        \PHPUnit\Framework\Assert::assertGreaterThanOrEqual(
+            4.5,
+            $contrast,
+            'Recent result metadata must meet WCAG AA contrast for normal text.'
+        );
+    }
+
     public function narrowSearchSubmitsWhileSuggestionsAreOpen(AcceptanceTester $I): void
     {
         [$page, $event] = $this->createPage($I, '[pausatf_search]');
