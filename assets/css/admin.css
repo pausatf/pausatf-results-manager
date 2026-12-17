@@ -598,3 +598,13 @@ input:checked + .pausatf-slider:before {
 .pausatf-review-scroll .pausatf-source-result {
     display: block;
 }
+
+.wrap.pausatf-webhooks .edit-webhook,
+.wrap.pausatf-webhooks .button-link[type="submit"] {
+    box-sizing: border-box;
+    display: inline-flex;
+    min-height: 32px;
+    align-items: center;
+    padding-inline: 6px;
+    line-height: 20px;
+}

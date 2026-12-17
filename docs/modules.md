@@ -8,7 +8,7 @@ Open **PAUSATF Results > Settings > Features**. Use Enter or Space to expand a c
 
 Choose **Save Feature Settings** to store the choices in `pausatf_features`. Bulk actions affect only the available checkboxes. For example, if PHP temporarily lacks GD, saving leaves the certificate preference intact. This also preserves add-ons that depend on an unavailable feature. If someone has saved a newer selection, reload the page and apply your changes again.
 
-Reload after saving to load the selected features. A newly enabled feature that owns tables creates them on the next `admin_init` or through **Settings > Tools > Repair Database Tables**.
+Reload after saving to load the selected features. Webhooks and Grand Prix install missing tables on the next `admin_init`. For other features that own tables, use **Settings > Tools > Repair Database Tables** after enabling them.
 
 | Feature ID | Default | Needs | What it provides |
 | --- | --- | --- | --- |
@@ -50,7 +50,7 @@ All screens need `manage_options`, except the Race Director Portal.
 | Import | **PAUSATF Results > Import** | Import one page by URL, analyze a URL's format, queue a batch import for a year from 1994 through the current site year, upload one `.html` or `.htm` results page (up to 10 MB), and see the next scheduled sync. An upload goes through the same parsers as a URL import (`ResultsImporter::import_from_html()`); it is parsed from PHP's temporary file and not kept. |
 | Settings | **PAUSATF Results > Settings** | Four tabs, below. |
 | RDF/SPARQL | **PAUSATF Results > RDF/SPARQL** | Endpoint list, query form, export links and documentation. RDF feature only. |
-| Webhooks | **PAUSATF Results > Webhooks** | List registered webhooks, add one, and see the selectable events. Deliveries are logged in `pausatf_webhook_logs`. Webhooks feature only. |
+| Webhooks | **PAUSATF Results > Webhooks** | Add and edit endpoints, rotate signing secrets, and pause or resume delivery without deleting configuration or delivery history. Deliveries are logged in `pausatf_webhook_logs`. Webhooks feature only. |
 | RD Portal | **PAUSATF Results > RD Portal** | Admin view of the portal. Needs `pausatf_race_director`. |
 | Archive review | **PAUSATF Results > Archive review** | The bundled archive workflow. Not loaded while PAUSATF Site's Archive is active. |
 | Profile Claims | **PAUSATF Results > Profile Claims** | Claim posts. Athlete Self-Claim only. |

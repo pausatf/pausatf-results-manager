@@ -156,6 +156,14 @@ class Acceptance extends Module
         $statement->execute([$event]);
     }
 
+    /** Remove only the webhook and delivery log created by the admin fixture. */
+    public function removeWebhookFixture(int $webhook): void
+    {
+        $db = $this->getModule('Db')->_getDbh();
+        $db->prepare('DELETE FROM wp_pausatf_webhook_logs WHERE webhook_id = ?')->execute([$webhook]);
+        $db->prepare('DELETE FROM wp_pausatf_webhooks WHERE id = ?')->execute([$webhook]);
+    }
+
     /** Remove only the event created by an admin HTML upload fixture. */
     public function removeImportedHtmlFixture(string $sourceFile): void
     {

@@ -104,6 +104,16 @@ namespace PAUSATF\Results\Tests {
             self::assertArrayHasKey('record.approved', Webhooks::EVENTS);
         }
 
+        public function test_register_rejects_unsupported_event_names(): void {
+            $result = (new Webhooks())->register_webhook([
+                'url' => 'https://example.test/hook',
+                'events' => ['result.created', 'unknown.event'],
+            ]);
+
+            self::assertFalse($result);
+            self::assertSame([], $this->db->inserts);
+        }
+
         public function test_approving_a_pending_record_fires_the_webhook_source_action(): void {
             $this->db->pending = [
                 'id' => 5, 'record_type' => 'association', 'event' => '10K', 'venue_type' => 'road',

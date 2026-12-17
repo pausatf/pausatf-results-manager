@@ -61,6 +61,9 @@ class Webhooks {
 
         // Admin menu
         add_action('admin_menu', [$this, 'add_admin_menu']);
+        add_action('admin_init', [self::class, 'maybe_install_tables']);
+        add_action('admin_post_pausatf_save_webhook', [$this, 'save_admin_webhook']);
+        add_action('admin_post_pausatf_toggle_webhook', [$this, 'toggle_admin_webhook']);
     }
 
     /**
@@ -109,6 +112,30 @@ class Webhooks {
         dbDelta($sql_logs);
     }
 
+    /** Install missing webhook tables after the feature is enabled. */
+    public static function maybe_install_tables(): void {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+
+        global $wpdb;
+        $webhook_prefix = $wpdb->prefix . 'pausatf_webhook';
+        $existing_tables = $wpdb->get_col($wpdb->prepare(
+            'SHOW TABLES LIKE %s',
+            $wpdb->esc_like($webhook_prefix) . '%'
+        ));
+        if ($wpdb->last_error !== '' || !is_array($existing_tables)) {
+            return;
+        }
+
+        foreach ([$wpdb->prefix . 'pausatf_webhooks', $wpdb->prefix . 'pausatf_webhook_logs'] as $table) {
+            if (!in_array($table, $existing_tables, true)) {
+                self::create_tables();
+                return;
+            }
+        }
+    }
+
     /**
      * Register a webhook
      *
@@ -118,32 +145,25 @@ class Webhooks {
     public function register_webhook(array $data): int|false {
         global $wpdb;
 
-        if (empty($data['url']) || empty($data['events'])) {
+        $url = is_string($data['url'] ?? null) ? trim($data['url']) : '';
+        $events = self::validated_events($data['events'] ?? null);
+        $active = $data['is_active'] ?? 1;
+        if ($url === '' || !$events || !wp_http_validate_url($url)
+            || !in_array($active, [0, 1, '0', '1', true, false], true)) {
             return false;
         }
 
-        // Validate URL
-        if (!filter_var($data['url'], FILTER_VALIDATE_URL)) {
+        $secret = $data['secret'] ?? null;
+        if ($secret !== null && (!is_string($secret) || $secret === '' || strlen($secret) > 255 || preg_match('/[\x00-\x1F\x7F]/', $secret))) {
             return false;
         }
-
-        // Validate events
-        $events = is_array($data['events']) ? $data['events'] : [$data['events']];
-        $valid_events = array_intersect($events, array_keys(self::EVENTS));
-
-        if (empty($valid_events)) {
-            return false;
-        }
-
-        // Generate secret if not provided
-        $secret = $data['secret'] ?? wp_generate_password(32, false);
 
         $result = $wpdb->insert($this->table, [
-            'name' => sanitize_text_field($data['name'] ?? 'Webhook'),
-            'url' => esc_url_raw($data['url']),
-            'secret' => $secret,
-            'events' => json_encode($valid_events),
-            'is_active' => (int) ($data['is_active'] ?? 1),
+            'name' => sanitize_text_field(is_string($data['name'] ?? null) ? $data['name'] : 'Webhook'),
+            'url' => esc_url_raw($url, ['http', 'https']),
+            'secret' => $secret ?? wp_generate_password(32, false),
+            'events' => wp_json_encode($events),
+            'is_active' => (int) $active,
             'created_by' => get_current_user_id(),
         ]);
 
@@ -163,19 +183,32 @@ class Webhooks {
         }
 
         if (isset($data['url'])) {
-            if (!filter_var($data['url'], FILTER_VALIDATE_URL)) {
+            if (!is_string($data['url']) || !wp_http_validate_url(trim($data['url']))) {
                 return false;
             }
-            $update_data['url'] = esc_url_raw($data['url']);
+            $update_data['url'] = esc_url_raw(trim($data['url']), ['http', 'https']);
         }
 
         if (isset($data['events'])) {
-            $events = is_array($data['events']) ? $data['events'] : [$data['events']];
-            $valid_events = array_intersect($events, array_keys(self::EVENTS));
-            $update_data['events'] = json_encode($valid_events);
+            $events = self::validated_events($data['events']);
+            if (!$events) {
+                return false;
+            }
+            $update_data['events'] = wp_json_encode($events);
+        }
+
+        if (array_key_exists('secret', $data)) {
+            if (!is_string($data['secret']) || $data['secret'] === '' || strlen($data['secret']) > 255
+                || preg_match('/[\x00-\x1F\x7F]/', $data['secret'])) {
+                return false;
+            }
+            $update_data['secret'] = $data['secret'];
         }
 
         if (isset($data['is_active'])) {
+            if (!in_array($data['is_active'], [0, 1, '0', '1'], true)) {
+                return false;
+            }
             $update_data['is_active'] = (int) $data['is_active'];
         }
 
@@ -184,6 +217,22 @@ class Webhooks {
         }
 
         return (bool) $wpdb->update($this->table, $update_data, ['id' => $webhook_id]);
+    }
+
+    /** @return list<string>|null */
+    private static function validated_events(mixed $events): ?array {
+        if (is_string($events)) {
+            $events = [$events];
+        }
+        if (!is_array($events) || $events === []) {
+            return null;
+        }
+        foreach ($events as $event) {
+            if (!is_string($event) || !isset(self::EVENTS[$event])) {
+                return null;
+            }
+        }
+        return array_values(array_unique($events));
     }
 
     /**
@@ -459,6 +508,98 @@ class Webhooks {
         ]);
     }
 
+    private static function admin_redirect(string $notice): never {
+        wp_safe_redirect(add_query_arg(
+            ['page' => 'pausatf-webhooks', 'notice' => $notice],
+            admin_url('admin.php')
+        ));
+        exit;
+    }
+
+    private static function authorize_admin_action(string $nonce, string $nonce_field = '_wpnonce'): void {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You cannot manage webhooks.', 'pausatf-results'), '', ['response' => 403]);
+        }
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            wp_die(esc_html__('Submit the webhook form to make this change.', 'pausatf-results'), '', ['response' => 405]);
+        }
+        check_admin_referer($nonce, $nonce_field);
+    }
+
+    /** Save a new webhook or its editable settings. */
+    public function save_admin_webhook(): void {
+        self::authorize_admin_action('pausatf_save_webhook', 'pausatf_save_webhook_nonce');
+
+        $id = filter_var($_POST['webhook_id'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        $name = is_string($_POST['name'] ?? null) ? trim(sanitize_text_field(wp_unslash($_POST['name']))) : '';
+        $url = is_string($_POST['url'] ?? null) ? trim(wp_unslash($_POST['url'])) : '';
+        $secret = is_string($_POST['secret'] ?? null) ? trim(wp_unslash($_POST['secret'])) : '';
+        $events = $_POST['events'] ?? null;
+        $active = $_POST['is_active'] ?? null;
+        $name_length = preg_match_all('/./us', $name);
+
+        if ($id === false || $name === '' || $name_length === false || $name_length > 255 || ($id === 0 && $secret === '')
+            || strlen($secret) > 255
+            || !is_array($events) || !self::validated_events($events) || !in_array($active, ['0', '1'], true)
+            || !wp_http_validate_url($url)) {
+            self::admin_redirect('invalid');
+        }
+
+        $data = [
+            'name' => $name,
+            'url' => $url,
+            'events' => $events,
+            'is_active' => $active,
+        ];
+        if ($id > 0) {
+            $existing = $this->get_webhook($id);
+            if (!$existing) {
+                self::admin_redirect('missing');
+            }
+            if ($secret !== '') {
+                $data['secret'] = $secret;
+            }
+            $changed = $this->update_webhook($id, $data);
+            $saved = $this->get_webhook($id);
+            if (!$saved || ($changed === false && (
+                $saved['name'] !== $name || $saved['url'] !== esc_url_raw($url, ['http', 'https'])
+                || $saved['events'] !== self::validated_events($events)
+                || (string) $saved['is_active'] !== $active
+                || (isset($data['secret']) && $saved['secret'] !== $secret)
+            ))) {
+                self::admin_redirect('failed');
+            }
+            self::admin_redirect('updated');
+        }
+
+        if (!$this->register_webhook($data + ['secret' => $secret])) {
+            self::admin_redirect('failed');
+        }
+        self::admin_redirect('created');
+    }
+
+    /** Pause or resume deliveries without deleting their configuration or history. */
+    public function toggle_admin_webhook(): void {
+        $id = filter_var($_POST['webhook_id'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($id === false) {
+            self::authorize_admin_action('pausatf_toggle_webhook_0', 'pausatf_toggle_webhook_nonce_0');
+            self::admin_redirect('missing');
+        }
+        self::authorize_admin_action('pausatf_toggle_webhook_' . $id, 'pausatf_toggle_webhook_nonce_' . $id);
+
+        $webhook = $this->get_webhook($id);
+        if (!$webhook) {
+            self::admin_redirect('missing');
+        }
+        $active = empty($webhook['is_active']) ? 1 : 0;
+        $updated = $this->update_webhook($id, ['is_active' => $active]);
+        $saved = $this->get_webhook($id);
+        if (!$saved || (string) $saved['is_active'] !== (string) $active) {
+            self::admin_redirect('failed');
+        }
+        self::admin_redirect($updated ? ($active ? 'activated' : 'paused') : 'failed');
+    }
+
     /**
      * Add admin menu
      */
@@ -478,91 +619,159 @@ class Webhooks {
      */
     public function render_admin_page(): void {
         $webhooks = $this->get_webhooks();
+        $editing_id = filter_var($_GET['edit'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        $editing = is_int($editing_id) && $editing_id > 0 ? $this->get_webhook($editing_id) : null;
+        $values = $editing ?? ['id' => 0, 'name' => '', 'url' => '', 'events' => [], 'is_active' => 1];
+        $notice = is_string($_GET['notice'] ?? null) ? sanitize_key(wp_unslash($_GET['notice'])) : '';
+        $notices = [
+            'created' => ['status', __('Webhook added.', 'pausatf-results')],
+            'updated' => ['status', __('Webhook settings saved.', 'pausatf-results')],
+            'activated' => ['status', __('Webhook activated. New deliveries will be sent.', 'pausatf-results')],
+            'paused' => ['status', __('Webhook paused. Its delivery history is retained.', 'pausatf-results')],
+            'invalid' => ['alert', __('Check the name, HTTP or HTTPS URL, signing secret and selected events.', 'pausatf-results')],
+            'missing' => ['alert', __('Webhook not found. Reload the page and try again.', 'pausatf-results')],
+            'failed' => ['alert', __('The webhook change could not be confirmed. Check its current settings before retrying.', 'pausatf-results')],
+        ];
 
         ?>
-        <div class="wrap">
-            <h1>Webhooks</h1>
+        <div class="wrap pausatf-webhooks">
+            <h1><?php esc_html_e('Webhooks', 'pausatf-results'); ?></h1>
+            <?php if (isset($notices[$notice])) : ?>
+                <div class="notice notice-<?php echo $notices[$notice][0] === 'status' ? 'success' : 'error'; ?>">
+                    <p role="<?php echo esc_attr($notices[$notice][0]); ?>"><?php echo esc_html($notices[$notice][1]); ?></p>
+                </div>
+            <?php endif; ?>
 
-            <h2>Registered Webhooks</h2>
+            <h2><?php esc_html_e('Registered Webhooks', 'pausatf-results'); ?></h2>
 
             <table class="wp-list-table widefat fixed striped">
                 <thead>
                     <tr>
-                        <th>Name</th>
-                        <th>URL</th>
-                        <th>Events</th>
-                        <th>Status</th>
-                        <th>Actions</th>
+                        <th scope="col"><?php esc_html_e('Name', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('URL', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('Events', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('Status', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('Actions', 'pausatf-results'); ?></th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php foreach ($webhooks as $webhook): ?>
-                        <tr>
+                        <tr data-webhook-id="<?php echo esc_attr((string) $webhook['id']); ?>">
                             <td><?php echo esc_html($webhook['name']); ?></td>
                             <td><code><?php echo esc_html($webhook['url']); ?></code></td>
                             <td><?php echo esc_html(implode(', ', $webhook['events'])); ?></td>
                             <td>
                                 <?php if ($webhook['is_active']): ?>
-                                    <span class="status-active">Active</span>
+                                    <span class="status-active"><?php esc_html_e('Active', 'pausatf-results'); ?></span>
                                 <?php else: ?>
-                                    <span class="status-inactive">Inactive</span>
+                                    <span class="status-inactive"><?php esc_html_e('Paused', 'pausatf-results'); ?></span>
                                 <?php endif; ?>
                             </td>
                             <td>
-                                <a href="#" class="edit-webhook" data-id="<?php echo esc_attr($webhook['id']); ?>">Edit</a> |
-                                <a href="#" class="delete-webhook" data-id="<?php echo esc_attr($webhook['id']); ?>">Delete</a> |
-                                <a href="#" class="test-webhook" data-id="<?php echo esc_attr($webhook['id']); ?>">Test</a>
+                                <a class="edit-webhook" href="<?php echo esc_url(add_query_arg(
+                                    ['page' => 'pausatf-webhooks', 'edit' => (int) $webhook['id']], admin_url('admin.php')
+                                )); ?>"><?php esc_html_e('Edit', 'pausatf-results'); ?></a>
+                                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                                    <input type="hidden" name="action" value="pausatf_toggle_webhook">
+                                    <input type="hidden" name="webhook_id" value="<?php echo esc_attr((string) $webhook['id']); ?>">
+                                    <?php wp_nonce_field(
+                                        'pausatf_toggle_webhook_' . (int) $webhook['id'],
+                                        'pausatf_toggle_webhook_nonce_' . (int) $webhook['id']
+                                    ); ?>
+                                    <button class="button-link" type="submit">
+                                        <?php echo $webhook['is_active']
+                                            ? esc_html__('Pause', 'pausatf-results')
+                                            : esc_html__('Activate', 'pausatf-results'); ?>
+                                    </button>
+                                </form>
                             </td>
                         </tr>
                     <?php endforeach; ?>
 
                     <?php if (empty($webhooks)): ?>
                         <tr>
-                            <td colspan="5">No webhooks registered.</td>
+                            <td colspan="5"><?php esc_html_e('No webhooks registered.', 'pausatf-results'); ?></td>
                         </tr>
                     <?php endif; ?>
                 </tbody>
             </table>
 
-            <h2>Add New Webhook</h2>
+            <h2><?php echo $editing ? esc_html__('Edit Webhook', 'pausatf-results') : esc_html__('Add New Webhook', 'pausatf-results'); ?></h2>
 
-            <form method="post" action="">
-                <?php wp_nonce_field('pausatf_add_webhook'); ?>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                <input type="hidden" name="action" value="pausatf_save_webhook">
+                <input type="hidden" name="webhook_id" value="<?php echo esc_attr((string) $values['id']); ?>">
+                <?php wp_nonce_field('pausatf_save_webhook', 'pausatf_save_webhook_nonce'); ?>
 
                 <table class="form-table">
                     <tr>
-                        <th><label for="webhook-name">Name</label></th>
-                        <td><input type="text" id="webhook-name" name="name" class="regular-text" required></td>
+                        <th scope="row"><label for="webhook-name"><?php esc_html_e('Name', 'pausatf-results'); ?></label></th>
+                        <td><input type="text" id="webhook-name" name="name" class="regular-text" maxlength="255" required
+                            value="<?php echo esc_attr($values['name']); ?>"></td>
                     </tr>
                     <tr>
-                        <th><label for="webhook-url">URL</label></th>
-                        <td><input type="url" id="webhook-url" name="url" class="regular-text" required></td>
+                        <th scope="row"><label for="webhook-url"><?php esc_html_e('URL', 'pausatf-results'); ?></label></th>
+                        <td><input type="url" id="webhook-url" name="url" class="regular-text" maxlength="500" required
+                            value="<?php echo esc_attr($values['url']); ?>">
+                            <p class="description"><?php esc_html_e('Use an HTTP or HTTPS endpoint. WordPress checks the destination again before each delivery.', 'pausatf-results'); ?></p></td>
                     </tr>
                     <tr>
-                        <th>Events</th>
+                        <th scope="row"><?php esc_html_e('Signing secret', 'pausatf-results'); ?></th>
                         <td>
-                            <?php foreach (self::EVENTS as $event => $description): ?>
+                            <label for="webhook-secret" class="screen-reader-text"><?php esc_html_e('Signing secret', 'pausatf-results'); ?></label>
+                            <input type="text" id="webhook-secret" name="secret" class="regular-text" maxlength="255"
+                                autocomplete="new-password" value="<?php echo esc_attr($editing ? '' : wp_generate_password(32, false)); ?>"
+                                <?php echo $editing ? '' : 'required'; ?>>
+                            <p class="description"><?php echo $editing
+                                ? esc_html__('Leave blank to keep the current secret. Enter a new value to rotate it.', 'pausatf-results')
+                                : esc_html__('Copy this secret to the receiving service. It signs each webhook payload.', 'pausatf-results'); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e('Events', 'pausatf-results'); ?></th>
+                        <td>
+                            <fieldset>
+                                <legend class="screen-reader-text"><?php esc_html_e('Select webhook events', 'pausatf-results'); ?></legend>
+                            <?php foreach (self::EVENTS as $index => $description): ?>
+                                <?php $event = $index; $checkbox_id = 'pausatf-webhook-event-' . sanitize_html_class($event); ?>
                                 <label>
-                                    <input type="checkbox" name="events[]" value="<?php echo esc_attr($event); ?>">
+                                    <input type="checkbox" id="<?php echo esc_attr($checkbox_id); ?>" name="events[]"
+                                        value="<?php echo esc_attr($event); ?>" <?php checked(in_array($event, $values['events'], true)); ?>>
                                     <code><?php echo esc_html($event); ?></code> - <?php echo esc_html($description); ?>
                                 </label><br>
                             <?php endforeach; ?>
+                            </fieldset>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e('Delivery', 'pausatf-results'); ?></th>
+                        <td>
+                            <input type="hidden" name="is_active" value="0">
+                            <label><input type="checkbox" name="is_active" value="1" <?php checked((string) $values['is_active'] === '1'); ?>>
+                                <?php esc_html_e('Send new matching events to this endpoint', 'pausatf-results'); ?></label>
                         </td>
                     </tr>
                 </table>
 
                 <p class="submit">
-                    <input type="submit" name="submit" class="button button-primary" value="Add Webhook">
+                    <button type="submit" class="button button-primary"><?php echo $editing
+                        ? esc_html__('Save Webhook', 'pausatf-results')
+                        : esc_html__('Add Webhook', 'pausatf-results'); ?></button>
+                    <?php if ($editing) : ?>
+                        <a class="button" href="<?php echo esc_url(add_query_arg('page', 'pausatf-webhooks', admin_url('admin.php'))); ?>">
+                            <?php esc_html_e('Cancel', 'pausatf-results'); ?>
+                        </a>
+                    <?php endif; ?>
                 </p>
             </form>
 
-            <h2>Available Events</h2>
+            <h2><?php esc_html_e('Available Events', 'pausatf-results'); ?></h2>
 
             <table class="wp-list-table widefat fixed">
                 <thead>
                     <tr>
-                        <th>Event</th>
-                        <th>Description</th>
+                        <th scope="col"><?php esc_html_e('Event', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('Description', 'pausatf-results'); ?></th>
                     </tr>
                 </thead>
                 <tbody>
