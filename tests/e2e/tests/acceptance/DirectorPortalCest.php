@@ -85,6 +85,7 @@ final class DirectorPortalCest
         \PHPUnit\Framework\Assert::assertSame([], $accessibilityIssues['names'], 'Every visible portal control needs an accessible name.');
         \PHPUnit\Framework\Assert::assertSame([], $accessibilityIssues['targets'], 'Visible portal controls need a 24 by 24 CSS pixel target.');
         \PHPUnit\Framework\Assert::assertSame([], $accessibilityIssues['duplicateIds'], 'Portal IDs used by labels and ARIA references must be unique.');
+        $I->assertNoAxeViolations('.pausatf-rd-portal', '[data-year-filter]', 'Race director portal');
         $I->selectOption('[data-year-filter]', '1979');
         $I->selectOption('[data-status-filter]', 'Published');
         $I->see('No matching events.', '[data-count][role="status"]');

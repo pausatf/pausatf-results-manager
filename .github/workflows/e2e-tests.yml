@@ -71,6 +71,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Install locked axe-core dependency
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
       - name: Install Chrome
         uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
 
@@ -267,6 +270,14 @@ jobs:
 
     steps:
       - *checkout
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Install locked axe-core dependency
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4

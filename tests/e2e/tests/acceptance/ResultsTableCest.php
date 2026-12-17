@@ -58,6 +58,7 @@ class ResultsTableCest
             $table = '.pausatf-athlete-profile [role="region"][tabindex="0"]';
             $I->waitForElementVisible($table, 10);
             $I->assertVisibleControlsAreAccessible('.pausatf-athlete-profile', $table, 'Athlete history');
+            $I->assertNoAxeViolations('.pausatf-athlete-profile', $table, 'Athlete history');
             $I->waitForJS(<<<'JS'
                 const region = document.querySelector('.pausatf-athlete-profile [role="region"]');
                 return region.scrollWidth > region.clientWidth && document.documentElement.scrollWidth <= window.innerWidth;
@@ -106,6 +107,7 @@ class ResultsTableCest
         $name = '.pausatf-athlete-search[role="combobox"]';
         $I->waitForElementVisible($name, 10);
         $I->assertVisibleControlsAreAccessible('.pausatf-search', $name, 'Athlete and club search');
+        $I->assertNoAxeViolations('.pausatf-search', $name, 'Athlete and club search');
         $I->fillField('input[name="club_search"]', $club);
         $I->fillField($name, 'Runner');
         $I->waitForElementVisible('[role="listbox"] [role="option"]', 10);
@@ -119,6 +121,7 @@ class ResultsTableCest
         $I->click('.pausatf-search button[type="submit"]');
         $I->waitForElementVisible('.pausatf-search-results', 10);
         $I->assertVisibleControlsAreAccessible('.pausatf-search', '.pausatf-search-results', 'Athlete search results');
+        $I->assertNoAxeViolations('.pausatf-search', '.pausatf-search-results', 'Athlete search results');
         $I->see('Runner 02', '.pausatf-search-results');
         $I->dontSee('Runner 22', '.pausatf-search-results');
         $I->click('button[name="athlete_page"][value="2"]');
@@ -215,6 +218,7 @@ class ResultsTableCest
         try {
             $I->amOnPage('/?page_id=' . $page);
             $I->waitForText($club, 10, '.pausatf-club-profile');
+            $I->assertNoAxeViolations('.pausatf-club-profile', '.pausatf-member-list', 'Club profile');
             $I->seeNumberOfElements('.pausatf-member-list li', 10);
             $I->see($name, '.pausatf-member-list li:nth-child(1)');
             $I->see($name, '.pausatf-member-list li:nth-child(2)');
@@ -493,6 +497,7 @@ class ResultsTableCest
         $more = '.pausatf-pagination [data-action="show-more"]';
         $I->waitForElementVisible($points . ' button', 10);
         $I->assertVisibleControlsAreAccessible('.pausatf-interactive-results', $points . ' button', 'Paged results table');
+        $I->assertNoAxeViolations('.pausatf-interactive-results', $points . ' button', 'Paged results table');
         $smallTargets = $I->executeJS(<<<'JS'
             return [...document.querySelectorAll('.pausatf-table th.sortable button')]
                 .filter(button => {
