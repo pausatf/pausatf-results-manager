@@ -50,7 +50,7 @@ All screens need `manage_options`, except the Race Director Portal.
 | Import | **PAUSATF Results > Import** | Import one page by URL, analyze a URL's format, queue a batch import for a year from 1994 through the current site year, upload one `.html` or `.htm` results page (up to 10 MB), and see the next scheduled sync. An upload goes through the same parsers as a URL import (`ResultsImporter::import_from_html()`); it is parsed from PHP's temporary file and not kept. |
 | Settings | **PAUSATF Results > Settings** | Four tabs, below. |
 | RDF/SPARQL | **PAUSATF Results > RDF/SPARQL** | Endpoint list, query form, export links and documentation. RDF feature only. |
-| Webhooks | **PAUSATF Results > Webhooks** | List registered webhooks, add one, and see the selectable events. Deliveries are logged in `pausatf_webhook_logs`. Webhooks feature only. |
+| Webhooks | **PAUSATF Results > Webhooks** | Add and edit endpoints, rotate signing secrets, and pause or resume delivery without deleting configuration or delivery history. Deliveries are logged in `pausatf_webhook_logs`. Webhooks feature only. |
 | RD Portal | **PAUSATF Results > RD Portal** | Admin view of the portal. Needs `pausatf_race_director`. |
 | Archive review | **PAUSATF Results > Archive review** | The bundled archive workflow. Not loaded while PAUSATF Site's Archive is active. |
 | Profile Claims | **PAUSATF Results > Profile Claims** | Claim posts. Athlete Self-Claim only. |
