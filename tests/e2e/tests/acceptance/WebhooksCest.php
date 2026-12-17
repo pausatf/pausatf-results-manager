@@ -53,9 +53,10 @@ final class WebhooksCest
         $I->amOnPage('/wp-admin/admin.php?page=pausatf-webhooks');
         $I->waitForElementVisible('#webhook-secret', 10);
         $secret = $I->grabValueFrom('#webhook-secret');
+        $url = rtrim((string) $I->grabFromDatabase('wp_options', 'option_value', ['option_name' => 'home']), '/') . '/pausatf-webhook-test';
         \PHPUnit\Framework\Assert::assertSame(32, strlen($secret));
         $I->fillField('#webhook-name', $name);
-        $I->fillField('#webhook-url', 'https://example.com/pausatf');
+        $I->fillField('#webhook-url', $url);
         $I->checkOption('#pausatf-webhook-event-resultcreated');
         $I->assertVisibleControlsAreAccessible('.wrap', '#webhook-secret', 'Webhook settings');
         $I->assertNoAxeViolations('.wrap', '#webhook-secret', 'Webhook settings');
@@ -67,7 +68,7 @@ final class WebhooksCest
         $this->webhookId = (int) $id;
         $I->seeInDatabase('wp_pausatf_webhooks', [
             'id' => $this->webhookId,
-            'url' => 'https://example.com/pausatf',
+            'url' => $url,
             'secret' => $secret,
             'events' => '["result.created"]',
             'is_active' => 1,
