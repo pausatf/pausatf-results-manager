@@ -158,6 +158,7 @@ if (!isset($tabs[$current_tab])) {
                                         <span class="dashicons dashicons-warning"></span>
                                         <?php
                                         printf(
+                                            /* translators: %s is a comma-separated list of unmet feature requirements. */
                                             esc_html__('Missing: %s', 'pausatf-results'),
                                             esc_html(implode(', ', array_map([FeatureManager::class, 'get_requirement_name'], $requirements['missing'])))
                                         );
@@ -175,6 +176,7 @@ if (!isset($tabs[$current_tab])) {
                                             $dep_names[] = $dep_feature['name'] ?? $dep;
                                         }
                                         printf(
+                                            /* translators: %s is a comma-separated list of required features. */
                                             esc_html__('Requires: %s', 'pausatf-results'),
                                             esc_html(implode(', ', $dep_names))
                                         );

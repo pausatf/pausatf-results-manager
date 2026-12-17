@@ -1,0 +1,3810 @@
+# Copyright (C) 2026 PAUSATF
+# This file is distributed under the GPL v2 or later.
+msgid ""
+msgstr ""
+"Content-Transfer-Encoding: 8bit\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"MIME-Version: 1.0\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"POT-Creation-Date: 2026-12-17T03:27:29+00:00\n"
+"Project-Id-Version: PAUSATF Results Manager 2.5.1\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/pausatf-results-manager\n"
+"X-Domain: pausatf-results\n"
+"X-Generator: WP-CLI 3.0.1\n"
+
+#. Plugin Name of the plugin
+#: pausatf-results.php:3
+#: admin/views/dashboard.php:24
+msgid "PAUSATF Results Manager"
+msgstr ""
+
+#. Plugin URI of the plugin
+#: pausatf-results.php:4
+msgid "https://github.com/pausatf/pausatf-results-manager"
+msgstr ""
+
+#. Description of the plugin
+#: pausatf-results.php:5
+msgid "Import, manage, and display PAUSATF legacy competition results with full athlete tracking."
+msgstr ""
+
+#. Author of the plugin
+#: pausatf-results.php:7
+msgid "PAUSATF"
+msgstr ""
+
+#. Author URI of the plugin
+#: pausatf-results.php:8
+msgid "https://www.pausatf.org"
+msgstr ""
+
+#. translators: 1: Result count. 2: Event title.
+#: admin/class-admin-import.php:30
+#, php-format
+msgid "Successfully imported %1$d results from \"%2$s\"."
+msgstr ""
+
+#: admin/class-admin-import.php:32
+msgid "Unknown Event"
+msgstr ""
+
+#: admin/class-admin-import.php:45
+msgid "Completed"
+msgstr ""
+
+#: admin/class-admin-import.php:46
+msgid "Failed"
+msgstr ""
+
+#: admin/class-admin-import.php:47
+msgid "Pending"
+msgstr ""
+
+#: admin/class-admin-import.php:73
+msgid "Select an import to review."
+msgstr ""
+
+#: admin/class-admin-import.php:82
+msgid "This import has no eligible PAUSATF results page."
+msgstr ""
+
+#. translators: 1: Parsed result count. 2: Parser warning count.
+#: admin/class-admin-import.php:94
+#, php-format
+msgid "Source rows: %1$d. Warnings: %2$d."
+msgstr ""
+
+#: admin/class-admin-import.php:96
+msgid "No unique public event for comparison."
+msgstr ""
+
+#. translators: 1: Source performances absent from live results. 2: Live performances absent from source.
+#: admin/class-admin-import.php:99
+#, php-format
+msgid "Source only: %1$d. Live only: %2$d."
+msgstr ""
+
+#: admin/class-admin-import.php:117
+msgid "The file is larger than the server accepts."
+msgstr ""
+
+#: admin/class-admin-import.php:120
+#: admin/views/import.php:88
+msgid "No file was uploaded."
+msgstr ""
+
+#: admin/class-admin-import.php:126
+msgid "Upload an .html or .htm results page."
+msgstr ""
+
+#: admin/class-admin-import.php:131
+#: includes/class-csv-importer.php:60
+#: includes/class-race-director-portal.php:345
+msgid "The file is empty or larger than 10 MB."
+msgstr ""
+
+#: admin/class-admin-import.php:136
+msgid "The uploaded file could not be read."
+msgstr ""
+
+#: admin/class-admin-settings.php:56
+#: admin/class-admin-settings.php:114
+#: admin/class-admin-settings.php:202
+#: admin/views/import.php:34
+msgid "Could not verify this request. Reload the page and try again."
+msgstr ""
+
+#: admin/class-admin-settings.php:73
+msgid "The feature list changed or the submission was incomplete. Reload the page and try again."
+msgstr ""
+
+#. translators: 1: Selected feature. 2: Required feature.
+#: admin/class-admin-settings.php:83
+#, php-format
+msgid "%1$s requires %2$s. No changes were saved."
+msgstr ""
+
+#: admin/class-admin-settings.php:92
+msgid "Could not save feature settings. Review the current values and try again."
+msgstr ""
+
+#: admin/class-admin-settings.php:94
+msgid "Feature settings saved. Reload the page to load the selected features."
+msgstr ""
+
+#: admin/class-admin-settings.php:100
+msgid "Hourly"
+msgstr ""
+
+#: admin/class-admin-settings.php:101
+msgid "Twice Daily"
+msgstr ""
+
+#: admin/class-admin-settings.php:102
+msgid "Daily"
+msgstr ""
+
+#: admin/class-admin-settings.php:103
+msgid "Weekly"
+msgstr ""
+
+#: admin/class-admin-settings.php:120
+msgid "Select a listed sync frequency."
+msgstr ""
+
+#: admin/class-admin-settings.php:123
+msgid "Minimum Events must be a whole number from 1 to 20."
+msgstr ""
+
+#: admin/class-admin-settings.php:127
+msgid "Invalid checkbox value. Reload the page and try again."
+msgstr ""
+
+#: admin/class-admin-settings.php:141
+msgid "Some settings could not be saved. Review the current values and try again."
+msgstr ""
+
+#: admin/class-admin-settings.php:147
+msgid "Settings saved, but WordPress could not update the sync schedule. Check WP-Cron and save again."
+msgstr ""
+
+#: admin/class-admin-settings.php:149
+msgid "Settings saved."
+msgstr ""
+
+#: admin/class-admin-settings.php:159
+#: admin/class-admin-settings.php:161
+#: admin/class-admin-settings.php:162
+msgid "API Key"
+msgstr ""
+
+#: admin/class-admin-settings.php:160
+#: admin/class-admin-settings.php:163
+msgid "API Secret"
+msgstr ""
+
+#: admin/class-admin-settings.php:164
+msgid "Client ID"
+msgstr ""
+
+#: admin/class-admin-settings.php:165
+msgid "Client Secret"
+msgstr ""
+
+#: admin/class-admin-settings.php:221
+msgid "Settings are being updated. Reload the page and try again."
+msgstr ""
+
+#: admin/class-admin-settings.php:245
+msgid "Invalid integration form. Reload the page and try again."
+msgstr ""
+
+#. translators: 1: Integration name. 2: Field name.
+#: admin/class-admin-settings.php:268
+#, php-format
+msgid "%1$s (%2$s) needs a value without spaces or control characters. To remove it, leave it blank and select Remove."
+msgstr ""
+
+#: admin/class-admin-settings.php:278
+msgid "Could not read the saved integration setting."
+msgstr ""
+
+#: admin/class-admin-settings.php:289
+msgid "Integration settings changed. Review the current settings and try again."
+msgstr ""
+
+#: admin/class-admin-settings.php:296
+msgid "No integration settings changed."
+msgstr ""
+
+#: admin/class-admin-settings.php:308
+msgid "Integration settings saved."
+msgstr ""
+
+#: admin/class-admin-settings.php:316
+msgid "Some changes could not be saved. Review each integration before retrying."
+msgstr ""
+
+#: admin/class-admin-settings.php:343
+msgid "Security check failed."
+msgstr ""
+
+#: admin/class-admin-settings.php:347
+#: admin/class-admin-settings.php:359
+msgid "Permission denied."
+msgstr ""
+
+#. translators: 1: published profiles, 2: skipped names, 3: names meeting the event threshold.
+#: admin/class-admin-settings.php:364
+#, php-format
+msgid "Profiles published: %1$d. Skipped: %2$d. Names meeting the threshold: %3$d."
+msgstr ""
+
+#: admin/class-admin-settings.php:378
+msgid "Submit the review form to check a source."
+msgstr ""
+
+#: admin/class-admin-settings.php:382
+msgid "Open Review import sources on the Import page to check completed imports."
+msgstr ""
+
+#: admin/class-admin-settings.php:400
+msgid "Records Database feature is not enabled."
+msgstr ""
+
+#. translators: %d is the number of potential new records found.
+#: admin/class-admin-settings.php:409
+#, php-format
+msgid "Found %d potential new records. Review them in the Records section."
+msgstr ""
+
+#: admin/class-admin-settings.php:414
+msgid "RecordsDatabase class not found."
+msgstr ""
+
+#: admin/class-admin-settings.php:425
+msgid "Ranking System feature is not enabled."
+msgstr ""
+
+#. translators: %d is the year of the regenerated rankings.
+#: admin/class-admin-settings.php:438
+#, php-format
+msgid "Rankings regenerated for %d."
+msgstr ""
+
+#: admin/class-admin-settings.php:443
+msgid "RankingSystem class not found."
+msgstr ""
+
+#: admin/class-admin-settings.php:454
+msgid "Could not verify the results and import tables. Check the database permissions and retry."
+msgstr ""
+
+#. translators: 1: number of repaired tables, 2: comma-separated table names.
+#: admin/class-admin-settings.php:485
+#, php-format
+msgid "Repaired %1$d database tables: %2$s"
+msgstr ""
+
+#: admin/class-admin-settings.php:500
+msgid "Could not clear all Results Manager database transients."
+msgstr ""
+
+#: admin/class-admin-settings.php:504
+msgid "Cleared event summaries and Results Manager database transients."
+msgstr ""
+
+#: admin/class-admin-settings.php:532
+msgid "Use the Delete All Results Data button to confirm this operation."
+msgstr ""
+
+#: admin/class-admin-settings.php:537
+msgid "Review active corrections and verify correction history before deleting results."
+msgstr ""
+
+#: admin/class-admin-settings.php:541
+msgid "Review and unlink claimed athlete profiles before resetting results. No data was deleted."
+msgstr ""
+
+#: admin/class-admin-settings.php:542
+msgid "Another operation is in progress. No reset started."
+msgstr ""
+
+#: admin/class-admin-settings.php:543
+msgid "The table reset stopped before commit. Check database access, table engines and active writers."
+msgstr ""
+
+#: admin/class-admin-settings.php:544
+msgid "The tables were emptied. WordPress post cleanup stopped. Check remaining posts and the backup before continuing."
+msgstr ""
+
+#: admin/class-admin-settings.php:545
+msgid "The reset finished but cache cleanup failed. Check Results Manager caches."
+msgstr ""
+
+#: admin/class-admin-settings.php:546
+msgid "The reset outcome is uncertain. Check the database and backup before trying again."
+msgstr ""
+
+#: admin/class-admin-settings.php:551
+msgid "Cleared Results Manager tables and eligible posts."
+msgstr ""
+
+#: admin/class-corrections-page.php:39
+#: admin/class-corrections-page.php:157
+msgid "You cannot edit this result."
+msgstr ""
+
+#: admin/class-corrections-page.php:60
+msgid "Bib"
+msgstr ""
+
+#: admin/class-corrections-page.php:61
+#: includes/archive/class-archive-view.php:177
+#: includes/archive/class-archive-view.php:210
+#: includes/class-club-manager.php:42
+#: includes/class-data-exporter.php:221
+#: public/class-frontend-display.php:219
+#: public/class-shortcodes.php:264
+#: public/class-shortcodes.php:400
+msgid "Club"
+msgstr ""
+
+#: admin/class-corrections-page.php:62
+#: includes/archive/class-archive-view.php:92
+#: includes/class-data-exporter.php:218
+#: pausatf-results.php:268
+#: public/class-frontend-display.php:216
+#: public/class-frontend-display.php:237
+#: public/class-shortcodes.php:405
+msgid "Division"
+msgstr ""
+
+#: admin/class-corrections-page.php:63
+#: includes/archive/class-archive-view.php:177
+#: includes/class-data-exporter.php:215
+#: public/class-frontend-display.php:213
+#: public/class-shortcodes.php:402
+msgid "Place"
+msgstr ""
+
+#: admin/class-corrections-page.php:64
+msgid "Division place"
+msgstr ""
+
+#: admin/class-corrections-page.php:65
+msgid "Finish time"
+msgstr ""
+
+#: admin/class-corrections-page.php:66
+msgid "Pace"
+msgstr ""
+
+#: admin/class-corrections-page.php:72
+msgid "You cannot edit results."
+msgstr ""
+
+#: admin/class-corrections-page.php:78
+#: pausatf-results.php:580
+msgid "Result Corrections"
+msgstr ""
+
+#: admin/class-corrections-page.php:81
+msgid "Event ID"
+msgstr ""
+
+#: admin/class-corrections-page.php:83
+msgid "Athlete or bib (optional)"
+msgstr ""
+
+#: admin/class-corrections-page.php:85
+msgid "Find results"
+msgstr ""
+
+#: admin/class-corrections-page.php:96
+msgid "Choose an event you can edit."
+msgstr ""
+
+#: admin/class-corrections-page.php:115
+msgid "Could not load results. Try again."
+msgstr ""
+
+#: admin/class-corrections-page.php:119
+msgid "No matching results."
+msgstr ""
+
+#. translators: 1: athlete, 2: bib, 3: place, 4: result ID.
+#: admin/class-corrections-page.php:125
+#, php-format
+msgid "%1$s, bib %2$s, place %3$s (result %4$d)"
+msgstr ""
+
+#: admin/class-corrections-page.php:130
+#: includes/archive/class-archive-view.php:76
+msgid "Previous results"
+msgstr ""
+
+#: admin/class-corrections-page.php:130
+#: includes/archive/class-archive-view.php:77
+msgid "Next results"
+msgstr ""
+
+#: admin/class-corrections-page.php:144
+msgid "Return to matching results"
+msgstr ""
+
+#: admin/class-corrections-page.php:147
+msgid "Result or history unavailable. Check the event."
+msgstr ""
+
+#: admin/class-corrections-page.php:151
+msgid "Change recorded."
+msgstr ""
+
+#: admin/class-corrections-page.php:152
+msgid "Enter a reason of up to 500 characters."
+msgstr ""
+
+#: admin/class-corrections-page.php:153
+msgid "The new value matches the stored value. Enter a different value."
+msgstr ""
+
+#: admin/class-corrections-page.php:154
+msgid "Select a field and check the new value against the limits below."
+msgstr ""
+
+#: admin/class-corrections-page.php:155
+msgid "The result changed. Review the current values before trying again."
+msgstr ""
+
+#: admin/class-corrections-page.php:156
+msgid "Save could not be confirmed. Check the history before retrying."
+msgstr ""
+
+#. translators: 1: result ID, 2: athlete name.
+#: admin/class-corrections-page.php:171
+#, php-format
+msgid "Result #%1$d — %2$s"
+msgstr ""
+
+#: admin/class-corrections-page.php:186
+msgid "Field or action"
+msgstr ""
+
+#: admin/class-corrections-page.php:188
+msgid "Select a change"
+msgstr ""
+
+#. translators: %d is a correction ID.
+#: admin/class-corrections-page.php:195
+#, php-format
+msgid "Undo correction #%d"
+msgstr ""
+
+#: admin/class-corrections-page.php:200
+msgid "New value"
+msgstr ""
+
+#: admin/class-corrections-page.php:202
+msgid "Use up to 20 characters for bib or pace, 50 for division and 100 for club. Use 1–65535 for places. Use M:SS or H:MM:SS for finish times. Changing the time clears pace. Leave this box empty to clear any field except finish time, or to undo a correction."
+msgstr ""
+
+#: admin/class-corrections-page.php:203
+msgid "Reason (required)"
+msgstr ""
+
+#: admin/class-corrections-page.php:205
+msgid "Record change"
+msgstr ""
+
+#: admin/class-corrections-page.php:213
+msgid "Seconds"
+msgstr ""
+
+#. translators: 1: result field, 2: stored value.
+#: admin/class-corrections-page.php:218
+#, php-format
+msgid "%1$s (%2$s)"
+msgstr ""
+
+#. translators: 1: result field, 2: stored value.
+#: admin/class-corrections-page.php:218
+msgid "empty"
+msgstr ""
+
+#: admin/class-corrections-page.php:226
+msgid "Correction history"
+msgstr ""
+
+#: admin/class-corrections-page.php:228
+msgid "Could not read correction history."
+msgstr ""
+
+#. translators: 1: change ID, 2: result ID, 3: UTC time, 4: user ID, 5: action, 6: old values, 7: new values, 8: reason.
+#: admin/class-corrections-page.php:235
+#, php-format
+msgid "#%1$d, result %2$d, %3$s, user %4$d. %5$s from %6$s to %7$s. %8$s"
+msgstr ""
+
+#. translators: %d is a correction ID.
+#: admin/class-corrections-page.php:239
+#, php-format
+msgid "Undo #%d"
+msgstr ""
+
+#: admin/class-corrections-page.php:240
+msgid "Correction"
+msgstr ""
+
+#: admin/views/dashboard.php:33
+#: admin/views/semantic-web.php:288
+#: includes/class-athlete-dashboard.php:86
+#: pausatf-results.php:222
+#: public/class-frontend-display.php:484
+#: public/class-shortcodes.php:143
+#: public/class-shortcodes.php:217
+msgid "Events"
+msgstr ""
+
+#: admin/views/dashboard.php:41
+#: admin/views/semantic-web.php:292
+#: pausatf-results.php:207
+#: public/class-frontend-display.php:483
+msgid "Athletes"
+msgstr ""
+
+#: admin/views/dashboard.php:49
+msgid "Individual Results"
+msgstr ""
+
+#: admin/views/dashboard.php:56
+msgid "Quick Actions"
+msgstr ""
+
+#: admin/views/dashboard.php:59
+#: admin/views/import.php:106
+#: admin/views/import.php:150
+#: pausatf-results.php:562
+msgid "Import Results"
+msgstr ""
+
+#: admin/views/dashboard.php:62
+msgid "View Events"
+msgstr ""
+
+#: admin/views/dashboard.php:65
+msgid "View Athletes"
+msgstr ""
+
+#: admin/views/dashboard.php:72
+msgid "Recent Imports"
+msgstr ""
+
+#: admin/views/dashboard.php:75
+#: admin/views/import-review.php:20
+#: admin/views/import.php:119
+#: admin/views/settings.php:410
+msgid "Review import sources"
+msgstr ""
+
+#: admin/views/dashboard.php:78
+msgid "No imports yet. Use the Import page to add results."
+msgstr ""
+
+#: admin/views/dashboard.php:83
+#: admin/views/import-review.php:58
+msgid "Source"
+msgstr ""
+
+#: admin/views/dashboard.php:84
+#: public/director-portal.php:81
+msgid "Status"
+msgstr ""
+
+#: admin/views/dashboard.php:85
+#: admin/views/settings.php:422
+msgid "Records"
+msgstr ""
+
+#: admin/views/dashboard.php:86
+#: includes/archive/class-archive-view.php:211
+#: public/class-shortcodes.php:399
+#: public/director-portal.php:80
+msgid "Date"
+msgstr ""
+
+#: admin/views/dashboard.php:111
+msgid "Legacy Data Source"
+msgstr ""
+
+#: admin/views/dashboard.php:113
+msgid "Import results from:"
+msgstr ""
+
+#: admin/views/dashboard.php:119
+msgid "Available years: 1994-2025. Formats include HTML tables, PRE-formatted text, and Microsoft Word HTML."
+msgstr ""
+
+#: admin/views/import-review.php:21
+msgid "Each source appears once per status, with its latest log entry. Checking a page downloads and parses it without changing results or import history."
+msgstr ""
+
+#: admin/views/import-review.php:22
+msgid "The comparison checks name, bib, age, club, division, overall and division places, displayed time, scored seconds, pace, points and payout. A changed performance counts once on each side."
+msgstr ""
+
+#: admin/views/import-review.php:24
+msgid "The comparison also checks sex as printed and the scoring category. Check source notes separately."
+msgstr ""
+
+#: admin/views/import-review.php:26
+msgid "Sex is excluded until the results table upgrade finishes. Check source notes separately."
+msgstr ""
+
+#: admin/views/import-review.php:28
+msgid "Filter import sources by status"
+msgstr ""
+
+#: admin/views/import-review.php:37
+msgid "No sources on this page."
+msgstr ""
+
+#: admin/views/import-review.php:42
+msgid "Stop after this source"
+msgstr ""
+
+#: admin/views/import-review.php:43
+msgid "Stopping after this source…"
+msgstr ""
+
+#: admin/views/import-review.php:44
+msgid "Continue checking"
+msgstr ""
+
+#: admin/views/import-review.php:45
+msgid "Check this page"
+msgstr ""
+
+#: admin/views/import-review.php:48
+msgid "Checking source…"
+msgstr ""
+
+#: admin/views/import-review.php:49
+msgid "Request failed. Reload the page or try again."
+msgstr ""
+
+#: admin/views/import-review.php:50
+msgid "Stopped. Use Continue checking to resume."
+msgstr ""
+
+#: admin/views/import-review.php:51
+msgid "Finished this page. Review the messages below."
+msgstr ""
+
+#: admin/views/import-review.php:59
+msgid "Logged"
+msgstr ""
+
+#: admin/views/import-review.php:60
+msgid "Recorded rows"
+msgstr ""
+
+#: admin/views/import-review.php:61
+msgid "Review"
+msgstr ""
+
+#: admin/views/import-review.php:81
+msgid "Manual review required. No PAUSATF results page."
+msgstr ""
+
+#: admin/views/import-review.php:87
+msgid "Check source"
+msgstr ""
+
+#: admin/views/import-review.php:103
+msgid "Import source pages"
+msgstr ""
+
+#: admin/views/import-review.php:105
+msgid "Newer sources"
+msgstr ""
+
+#: admin/views/import-review.php:108
+msgid "Older sources"
+msgstr ""
+
+#: admin/views/import.php:16
+msgid "You cannot import results."
+msgstr ""
+
+#: admin/views/import.php:38
+msgid "Enter a complete HTTP or HTTPS results URL."
+msgstr ""
+
+#. translators: %d: Number of parsed results.
+#: admin/views/import.php:44
+#, php-format
+msgid "Preview found %d results. Nothing was imported."
+msgstr ""
+
+#: admin/views/import.php:56
+#: admin/views/import.php:98
+msgid "Import failed: "
+msgstr ""
+
+#: admin/views/import.php:56
+msgid "Unknown error"
+msgstr ""
+
+#: admin/views/import.php:70
+msgid "Select a listed year for the batch import."
+msgstr ""
+
+#: admin/views/import.php:72
+msgid "A batch import is already queued for that year."
+msgstr ""
+
+#. translators: %d: Competition year.
+#: admin/views/import.php:77
+#, php-format
+msgid "Batch import queued for year %d. Check import history for progress."
+msgstr ""
+
+#: admin/views/import.php:80
+msgid "WordPress could not queue the batch import. Check WP-Cron and try again."
+msgstr ""
+
+#: admin/views/import.php:126
+msgid "Import from URL"
+msgstr ""
+
+#: admin/views/import.php:128
+msgid "Enter the full URL to an HTML results page from pausatf.org/data/"
+msgstr ""
+
+#: admin/views/import.php:136
+msgid "Results URL"
+msgstr ""
+
+#: admin/views/import.php:142
+msgid "Example: https://www.pausatf.org/data/2024/XCChamps2024pa.html"
+msgstr ""
+
+#: admin/views/import.php:153
+msgid "Analyze Only"
+msgstr ""
+
+#: admin/views/import.php:160
+msgid "Format Analysis"
+msgstr ""
+
+#: admin/views/import.php:163
+msgid "Selected Parser"
+msgstr ""
+
+#: admin/views/import.php:164
+msgid "None"
+msgstr ""
+
+#: admin/views/import.php:167
+msgid "Has HTML Tables"
+msgstr ""
+
+#: admin/views/import.php:168
+#: admin/views/import.php:172
+#: admin/views/import.php:176
+#: public/director-portal.php:202
+msgid "Yes"
+msgstr ""
+
+#: admin/views/import.php:168
+#: admin/views/import.php:172
+#: admin/views/import.php:176
+#: public/director-portal.php:201
+msgid "No"
+msgstr ""
+
+#: admin/views/import.php:171
+msgid "Has PRE Tags"
+msgstr ""
+
+#: admin/views/import.php:175
+msgid "MS Word HTML"
+msgstr ""
+
+#: admin/views/import.php:179
+msgid "Estimated Year"
+msgstr ""
+
+#: admin/views/import.php:180
+msgid "Unknown"
+msgstr ""
+
+#: admin/views/import.php:189
+msgid "Batch Import by Year"
+msgstr ""
+
+#: admin/views/import.php:191
+msgid "Check a year for new result pages in the background. Existing events need manual review."
+msgstr ""
+
+#: admin/views/import.php:199
+msgid "Year"
+msgstr ""
+
+#: admin/views/import.php:212
+msgid "Start Batch Import"
+msgstr ""
+
+#: admin/views/import.php:220
+msgid "Upload HTML File"
+msgstr ""
+
+#: admin/views/import.php:222
+msgid "Upload an HTML results file directly."
+msgstr ""
+
+#: admin/views/import.php:230
+msgid "HTML File"
+msgstr ""
+
+#: admin/views/import.php:239
+msgid "Upload & Import"
+msgstr ""
+
+#: admin/views/import.php:247
+#: admin/views/settings.php:237
+msgid "Automatic Sync"
+msgstr ""
+
+#: admin/views/import.php:253
+msgid "Automatic sync is disabled."
+msgstr ""
+
+#: admin/views/import.php:255
+msgid "The sync schedule does not match your settings. Check WP-Cron and save General settings again."
+msgstr ""
+
+#. translators: %s: Date and time in the site time zone.
+#: admin/views/import.php:260
+#, php-format
+msgid "Next scheduled sync: %s"
+msgstr ""
+
+#: admin/views/import.php:268
+msgid "Configure Sync Settings"
+msgstr ""
+
+#: admin/views/semantic-web.php:17
+#: pausatf-results.php:591
+msgid "Semantic Web"
+msgstr ""
+
+#. translators: 1: opening link tag, 2: closing link tag.
+#: admin/views/semantic-web.php:21
+#, php-format
+msgid "RDF & Linked Data feature is not enabled. Enable it in the %1$sFeatures%2$s settings."
+msgstr ""
+
+#: admin/views/semantic-web.php:34
+msgid "Semantic Web (RDF/SPARQL)"
+msgstr ""
+
+#: admin/views/semantic-web.php:39
+msgid "Overview"
+msgstr ""
+
+#: admin/views/semantic-web.php:43
+msgid "SPARQL Query"
+msgstr ""
+
+#: admin/views/semantic-web.php:47
+msgid "Export RDF"
+msgstr ""
+
+#: admin/views/semantic-web.php:51
+msgid "Documentation"
+msgstr ""
+
+#: admin/views/semantic-web.php:58
+msgid "Linked Data Endpoints"
+msgstr ""
+
+#: admin/views/semantic-web.php:60
+msgid "Your results data is available as Linked Data using standard vocabularies."
+msgstr ""
+
+#: admin/views/semantic-web.php:66
+msgid "Endpoint"
+msgstr ""
+
+#: admin/views/semantic-web.php:67
+#: admin/views/semantic-web.php:416
+#: admin/views/semantic-web.php:454
+#: public/director-portal.php:206
+msgid "Description"
+msgstr ""
+
+#: admin/views/semantic-web.php:68
+msgid "Formats"
+msgstr ""
+
+#: admin/views/semantic-web.php:74
+msgid "All events as RDF"
+msgstr ""
+
+#: admin/views/semantic-web.php:79
+msgid "Single event with results"
+msgstr ""
+
+#: admin/views/semantic-web.php:84
+msgid "All athletes as RDF"
+msgstr ""
+
+#: admin/views/semantic-web.php:89
+msgid "Single athlete with results"
+msgstr ""
+
+#: admin/views/semantic-web.php:94
+msgid "All results as RDF"
+msgstr ""
+
+#: admin/views/semantic-web.php:99
+msgid "PAUSATF ontology definition"
+msgstr ""
+
+#: admin/views/semantic-web.php:104
+msgid "VoID dataset description"
+msgstr ""
+
+#: admin/views/semantic-web.php:109
+msgid "SPARQL query endpoint"
+msgstr ""
+
+#: admin/views/semantic-web.php:117
+msgid "Vocabularies Used"
+msgstr ""
+
+#: admin/views/semantic-web.php:122
+msgid "Standard vocabulary for structured data. Used for events, people, and organizations."
+msgstr ""
+
+#: admin/views/semantic-web.php:134
+msgid "Friend of a Friend vocabulary for describing people and their relationships."
+msgstr ""
+
+#: admin/views/semantic-web.php:146
+msgid "Metadata vocabulary for resource description."
+msgstr ""
+
+#: admin/views/semantic-web.php:158
+msgid "Custom vocabulary for athletics-specific concepts."
+msgstr ""
+
+#: admin/views/semantic-web.php:171
+msgid "Content Negotiation"
+msgstr ""
+
+#: admin/views/semantic-web.php:172
+msgid "The RDF endpoints support content negotiation via the Accept header:"
+msgstr ""
+
+#: admin/views/semantic-web.php:177
+msgid "Accept Header"
+msgstr ""
+
+#: admin/views/semantic-web.php:178
+#: admin/views/semantic-web.php:305
+msgid "Format"
+msgstr ""
+
+#: admin/views/semantic-web.php:201
+msgid "Or use the format query parameter:"
+msgstr ""
+
+#: admin/views/semantic-web.php:209
+msgid "SPARQL Query Interface"
+msgstr ""
+
+#: admin/views/semantic-web.php:211
+msgid "Execute SPARQL queries against the results database. Supports SELECT, CONSTRUCT, ASK, and DESCRIBE."
+msgstr ""
+
+#: admin/views/semantic-web.php:216
+msgid "Query:"
+msgstr ""
+
+#: admin/views/semantic-web.php:232
+msgid "Query result format"
+msgstr ""
+
+#: admin/views/semantic-web.php:241
+msgid "Execute Query"
+msgstr ""
+
+#: admin/views/semantic-web.php:247
+#: admin/views/semantic-web.php:296
+#: includes/class-data-exporter.php:179
+#: public/director-portal.php:19
+#: public/director-portal.php:81
+msgid "Results"
+msgstr ""
+
+#: admin/views/semantic-web.php:255
+msgid "Example Queries"
+msgstr ""
+
+#: admin/views/semantic-web.php:267
+msgid "Load Example"
+msgstr ""
+
+#: admin/views/semantic-web.php:277
+msgid "Export RDF Data"
+msgstr ""
+
+#: admin/views/semantic-web.php:279
+msgid "Download your complete dataset in various RDF formats."
+msgstr ""
+
+#: admin/views/semantic-web.php:284
+msgid "Data to Export"
+msgstr ""
+
+#: admin/views/semantic-web.php:300
+msgid "Include Ontology"
+msgstr ""
+
+#: admin/views/semantic-web.php:320
+msgid "Download Events"
+msgstr ""
+
+#: admin/views/semantic-web.php:324
+msgid "Download Athletes"
+msgstr ""
+
+#: admin/views/semantic-web.php:328
+msgid "Download Results"
+msgstr ""
+
+#: admin/views/semantic-web.php:334
+msgid "Quick Links"
+msgstr ""
+
+#: admin/views/semantic-web.php:339
+msgid "SPARQL Endpoint"
+msgstr ""
+
+#: admin/views/semantic-web.php:343
+#: admin/views/semantic-web.php:352
+#: admin/views/semantic-web.php:361
+msgid "Open"
+msgstr ""
+
+#: admin/views/semantic-web.php:348
+msgid "VoID Description"
+msgstr ""
+
+#: admin/views/semantic-web.php:357
+msgid "Ontology"
+msgstr ""
+
+#: admin/views/semantic-web.php:372
+msgid "SPARQL Query Language"
+msgstr ""
+
+#: admin/views/semantic-web.php:374
+msgid "Supported Query Forms"
+msgstr ""
+
+#: admin/views/semantic-web.php:376
+msgid "Returns tabular results"
+msgstr ""
+
+#: admin/views/semantic-web.php:377
+msgid "Returns RDF triples"
+msgstr ""
+
+#: admin/views/semantic-web.php:378
+msgid "Returns boolean (true/false)"
+msgstr ""
+
+#: admin/views/semantic-web.php:379
+msgid "Returns description of resources"
+msgstr ""
+
+#: admin/views/semantic-web.php:382
+msgid "Supported Features"
+msgstr ""
+
+#: admin/views/semantic-web.php:395
+msgid "Available Prefixes"
+msgstr ""
+
+#: admin/views/semantic-web.php:410
+msgid "PAUSATF Ontology Classes"
+msgstr ""
+
+#: admin/views/semantic-web.php:415
+msgid "Class"
+msgstr ""
+
+#: admin/views/semantic-web.php:417
+msgid "Parent Class"
+msgstr ""
+
+#: admin/views/semantic-web.php:423
+msgid "An athletics competition event"
+msgstr ""
+
+#: admin/views/semantic-web.php:428
+msgid "A competitor in athletics events"
+msgstr ""
+
+#: admin/views/semantic-web.php:433
+msgid "The result of an athlete in a competition"
+msgstr ""
+
+#: admin/views/semantic-web.php:438
+msgid "An age-based competition division"
+msgstr ""
+
+#: admin/views/semantic-web.php:446
+msgid "PAUSATF Ontology Properties"
+msgstr ""
+
+#: admin/views/semantic-web.php:451
+msgid "Property"
+msgstr ""
+
+#: admin/views/semantic-web.php:452
+msgid "Domain"
+msgstr ""
+
+#: admin/views/semantic-web.php:453
+msgid "Range"
+msgstr ""
+
+#: admin/views/semantic-web.php:462
+msgid "The event this result is from"
+msgstr ""
+
+#: admin/views/semantic-web.php:468
+msgid "The athlete who achieved this result"
+msgstr ""
+
+#: admin/views/semantic-web.php:474
+msgid "Overall finishing place"
+msgstr ""
+
+#: admin/views/semantic-web.php:480
+msgid "Place within age division"
+msgstr ""
+
+#: admin/views/semantic-web.php:486
+msgid "Finishing time in seconds"
+msgstr ""
+
+#: admin/views/semantic-web.php:492
+msgid "Human-readable time display"
+msgstr ""
+
+#: admin/views/semantic-web.php:498
+msgid "The age division for this result"
+msgstr ""
+
+#: admin/views/semantic-web.php:504
+msgid "Age of athlete at time of competition"
+msgstr ""
+
+#: admin/views/settings.php:16
+msgid "You cannot manage these settings."
+msgstr ""
+
+#: admin/views/settings.php:42
+msgid "Features"
+msgstr ""
+
+#: admin/views/settings.php:43
+msgid "General"
+msgstr ""
+
+#: admin/views/settings.php:44
+msgid "Integrations"
+msgstr ""
+
+#: admin/views/settings.php:45
+msgid "Tools"
+msgstr ""
+
+#: admin/views/settings.php:53
+msgid "PAUSATF Results Settings"
+msgstr ""
+
+#: admin/views/settings.php:62
+msgid "Results settings"
+msgstr ""
+
+#: admin/views/settings.php:79
+msgid "Select the features to load and their requirements. Saving keeps preferences for unavailable features."
+msgstr ""
+
+#: admin/views/settings.php:83
+msgid "Enable All"
+msgstr ""
+
+#: admin/views/settings.php:86
+msgid "Disable All Optional"
+msgstr ""
+
+#: admin/views/settings.php:89
+msgid "Reset to Defaults"
+msgstr ""
+
+#. translators: 1: Enabled feature count. 2: Total feature count in the category.
+#: admin/views/settings.php:96
+#, php-format
+msgid "%1$d of %2$d enabled"
+msgstr ""
+
+#. translators: %s is a comma-separated list of unmet feature requirements.
+#: admin/views/settings.php:162
+#, php-format
+msgid "Missing: %s"
+msgstr ""
+
+#. translators: %s is a comma-separated list of required features.
+#: admin/views/settings.php:180
+#, php-format
+msgid "Requires: %s"
+msgstr ""
+
+#: admin/views/settings.php:200
+msgid "Enabled"
+msgstr ""
+
+#: admin/views/settings.php:201
+msgid "Disabled"
+msgstr ""
+
+#: admin/views/settings.php:207
+msgid "Core Feature"
+msgstr ""
+
+#: admin/views/settings.php:212
+msgid "Requirements Not Met"
+msgstr ""
+
+#: admin/views/settings.php:226
+msgid "Save Feature Settings"
+msgstr ""
+
+#: admin/views/settings.php:241
+msgid "Enable Auto-Sync"
+msgstr ""
+
+#: admin/views/settings.php:245
+msgid "Automatically check for new results"
+msgstr ""
+
+#: admin/views/settings.php:248
+msgid "When enabled, the plugin will periodically check pausatf.org for new results."
+msgstr ""
+
+#: admin/views/settings.php:253
+msgid "Sync Frequency"
+msgstr ""
+
+#: admin/views/settings.php:267
+#: includes/class-feature-manager.php:62
+msgid "Athlete Management"
+msgstr ""
+
+#: admin/views/settings.php:271
+msgid "Auto-Create Athletes"
+msgstr ""
+
+#: admin/views/settings.php:275
+msgid "Keep the automatic profile creation preference"
+msgstr ""
+
+#: admin/views/settings.php:278
+msgid "This preference is retained for compatibility. Use Create Missing Athlete Profiles in Tools to publish profiles."
+msgstr ""
+
+#: admin/views/settings.php:283
+msgid "Minimum Events"
+msgstr ""
+
+#: admin/views/settings.php:289
+msgid "Minimum number of events for bulk profile creation in Tools (1 to 20)."
+msgstr ""
+
+#: admin/views/settings.php:297
+msgid "Data Source"
+msgstr ""
+
+#: admin/views/settings.php:301
+msgid "Legacy Source URL"
+msgstr ""
+
+#: admin/views/settings.php:305
+msgid "The base URL for fetching legacy results. This is configured in the plugin."
+msgstr ""
+
+#: admin/views/settings.php:314
+msgid "Save Settings"
+msgstr ""
+
+#: admin/views/settings.php:323
+msgid "No integrations are currently enabled."
+msgstr ""
+
+#: admin/views/settings.php:324
+msgid "Enable integrations in Features"
+msgstr ""
+
+#: admin/views/settings.php:329
+msgid "Leave a field blank to keep its saved value. To remove a value, leave the field blank and select Remove."
+msgstr ""
+
+#: admin/views/settings.php:337
+msgid "RunSignUp API Portal"
+msgstr ""
+
+#: admin/views/settings.php:339
+msgid "Contact Athlinks for API access."
+msgstr ""
+
+#: admin/views/settings.php:341
+msgid "Contact USATF for association API access."
+msgstr ""
+
+#: admin/views/settings.php:343
+msgid "Strava API Settings"
+msgstr ""
+
+#: admin/views/settings.php:345
+msgid "Callback URL"
+msgstr ""
+
+#: admin/views/settings.php:367
+msgid "Saved"
+msgstr ""
+
+#: admin/views/settings.php:367
+msgid "Not saved"
+msgstr ""
+
+#: admin/views/settings.php:372
+msgid "Remove"
+msgstr ""
+
+#: admin/views/settings.php:382
+msgid "Save Integration Settings"
+msgstr ""
+
+#: admin/views/settings.php:391
+msgid "Bulk Operations"
+msgstr ""
+
+#: admin/views/settings.php:395
+msgid "Create Athlete Profiles"
+msgstr ""
+
+#: admin/views/settings.php:398
+msgid "Create Missing Athlete Profiles"
+msgstr ""
+
+#: admin/views/settings.php:402
+msgid "Counts distinct public events. Skips existing profiles, known namesakes and names with linked results. Review identical names before publishing."
+msgstr ""
+
+#: admin/views/settings.php:407
+msgid "Import history"
+msgstr ""
+
+#: admin/views/settings.php:413
+msgid "Re-parse source pages and compare them with published results. The review leaves results and import history unchanged."
+msgstr ""
+
+#: admin/views/settings.php:426
+msgid "Scan for Records"
+msgstr ""
+
+#: admin/views/settings.php:429
+msgid "Scan All Results for Potential Records"
+msgstr ""
+
+#: admin/views/settings.php:433
+msgid "Scans all imported results to identify potential association records."
+msgstr ""
+
+#: admin/views/settings.php:443
+msgid "Rankings"
+msgstr ""
+
+#: admin/views/settings.php:447
+msgid "Regenerate Rankings"
+msgstr ""
+
+#: admin/views/settings.php:450
+msgid "Regenerate All Rankings"
+msgstr ""
+
+#: admin/views/settings.php:454
+msgid "Recalculates all rankings based on current results data."
+msgstr ""
+
+#: admin/views/settings.php:463
+msgid "Database"
+msgstr ""
+
+#: admin/views/settings.php:467
+msgid "Database Tables"
+msgstr ""
+
+#: admin/views/settings.php:470
+msgid "Repair Database Tables"
+msgstr ""
+
+#: admin/views/settings.php:474
+msgid "Recreates any missing database tables required by enabled features."
+msgstr ""
+
+#: admin/views/settings.php:479
+msgid "Cache"
+msgstr ""
+
+#: admin/views/settings.php:482
+msgid "Clear Results Manager caches"
+msgstr ""
+
+#: admin/views/settings.php:486
+msgid "Clears event summaries and database-backed membership lookups and certificate rate limits. Entries in shared transient caches expire separately."
+msgstr ""
+
+#: admin/views/settings.php:494
+msgid "Danger Zone"
+msgstr ""
+
+#: admin/views/settings.php:498
+msgid "Delete All Data"
+msgstr ""
+
+#: admin/views/settings.php:501
+msgid "Delete All Results Data"
+msgstr ""
+
+#: admin/views/settings.php:504
+msgid "Verify a restorable backup and pause imports first. This permanently clears Results Manager tables, athlete profiles, claims and events owned by Results Manager. Site-owned events and archive tables stay in place."
+msgstr ""
+
+#: admin/views/settings.php:526
+msgid "Working…"
+msgstr ""
+
+#: admin/views/settings.php:537
+msgid "Operation completed successfully."
+msgstr ""
+
+#: admin/views/settings.php:538
+msgid "Operation failed."
+msgstr ""
+
+#: admin/views/settings.php:541
+msgid "No confirmation received. Check the database and backup before trying again."
+msgstr ""
+
+#: admin/views/settings.php:542
+msgid "Request failed. Please try again."
+msgstr ""
+
+#: admin/views/settings.php:551
+msgid "Publish missing athlete profiles and link their matching public results? People can share a printed name."
+msgstr ""
+
+#: admin/views/settings.php:557
+msgid "Permanently clear Results Manager tables and delete eligible posts? Recovery requires a backup."
+msgstr ""
+
+#: cron/class-sync-scheduler.php:60
+msgid "Once Weekly"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:37
+#: includes/archive/class-archive-module.php:126
+msgid "Archive review"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:130
+msgid "Install the additive archive tables before staging candidates. Existing results are retained."
+msgstr ""
+
+#: includes/archive/class-archive-module.php:131
+msgid "Install archive tables"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:135
+msgid "Archive operation confirmed."
+msgstr ""
+
+#: includes/archive/class-archive-module.php:136
+msgid "Stage a candidate"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:136
+msgid "Upload the context bundle and its original source. Staging does not publish results. A different administrator must compare the source and submit a verification report."
+msgstr ""
+
+#: includes/archive/class-archive-module.php:137
+msgid "Stage candidate"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:141
+msgid "Candidate details"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:142
+msgid "Bundle checksum:"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:143
+msgid "Original context and source locations"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:144
+msgid "Independent verification evidence"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:147
+msgid "Save independent review"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:148
+msgid "Another administrator must review this candidate."
+msgstr ""
+
+#: includes/archive/class-archive-module.php:149
+msgid "Publish this verified version"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:151
+msgid "Display shortcode:"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:152
+msgid "Withdraw public release"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:159
+msgid "Recent candidates and releases"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:165
+#: includes/class-athlete-claim.php:822
+#: public/class-frontend-display.php:316
+#: public/class-shortcodes.php:353
+msgid "Previous page"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:166
+#: includes/class-athlete-claim.php:825
+#: public/class-frontend-display.php:323
+#: public/class-shortcodes.php:360
+msgid "Next page"
+msgstr ""
+
+#: includes/archive/class-archive-module.php:168
+msgid "Archive information is unavailable. Check schema installation and review the operation before retrying."
+msgstr ""
+
+#: includes/archive/class-archive-module.php:176
+msgid "Published archive release not found."
+msgstr ""
+
+#: includes/archive/class-archive-module.php:181
+msgid "Archive results are unavailable."
+msgstr ""
+
+#: includes/archive/class-archive-view.php:26
+msgid "Source values and separately labelled calculations are retained. Unreported information remains unknown; extraction review does not ratify records."
+msgstr ""
+
+#: includes/archive/class-archive-view.php:28
+msgid "Original results"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:59
+msgid "See place details"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:67
+msgid "Performances"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:75
+msgid "Archive result pages"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:80
+msgid "Overall place is across the reported field; sex-category place is within the source sex category; division place is within the printed division. Age divisions are identified only when the source provides age context. These are source places, not recalculated rankings."
+msgstr ""
+
+#: includes/archive/class-archive-view.php:90
+msgid "Overall"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:91
+msgid "Sex category"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:101
+msgid "Place details and calculation provenance"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:159
+msgid "Team standings"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:159
+msgid "Individual standings"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:177
+msgid "Name as printed"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:179
+msgid "Total as printed"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:182
+msgid "Series standings"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:183
+msgid "Places, points and totals are shown as printed; they are not recalculated."
+msgstr ""
+
+#: includes/archive/class-archive-view.php:209
+#: pausatf-results.php:223
+#: public/class-shortcodes.php:398
+msgid "Event"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:209
+msgid "Mark"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:210
+msgid "Holder as printed"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:211
+msgid "Meet"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:212
+msgid "Status as listed"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:216
+msgid "Records lists"
+msgstr ""
+
+#: includes/archive/class-archive-view.php:217
+msgid "Records are shown as listed by the source. Listing here does not ratify a record."
+msgstr ""
+
+#: includes/archive/class-archive-view.php:235
+msgid "Not reported"
+msgstr ""
+
+#: includes/class-athlete-claim.php:53
+msgid "Profile Claims"
+msgstr ""
+
+#: includes/class-athlete-claim.php:54
+msgid "Profile Claim"
+msgstr ""
+
+#: includes/class-athlete-claim.php:114
+msgid "You must be logged in to claim a profile."
+msgstr ""
+
+#: includes/class-athlete-claim.php:117
+#: public/class-shortcodes.php:129
+msgid "Athlete not found."
+msgstr ""
+
+#: includes/class-athlete-claim.php:120
+msgid "You have already claimed an athlete profile."
+msgstr ""
+
+#: includes/class-athlete-claim.php:123
+msgid "This athlete profile has already been claimed."
+msgstr ""
+
+#: includes/class-athlete-claim.php:136
+msgid "Please contact an administrator to check the profile link."
+msgstr ""
+
+#: includes/class-athlete-claim.php:147
+msgid "Unable to complete this claim. Check the profile and try again."
+msgstr ""
+
+#: includes/class-athlete-claim.php:165
+msgid "Claims are busy. Please try again."
+msgstr ""
+
+#: includes/class-athlete-claim.php:236
+msgid "Verification email sent. Please check your inbox."
+msgstr ""
+
+#: includes/class-athlete-claim.php:246
+msgid "Your claim has been submitted for review."
+msgstr ""
+
+#: includes/class-athlete-claim.php:259
+msgid "Your claim is already pending."
+msgstr ""
+
+#: includes/class-athlete-claim.php:269
+msgid "Please check your inbox for the verification link."
+msgstr ""
+
+#: includes/class-athlete-claim.php:375
+msgid "Profile claimed successfully!"
+msgstr ""
+
+#: includes/class-athlete-claim.php:417
+msgid "Claim denied."
+msgstr ""
+
+#: includes/class-athlete-claim.php:447
+msgid "Profile unclaimed."
+msgstr ""
+
+#: includes/class-athlete-claim.php:481
+msgid "Verify your PAUSATF athlete profile claim"
+msgstr ""
+
+#. translators: 1 is the athlete name, 2 is a verification link.
+#: includes/class-athlete-claim.php:484
+#, php-format
+msgid ""
+"Confirm your claim for %1$s within 24 hours.\n"
+"\n"
+"%2$s"
+msgstr ""
+
+#: includes/class-athlete-claim.php:499
+msgid "New athlete profile claim request"
+msgstr ""
+
+#. translators: %s is the URL where an administrator reviews the claim.
+#: includes/class-athlete-claim.php:502
+#, php-format
+msgid ""
+"A new athlete profile claim has been submitted.\n"
+"\n"
+"Review it here: %s"
+msgstr ""
+
+#: includes/class-athlete-claim.php:519
+msgid "Your PAUSATF athlete profile claim has been approved"
+msgstr ""
+
+#. translators: 1: athlete profile title, 2: profile URL.
+#: includes/class-athlete-claim.php:522
+#, php-format
+msgid ""
+"Your claim for the athlete profile \"%1$s\" has been approved.\n"
+"\n"
+"View your profile: %2$s"
+msgstr ""
+
+#: includes/class-athlete-claim.php:538
+msgid "Your athlete profile claim has been denied."
+msgstr ""
+
+#: includes/class-athlete-claim.php:540
+msgid "Reason:"
+msgstr ""
+
+#: includes/class-athlete-claim.php:545
+msgid "Your PAUSATF athlete profile claim status"
+msgstr ""
+
+#: includes/class-athlete-claim.php:552
+msgid "Please sign in and submit the form."
+msgstr ""
+
+#: includes/class-athlete-claim.php:575
+msgid "Confirm the profile removal."
+msgstr ""
+
+#: includes/class-athlete-claim.php:600
+msgid "Sign in as the claimant and use a valid verification link."
+msgstr ""
+
+#: includes/class-athlete-claim.php:609
+msgid "Confirm profile claim"
+msgstr ""
+
+#: includes/class-athlete-claim.php:611
+msgid "Verify profile"
+msgstr ""
+
+#: includes/class-athlete-claim.php:651
+msgid "Review claim"
+msgstr ""
+
+#: includes/class-athlete-claim.php:661
+msgid "Claim decision saved."
+msgstr ""
+
+#: includes/class-athlete-claim.php:672
+msgid "Review athlete claim"
+msgstr ""
+
+#. translators: 1 and 2 identify the WordPress account, 3 and 4 the athlete post.
+#: includes/class-athlete-claim.php:675
+#, php-format
+msgid "Account %1$s (#%2$d) requests %3$s (#%4$d). Verify identity before approving."
+msgstr ""
+
+#: includes/class-athlete-claim.php:682
+msgid "Decision"
+msgstr ""
+
+#: includes/class-athlete-claim.php:684
+msgid "Choose a decision"
+msgstr ""
+
+#: includes/class-athlete-claim.php:685
+msgid "Approve claim"
+msgstr ""
+
+#: includes/class-athlete-claim.php:686
+msgid "Deny claim"
+msgstr ""
+
+#: includes/class-athlete-claim.php:689
+msgid "Reason if denying (sent to the claimant)"
+msgstr ""
+
+#: includes/class-athlete-claim.php:693
+msgid "Save decision"
+msgstr ""
+
+#: includes/class-athlete-claim.php:725
+msgid "Disconnect this profile from my account"
+msgstr ""
+
+#: includes/class-athlete-claim.php:728
+msgid "Unclaim this profile"
+msgstr ""
+
+#: includes/class-athlete-claim.php:728
+msgid "Claim this profile"
+msgstr ""
+
+#: includes/class-athlete-claim.php:740
+msgid "Please log in to view your results."
+msgstr ""
+
+#: includes/class-athlete-claim.php:761
+msgid "Please log in to claim a profile."
+msgstr ""
+
+#: includes/class-athlete-claim.php:767
+msgid "Please contact an administrator to check your existing profile link."
+msgstr ""
+
+#: includes/class-athlete-claim.php:769
+msgid "Your linked profile"
+msgstr ""
+
+#: includes/class-athlete-claim.php:791
+msgid "Profile disconnected."
+msgstr ""
+
+#: includes/class-athlete-claim.php:793
+msgid "Your claim is pending review."
+msgstr ""
+
+#: includes/class-athlete-claim.php:797
+#: public/class-shortcodes.php:263
+msgid "Athlete name"
+msgstr ""
+
+#: includes/class-athlete-claim.php:799
+#: public/class-shortcodes.php:286
+msgid "Search"
+msgstr ""
+
+#: includes/class-athlete-claim.php:802
+msgid "Check the athlete name and page number."
+msgstr ""
+
+#: includes/class-athlete-claim.php:804
+msgid "No matching athlete profiles."
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:51
+msgid "Log in to view your athlete dashboard."
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:68
+msgid "Recent results"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:69
+msgid "Personal records"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:70
+msgid "Division rankings"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:71
+msgid "Association records"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:72
+msgid "Account details"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:84
+msgid "USATF Member"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:94
+msgid "Athlete dashboard"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:104
+msgid "No recent results."
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:119
+msgid "No personal records available."
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:129
+msgid "No rankings available."
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:136
+msgid "Seasonal"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:137
+msgid "Age graded"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:138
+msgid "All time"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:147
+msgid "No association records available."
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:160
+msgid "USATF number"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:165
+#: includes/class-athlete-dashboard.php:173
+msgid "Connected"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:167
+msgid "Connect Strava"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:169
+#: includes/class-athlete-dashboard.php:173
+msgid "Not connected"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:174
+msgid "Email for new results"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:175
+#: includes/class-athlete-dashboard.php:177
+msgid "On"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:175
+#: includes/class-athlete-dashboard.php:177
+msgid "Off"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:176
+msgid "Email for ranking changes"
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:192
+msgid "Contact an administrator to link your athlete profile."
+msgstr ""
+
+#: includes/class-athlete-dashboard.php:396
+msgid "Profile unavailable."
+msgstr ""
+
+#: includes/class-athlete-database.php:74
+msgid "Check the history page number and result limit."
+msgstr ""
+
+#: includes/class-athlete-database.php:84
+#: public/class-frontend-display.php:184
+msgid "Results changed. Reload this page to try again."
+msgstr ""
+
+#: includes/class-athlete-database.php:263
+msgid "Profile creation is busy. Please try again."
+msgstr ""
+
+#: includes/class-athlete-database.php:315
+msgid "Profile creation stopped. Review recent athlete drafts before retrying."
+msgstr ""
+
+#: includes/class-athlete-database.php:555
+msgid "Could not create an athlete draft."
+msgstr ""
+
+#. translators: %d: athlete post ID.
+#: includes/class-athlete-database.php:604
+#, php-format
+msgid "Check athlete draft #%d. The links could not be confirmed."
+msgstr ""
+
+#. translators: %d: athlete post ID.
+#: includes/class-athlete-database.php:692
+#, php-format
+msgid "Results linked. Check the identity and publication of athlete profile #%d."
+msgstr ""
+
+#: includes/class-canonical-event-service.php:28
+msgid "A canonical event requires event_uid and name."
+msgstr ""
+
+#: includes/class-canonical-event-service.php:33
+msgid "Results must be a list of rows."
+msgstr ""
+
+#: includes/class-canonical-event-service.php:46
+#: includes/class-canonical-event-service.php:252
+msgid "Check the event dates before importing."
+msgstr ""
+
+#: includes/class-canonical-event-service.php:51
+msgid "Import confidence must be a number from 0 to 1."
+msgstr ""
+
+#: includes/class-canonical-event-service.php:56
+msgid "Could not encode the source event."
+msgstr ""
+
+#: includes/class-canonical-event-service.php:164
+msgid "The organizer changed. Supply the new organizer URL or review the saved link before importing."
+msgstr ""
+
+#: includes/class-canonical-event-service.php:172
+msgid "The venue changed. Supply the new map URL or review the saved map before importing."
+msgstr ""
+
+#. translators: %d is the one-based result row number.
+#: includes/class-canonical-event-service.php:468
+#, php-format
+msgid "Check the name and result fields in row %d."
+msgstr ""
+
+#. translators: 1: repeated row number, 2: original row number.
+#: includes/class-canonical-event-service.php:482
+#: includes/class-csv-importer.php:238
+#, php-format
+msgid "Result row %1$d repeats row %2$d. Check the source before importing."
+msgstr ""
+
+#: includes/class-certificates.php:692
+#: includes/class-certificates.php:721
+#: includes/class-certificates.php:732
+#: includes/class-certificates.php:749
+#: includes/class-certificates.php:761
+msgid "Not found."
+msgstr ""
+
+#: includes/class-certificates.php:727
+#: includes/class-certificates.php:756
+msgid "Too many requests. Please try again shortly."
+msgstr ""
+
+#: includes/class-certificates.php:773
+msgid "Download Certificate"
+msgstr ""
+
+#: includes/class-certificates.php:820
+msgid "Share on Twitter"
+msgstr ""
+
+#: includes/class-certificates.php:824
+msgid "Share on Facebook"
+msgstr ""
+
+#: includes/class-certificates.php:828
+msgid "Download for Instagram"
+msgstr ""
+
+#: includes/class-club-manager.php:41
+msgid "Clubs"
+msgstr ""
+
+#: includes/class-club-manager.php:43
+#: includes/class-club-manager.php:44
+msgid "Add New Club"
+msgstr ""
+
+#: includes/class-club-manager.php:45
+msgid "Edit Club"
+msgstr ""
+
+#: includes/class-club-manager.php:46
+msgid "View Club"
+msgstr ""
+
+#: includes/class-club-manager.php:47
+msgid "Search Clubs"
+msgstr ""
+
+#: includes/class-club-manager.php:62
+msgid "Regions"
+msgstr ""
+
+#: includes/class-club-manager.php:63
+msgid "Region"
+msgstr ""
+
+#: includes/class-csv-importer.php:56
+msgid "Upload a CSV, TSV or TXT file."
+msgstr ""
+
+#: includes/class-csv-importer.php:71
+msgid "Could not open the results file."
+msgstr ""
+
+#: includes/class-csv-importer.php:80
+msgid "Could not read the complete results file."
+msgstr ""
+
+#: includes/class-csv-importer.php:89
+msgid "Check the event ID."
+msgstr ""
+
+#: includes/class-csv-importer.php:103
+msgid "Check for an existing import before creating this event."
+msgstr ""
+
+#: includes/class-csv-importer.php:114
+msgid "Check the event draft and import history before retrying."
+msgstr ""
+
+#: includes/class-csv-importer.php:122
+msgid "The draft results changed. Check the event before retrying."
+msgstr ""
+
+#. translators: %d is a WordPress event ID.
+#: includes/class-csv-importer.php:157
+#, php-format
+msgid "Results were saved for event %d. Check publication before retrying."
+msgstr ""
+
+#: includes/class-csv-importer.php:183
+msgid "Include a header row of up to 65,535 bytes."
+msgstr ""
+
+#: includes/class-csv-importer.php:220
+msgid "Use a file with at most 100,000 results."
+msgstr ""
+
+#: includes/class-csv-importer.php:258
+msgid "The file must contain at least one complete result."
+msgstr ""
+
+#. translators: %d is the one-based CSV row number including the header.
+#: includes/class-csv-importer.php:287
+#, php-format
+msgid "Check the name, values and column count in row %d."
+msgstr ""
+
+#. translators: 1, 2: CSV column numbers.
+#: includes/class-csv-importer.php:396
+#, php-format
+msgid "Columns %1$d and %2$d map to the same result field. Choose one."
+msgstr ""
+
+#: includes/class-csv-importer.php:403
+msgid "Include a column for the athlete name."
+msgstr ""
+
+#: includes/class-data-exporter.php:42
+msgid "Invalid download request."
+msgstr ""
+
+#: includes/class-data-exporter.php:50
+#: includes/class-data-exporter.php:78
+msgid "Invalid export parameters."
+msgstr ""
+
+#: includes/class-data-exporter.php:55
+msgid "Invalid athlete filter."
+msgstr ""
+
+#: includes/class-data-exporter.php:82
+#: includes/class-data-exporter.php:273
+#: public/class-frontend-display.php:131
+#: public/class-frontend-display.php:178
+#: public/class-shortcodes.php:59
+msgid "Event not found."
+msgstr ""
+
+#: includes/class-data-exporter.php:167
+msgid "All Results"
+msgstr ""
+
+#: includes/class-data-exporter.php:200
+msgid "Print / Save as PDF"
+msgstr ""
+
+#: includes/class-data-exporter.php:201
+msgid "Close"
+msgstr ""
+
+#. translators: %s: Local date and time of the export.
+#: includes/class-data-exporter.php:207
+#, php-format
+msgid "Generated on %s"
+msgstr ""
+
+#: includes/class-data-exporter.php:212
+msgid "Competition results"
+msgstr ""
+
+#: includes/class-data-exporter.php:216
+#: public/class-frontend-display.php:214
+#: public/class-shortcodes.php:403
+msgid "Name"
+msgstr ""
+
+#: includes/class-data-exporter.php:217
+#: public/class-frontend-display.php:215
+#: public/class-shortcodes.php:404
+msgid "Age"
+msgstr ""
+
+#: includes/class-data-exporter.php:219
+#: public/class-frontend-display.php:217
+#: public/class-shortcodes.php:406
+msgid "Time"
+msgstr ""
+
+#: includes/class-data-exporter.php:220
+#: public/class-frontend-display.php:218
+#: public/class-frontend-display.php:486
+#: public/class-shortcodes.php:146
+#: public/class-shortcodes.php:216
+#: public/class-shortcodes.php:407
+msgid "Points"
+msgstr ""
+
+#: includes/class-data-exporter.php:304
+msgid "Could not load results."
+msgstr ""
+
+#: includes/class-data-exporter.php:307
+msgid "More than 10,000 results match. Choose one event or narrow the athlete filter."
+msgstr ""
+
+#: includes/class-data-exporter.php:314
+msgid "Could not load event dates."
+msgstr ""
+
+#: includes/class-feature-manager.php:53
+msgid "Results Import & Display"
+msgstr ""
+
+#: includes/class-feature-manager.php:54
+msgid "Core functionality for importing and displaying race results."
+msgstr ""
+
+#: includes/class-feature-manager.php:63
+msgid "Core athlete profiles and tracking system."
+msgstr ""
+
+#: includes/class-feature-manager.php:72
+msgid "USATF Rules Engine"
+msgstr ""
+
+#: includes/class-feature-manager.php:73
+msgid "Complete USATF competition rules including age divisions, record categories, and event standards."
+msgstr ""
+
+#: includes/class-feature-manager.php:90
+msgid "Records Database"
+msgstr ""
+
+#: includes/class-feature-manager.php:91
+msgid "Track association records by event, age group, and division with verification workflow."
+msgstr ""
+
+#: includes/class-feature-manager.php:102
+msgid "Ranking System"
+msgstr ""
+
+#: includes/class-feature-manager.php:103
+msgid "Seasonal and all-time rankings."
+msgstr ""
+
+#: includes/class-feature-manager.php:114
+msgid "Age-Graded Rankings"
+msgstr ""
+
+#: includes/class-feature-manager.php:115
+msgid "Rank adult performances by age-graded percentage. Needs an imported age-grading factor table (docs/age-grading.md); without one nothing is graded."
+msgstr ""
+
+#: includes/class-feature-manager.php:126
+msgid "Athlete Dashboard"
+msgstr ""
+
+#: includes/class-feature-manager.php:127
+msgid "Personal portal for athletes to view results, PRs, rankings, and manage their profile."
+msgstr ""
+
+#: includes/class-feature-manager.php:137
+msgid "Athlete Self-Claim"
+msgstr ""
+
+#: includes/class-feature-manager.php:138
+msgid "Allow users to claim and link their athlete profiles to WordPress accounts."
+msgstr ""
+
+#: includes/class-feature-manager.php:147
+msgid "Certificates & Social Sharing"
+msgstr ""
+
+#: includes/class-feature-manager.php:148
+msgid "Generate PDF certificates and social media share cards for results."
+msgstr ""
+
+#: includes/class-feature-manager.php:159
+msgid "Grand Prix Series"
+msgstr ""
+
+#: includes/class-feature-manager.php:160
+msgid "Multi-race series point tracking with configurable scoring systems."
+msgstr ""
+
+#: includes/class-feature-manager.php:171
+msgid "Performance Tracker"
+msgstr ""
+
+#: includes/class-feature-manager.php:172
+msgid "Track athlete performance trends and personal records over time."
+msgstr ""
+
+#: includes/class-feature-manager.php:181
+msgid "Club Manager"
+msgstr ""
+
+#: includes/class-feature-manager.php:182
+msgid "Manage clubs/teams and aggregate team results."
+msgstr ""
+
+#: includes/class-feature-manager.php:192
+#: includes/class-race-director-portal.php:111
+#: includes/class-race-director-portal.php:123
+#: includes/class-race-director-portal.php:263
+#: public/director-portal.php:10
+msgid "Race Director Portal"
+msgstr ""
+
+#: includes/class-feature-manager.php:193
+msgid "Self-service portal for race directors to submit events and upload results."
+msgstr ""
+
+#: includes/class-feature-manager.php:205
+msgid "CSV Import"
+msgstr ""
+
+#: includes/class-feature-manager.php:206
+msgid "Import results from CSV files with flexible column mapping."
+msgstr ""
+
+#: includes/class-feature-manager.php:215
+msgid "Data Export"
+msgstr ""
+
+#: includes/class-feature-manager.php:216
+msgid "Export results and athlete data in various formats (CSV, JSON, XML)."
+msgstr ""
+
+#: includes/class-feature-manager.php:226
+msgid "Hy-Tek Import"
+msgstr ""
+
+#: includes/class-feature-manager.php:227
+msgid "Import results from Hy-Tek Meet Manager timing software."
+msgstr ""
+
+#: includes/class-feature-manager.php:236
+msgid "RunSignUp Integration"
+msgstr ""
+
+#: includes/class-feature-manager.php:237
+msgid "Sync events and results from RunSignUp race management platform."
+msgstr ""
+
+#: includes/class-feature-manager.php:247
+msgid "Athlinks Integration"
+msgstr ""
+
+#: includes/class-feature-manager.php:248
+msgid "Sync athlete race history from Athlinks database."
+msgstr ""
+
+#: includes/class-feature-manager.php:258
+msgid "USATF Membership Verification"
+msgstr ""
+
+#: includes/class-feature-manager.php:259
+msgid "Verify athlete USATF membership status for championship eligibility."
+msgstr ""
+
+#: includes/class-feature-manager.php:269
+msgid "Timing Systems Import"
+msgstr ""
+
+#: includes/class-feature-manager.php:270
+msgid "Import results from ChronoTrack, MYLAPS and Webscorer."
+msgstr ""
+
+#: includes/class-feature-manager.php:279
+msgid "Strava Integration"
+msgstr ""
+
+#: includes/class-feature-manager.php:280
+msgid "OAuth integration to link results with Strava activities."
+msgstr ""
+
+#: includes/class-feature-manager.php:290
+msgid "UltraSignup Import"
+msgstr ""
+
+#: includes/class-feature-manager.php:291
+msgid "Import ultra and trail race results from UltraSignup."
+msgstr ""
+
+#: includes/class-feature-manager.php:301
+msgid "REST API"
+msgstr ""
+
+#: includes/class-feature-manager.php:302
+msgid "WordPress REST API endpoints for results, athletes, and events."
+msgstr ""
+
+#: includes/class-feature-manager.php:311
+msgid "GraphQL API"
+msgstr ""
+
+#: includes/class-feature-manager.php:312
+msgid "GraphQL endpoint for flexible data queries."
+msgstr ""
+
+#: includes/class-feature-manager.php:321
+msgid "Webhooks"
+msgstr ""
+
+#: includes/class-feature-manager.php:322
+msgid "Send event notifications to external systems when results are added."
+msgstr ""
+
+#: includes/class-feature-manager.php:332
+msgid "RDF & Linked Data"
+msgstr ""
+
+#: includes/class-feature-manager.php:333
+msgid "Export data as RDF using Schema.org, FOAF, and Dublin Core schemas. Includes SPARQL query endpoint."
+msgstr ""
+
+#: includes/class-feature-manager.php:546
+msgid "Core Features"
+msgstr ""
+
+#: includes/class-feature-manager.php:547
+msgid "Essential functionality that cannot be disabled."
+msgstr ""
+
+#: includes/class-feature-manager.php:551
+msgid "USATF Rules & Standards"
+msgstr ""
+
+#: includes/class-feature-manager.php:552
+msgid "Competition rules, age divisions, and event standards."
+msgstr ""
+
+#: includes/class-feature-manager.php:556
+msgid "Analytics & Records"
+msgstr ""
+
+#: includes/class-feature-manager.php:557
+msgid "Performance tracking, rankings, and record management."
+msgstr ""
+
+#: includes/class-feature-manager.php:561
+msgid "Athlete Experience"
+msgstr ""
+
+#: includes/class-feature-manager.php:562
+msgid "Features for athletes to manage their profiles and results."
+msgstr ""
+
+#: includes/class-feature-manager.php:566
+msgid "Competition Features"
+msgstr ""
+
+#: includes/class-feature-manager.php:567
+msgid "Series scoring, team management, and event features."
+msgstr ""
+
+#: includes/class-feature-manager.php:571
+msgid "Race Director Tools"
+msgstr ""
+
+#: includes/class-feature-manager.php:572
+msgid "Self-service tools for race organizers."
+msgstr ""
+
+#: includes/class-feature-manager.php:576
+msgid "Import & Export"
+msgstr ""
+
+#: includes/class-feature-manager.php:577
+msgid "Data import from various sources and export capabilities."
+msgstr ""
+
+#: includes/class-feature-manager.php:581
+msgid "Third-Party Integrations"
+msgstr ""
+
+#: includes/class-feature-manager.php:582
+msgid "Connect with external timing systems and platforms."
+msgstr ""
+
+#: includes/class-feature-manager.php:586
+msgid "API & Webhooks"
+msgstr ""
+
+#: includes/class-feature-manager.php:587
+msgid "Programmatic access and external notifications."
+msgstr ""
+
+#: includes/class-feature-manager.php:711
+msgid "GD Image Library"
+msgstr ""
+
+#: includes/class-feature-manager.php:712
+msgid "ImageMagick"
+msgstr ""
+
+#: includes/class-feature-manager.php:713
+msgid "cURL Extension"
+msgstr ""
+
+#: includes/class-provider-race.php:22
+msgid "Check the race details and results."
+msgstr ""
+
+#. translators: 1: repeated result number, 2: original result number.
+#: includes/class-provider-race.php:58
+#: includes/storage/class-results-repository.php:352
+#, php-format
+msgid "Result %1$d repeats result %2$d."
+msgstr ""
+
+#. translators: %d is a one-based result number.
+#: includes/class-provider-race.php:72
+#, php-format
+msgid "Check the provider fields for result %d."
+msgstr ""
+
+#: includes/class-provider-race.php:83
+msgid "Check for another import of this race."
+msgstr ""
+
+#: includes/class-provider-race.php:100
+msgid "Could not identify a single event for this race. Review the event list."
+msgstr ""
+
+#: includes/class-provider-race.php:127
+msgid "Could not create the race draft."
+msgstr ""
+
+#: includes/class-provider-race.php:134
+msgid "Review the existing event before importing this race again."
+msgstr ""
+
+#: includes/class-provider-race.php:140
+#: includes/class-provider-race.php:144
+msgid "Review the race details before retrying."
+msgstr ""
+
+#: includes/class-provider-race.php:161
+msgid "Check existing Athlinks results before retrying."
+msgstr ""
+
+#: includes/class-provider-race.php:172
+msgid "The draft results have changed. Review the event before retrying."
+msgstr ""
+
+#: includes/class-provider-race.php:176
+msgid "Check the draft event type and season before retrying."
+msgstr ""
+
+#: includes/class-provider-race.php:189
+msgid "Review changes to the draft before retrying."
+msgstr ""
+
+#: includes/class-provider-race.php:268
+msgid "The draft contains results. Check publication before retrying."
+msgstr ""
+
+#: includes/class-public-results.php:100
+msgid "Invalid results page. Submit the search again to start on page one."
+msgstr ""
+
+#: includes/class-public-results.php:105
+msgid "Enter an athlete name as text."
+msgstr ""
+
+#: includes/class-public-results.php:107
+msgid "Use 255 characters or fewer for the athlete name."
+msgstr ""
+
+#: includes/class-public-results.php:109
+msgid "Enter at least two characters for the athlete name."
+msgstr ""
+
+#: includes/class-public-results.php:112
+msgid "Enter a club name as text."
+msgstr ""
+
+#: includes/class-public-results.php:114
+msgid "Use 100 characters or fewer for the club name."
+msgstr ""
+
+#: includes/class-public-results.php:116
+msgid "Enter an athlete name or at least two characters of a club name."
+msgstr ""
+
+#: includes/class-race-director-portal.php:88
+msgid "Race Director"
+msgstr ""
+
+#: includes/class-race-director-portal.php:112
+msgid "RD Portal"
+msgstr ""
+
+#: includes/class-race-director-portal.php:132
+msgid "Log in to the Race Director Portal"
+msgstr ""
+
+#: includes/class-race-director-portal.php:136
+msgid "Contact us to request race director access"
+msgstr ""
+
+#: includes/class-race-director-portal.php:146
+msgid "Published"
+msgstr ""
+
+#: includes/class-race-director-portal.php:147
+msgid "Draft"
+msgstr ""
+
+#: includes/class-race-director-portal.php:148
+msgid "Pending review"
+msgstr ""
+
+#: includes/class-race-director-portal.php:250
+msgid "Access denied."
+msgstr ""
+
+#: includes/class-race-director-portal.php:262
+msgid "Return to the portal"
+msgstr ""
+
+#: includes/class-race-director-portal.php:301
+#: includes/class-race-director-portal.php:452
+msgid "Event saved."
+msgstr ""
+
+#. translators: %d is the number of imported results.
+#: includes/class-race-director-portal.php:307
+#, php-format
+msgid "Imported %d result."
+msgid_plural "Imported %d results."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %d is the number of repeated headings omitted from the results.
+#: includes/class-race-director-portal.php:312
+#, php-format
+msgid "Skipped %d repeated table heading. Check the finisher count."
+msgid_plural "Skipped %d repeated table headings. Check the finisher count."
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/class-race-director-portal.php:323
+msgid "Select one of your events."
+msgstr ""
+
+#: includes/class-race-director-portal.php:330
+msgid "Upload a complete results file."
+msgstr ""
+
+#: includes/class-race-director-portal.php:341
+msgid "Select the format that matches your results file."
+msgstr ""
+
+#: includes/class-race-director-portal.php:350
+msgid "File content inspection is unavailable."
+msgstr ""
+
+#: includes/class-race-director-portal.php:355
+msgid "Check the type of the uploaded file."
+msgstr ""
+
+#: includes/class-race-director-portal.php:360
+msgid "Check the replacement option."
+msgstr ""
+
+#: includes/class-race-director-portal.php:374
+msgid "CSV import is disabled."
+msgstr ""
+
+#: includes/class-race-director-portal.php:380
+msgid "Hy-Tek import is disabled."
+msgstr ""
+
+#: includes/class-race-director-portal.php:386
+msgid "Could not read the uploaded results."
+msgstr ""
+
+#: includes/class-race-director-portal.php:401
+msgid "Import failed."
+msgstr ""
+
+#: includes/class-race-director-portal.php:415
+msgid "Check the event fields."
+msgstr ""
+
+#: includes/class-race-director-portal.php:423
+msgid "Enter an event name."
+msgstr ""
+
+#: includes/class-race-director-portal.php:439
+msgid "Choose one of your drafts or pending events."
+msgstr ""
+
+#: includes/class-race-director-portal.php:450
+msgid "The event could not be updated. Reload the portal and try again."
+msgstr ""
+
+#: includes/class-race-director-portal.php:461
+msgid "Enter a valid event date."
+msgstr ""
+
+#: includes/class-race-director-portal.php:466
+msgid "Check the event type and sanction status."
+msgstr ""
+
+#: includes/class-race-director-portal.php:470
+msgid "Enter a full website address beginning with https:// or http://."
+msgstr ""
+
+#: includes/class-race-director-portal.php:489
+msgid "The event could not be created."
+msgstr ""
+
+#. translators: %d is the saved WordPress post ID.
+#: includes/class-race-director-portal.php:498
+#, php-format
+msgid "Event %d was saved with incomplete details. Ask an administrator to check it before creating another event."
+msgstr ""
+
+#: includes/class-race-director-portal.php:501
+msgid "Event created successfully"
+msgstr ""
+
+#: includes/class-results-importer.php:42
+#: includes/storage/class-results-repository.php:57
+#: includes/storage/class-results-repository.php:180
+msgid "Cannot import during a results reset. Please try again later."
+msgstr ""
+
+#: includes/class-results-importer.php:87
+msgid "Could not retrieve the results page. Check the URL and try again."
+msgstr ""
+
+#: includes/class-results-importer.php:91
+msgid "The results page is empty or too large to check."
+msgstr ""
+
+#: includes/class-results-importer.php:122
+msgid "No suitable parser found for this HTML format."
+msgstr ""
+
+#: includes/class-results-importer.php:141
+#: includes/parsers/class-parser-pre.php:133
+msgid "No result rows were found."
+msgstr ""
+
+#: includes/class-results-importer.php:162
+msgid "Review the event date, finish times and result rows before importing this page."
+msgstr ""
+
+#: includes/class-results-importer.php:168
+#: includes/class-results-importer.php:359
+msgid "Check the supplied event identifier."
+msgstr ""
+
+#. translators: %s is the local results file path.
+#: includes/class-results-importer.php:210
+#, php-format
+msgid "File not found: %s"
+msgstr ""
+
+#. translators: %s is the local results file path.
+#: includes/class-results-importer.php:220
+#, php-format
+msgid "Failed to read file: %s"
+msgstr ""
+
+#: includes/class-results-importer.php:255
+msgid "Could not read the results directory. Check the path and permissions."
+msgstr ""
+
+#: includes/class-results-importer.php:327
+msgid "Select an event."
+msgstr ""
+
+#: includes/class-results-importer.php:350
+msgid "The selected event is invalid."
+msgstr ""
+
+#: includes/class-results-importer.php:370
+msgid "This source or competition already has an event. Review it before manually importing a replacement."
+msgstr ""
+
+#: includes/class-sanctions-retirement.php:54
+msgid "Event sanctions are applied for and granted through USA Track & Field."
+msgstr ""
+
+#: includes/class-sanctions-retirement.php:55
+msgid "Sanction information and links"
+msgstr ""
+
+#: includes/class-sparql-endpoint.php:142
+#: includes/class-sparql-endpoint.php:194
+msgid "Invalid query or format."
+msgstr ""
+
+#: includes/integrations/class-athlinks-integration.php:197
+msgid "Check the Athlinks configuration and athlete IDs."
+msgstr ""
+
+#: includes/integrations/class-athlinks-integration.php:202
+msgid "The Athlinks history is incomplete. Check the feed before retrying."
+msgstr ""
+
+#: includes/integrations/class-athlinks-integration.php:206
+#: public/class-shortcodes.php:380
+msgid "No results found."
+msgstr ""
+
+#. translators: %d is a one-based result number.
+#: includes/integrations/class-athlinks-integration.php:246
+#, php-format
+msgid "Check Athlinks result %d before syncing this history."
+msgstr ""
+
+#: includes/integrations/class-athlinks-integration.php:256
+msgid "Another Athlinks import is running."
+msgstr ""
+
+#: includes/integrations/class-athlinks-integration.php:263
+msgid "Check the athlete link and existing Athlinks history."
+msgstr ""
+
+#: includes/integrations/class-athlinks-integration.php:267
+#: includes/integrations/class-athlinks-integration.php:281
+msgid "Check the saved Athlinks profile link."
+msgstr ""
+
+#: includes/integrations/class-athlinks-integration.php:285
+msgid "Check the saved Athlinks sync time."
+msgstr ""
+
+#: includes/integrations/class-athlinks-integration.php:307
+msgid "Athlinks Race"
+msgstr ""
+
+#: includes/integrations/class-athlinks-integration.php:392
+msgid "Check the athlete and existing Athlinks links before continuing."
+msgstr ""
+
+#: includes/integrations/class-hytek-importer.php:75
+msgid "Check the selected event."
+msgstr ""
+
+#: includes/integrations/class-hytek-importer.php:89
+msgid "Check the Hy-Tek records. Use individual results only, up to 20,000 team, athlete and result records and 10 MB uncompressed."
+msgstr ""
+
+#: includes/integrations/class-hytek-importer.php:383
+msgid "Imported Meet"
+msgstr ""
+
+#: includes/integrations/class-runsignup-integration.php:156
+msgid "Configure the RunSignup API first."
+msgstr ""
+
+#: includes/integrations/class-runsignup-integration.php:165
+msgid "Choose one public RunSignup event with a valid start date."
+msgstr ""
+
+#: includes/integrations/class-runsignup-integration.php:172
+msgid "Choose one final public result set with 1 to 100,000 finishers."
+msgstr ""
+
+#: includes/integrations/class-runsignup-integration.php:183
+msgid "RunSignup returned an incomplete or changed result set."
+msgstr ""
+
+#: includes/integrations/class-runsignup-integration.php:187
+msgid "Check the identifiers in the RunSignup results."
+msgstr ""
+
+#: includes/integrations/class-runsignup-integration.php:195
+msgid "Check the RunSignup race name."
+msgstr ""
+
+#: includes/integrations/class-strava-sync.php:70
+msgid "Sign in to connect your Strava account."
+msgstr ""
+
+#: includes/integrations/class-strava-sync.php:78
+msgid "Authorization failed. Start the connection again from your profile."
+msgstr ""
+
+#: includes/integrations/class-strava-sync.php:82
+msgid "Authorization failed."
+msgstr ""
+
+#: includes/integrations/class-timing-systems.php:64
+msgid "Unsupported timing system."
+msgstr ""
+
+#. translators: %s is the name of the timing system.
+#: includes/integrations/class-timing-systems.php:70
+#, php-format
+msgid "%s is not configured."
+msgstr ""
+
+#: includes/integrations/class-timing-systems.php:265
+msgid "Check the timing system race ID."
+msgstr ""
+
+#. translators: %s is the name of the timing system.
+#: includes/integrations/class-timing-systems.php:270
+#, php-format
+msgid "%s Event"
+msgstr ""
+
+#: includes/integrations/class-timing-systems.php:274
+msgid "Check the race name, location and date."
+msgstr ""
+
+#: includes/integrations/class-timing-systems.php:278
+msgid "No complete set of results was returned."
+msgstr ""
+
+#: includes/integrations/class-timing-systems.php:436
+msgid "RaceTab integration is unavailable."
+msgstr ""
+
+#: includes/integrations/class-ultrasignup-import.php:384
+msgid "Check the UltraSignup race ID and complete results table."
+msgstr ""
+
+#: includes/integrations/class-ultrasignup-import.php:389
+msgid "Check the UltraSignup event fields."
+msgstr ""
+
+#: includes/integrations/class-ultrasignup-import.php:393
+msgid "Ultra-Signup Event"
+msgstr ""
+
+#: includes/parsers/class-parser-pre.php:58
+msgid "Check the character encoding of the results file."
+msgstr ""
+
+#: includes/parsers/class-parser-pre.php:66
+msgid "Check the opening and closing PRE tags in the results file."
+msgstr ""
+
+#. translators: 1: PRE section number, 2: line within that section.
+#: includes/parsers/class-parser-pre.php:140
+#, php-format
+msgid "Check the result format or repeated result in section %1$d, line %2$d."
+msgstr ""
+
+#: includes/parsers/class-parser-pre.php:222
+msgid "Review both lists and their overall places before publishing this event."
+msgstr ""
+
+#: includes/parsers/class-parser-pre.php:936
+msgid "Check the printed sex against the race heading before importing."
+msgstr ""
+
+#: includes/parsers/class-parser-table.php:62
+msgid "Separate the printed report from the HTML tables before importing."
+msgstr ""
+
+#: includes/parsers/class-parser-table.php:77
+msgid "Could not read the complete results table. Check the original file and export it as HTML again."
+msgstr ""
+
+#: includes/parsers/class-parser-table.php:106
+msgid "Check the competition date before importing this report."
+msgstr ""
+
+#: includes/parsers/class-parser-table.php:307
+msgid "Start each results table with its column headings. Check the Event column before importing."
+msgstr ""
+
+#: includes/parsers/class-parser-table.php:318
+msgid "Review event and distance columns before importing this report."
+msgstr ""
+
+#: includes/parsers/class-parser-table.php:339
+msgid "Skipped repeated table headings. Check the finisher count."
+msgstr ""
+
+#: includes/parsers/class-parser-table.php:349
+msgid "The Event column contains different events. Import one event at a time."
+msgstr ""
+
+#. translators: %d is the row number in a results table.
+#: includes/parsers/class-parser-table.php:360
+#, php-format
+msgid "Check the age and division in table row %d."
+msgstr ""
+
+#. translators: %d is a row number in the original report.
+#: includes/parsers/class-parser-table.php:368
+#, php-format
+msgid "The division place exceeds the overall place in table row %d. Check the printed ranks."
+msgstr ""
+
+#. translators: %d is the row number in a results table.
+#: includes/parsers/class-parser-table.php:379
+#, php-format
+msgid "Missing athlete name in table row %d."
+msgstr ""
+
+#: includes/parsers/class-parser-table.php:471
+msgid "This table contains an entry form. Select a results report."
+msgstr ""
+
+#: includes/parsers/class-parser-table.php:478
+msgid "This table lists series standings. Select results from one race."
+msgstr ""
+
+#: includes/parsers/class-parser-word.php:56
+msgid "Could not read the Word markup. Export one event as plain HTML and try again."
+msgstr ""
+
+#: includes/parsers/class-parser-word.php:66
+msgid "No supported results table or fixed-width report was found in the Word export."
+msgstr ""
+
+#: includes/storage/class-import-locks.php:32
+msgid "Could not reserve the event for import. Check for another import and try again."
+msgstr ""
+
+#. translators: %d is the WordPress event ID.
+#: includes/storage/class-import-locks.php:107
+#, php-format
+msgid "The import was interrupted. Check what was saved for event %d on the original site before retrying."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:60
+msgid "Check the competition date before saving the event."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:183
+msgid "Background imports require a new event."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:224
+msgid "The draft changed during import. Review its saved results before publishing."
+msgstr ""
+
+#. translators: %d is the WordPress event ID.
+#: includes/storage/class-results-repository.php:302
+#, php-format
+msgid "Results were saved, but the event update failed and the upload could not be tracked. Retry only with event ID %d to avoid creating a duplicate."
+msgstr ""
+
+#. translators: %d is the WordPress event ID.
+#: includes/storage/class-results-repository.php:309
+#, php-format
+msgid "Results were saved, but event %d could not be updated. Check its status and retry the import."
+msgstr ""
+
+#. translators: %d is a one-based result number.
+#: includes/storage/class-results-repository.php:338
+#, php-format
+msgid "Check the fields of result %d."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:419
+msgid "An event and at least one result are required."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:427
+msgid "Could not check athlete profiles. Retry the import."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:434
+msgid "Missing athlete name."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:454
+msgid "Could not preserve the source row."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:895
+msgid "A separate list cannot replace event results. Append the matching list with the same title and date, or use a combined report."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:1087
+msgid "Athlete profiles changed. Retry the import."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:1088
+msgid "Review active corrections before replacing results."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:1090
+msgid "A Word result may have already been imported. Compare the source with the saved event before appending."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:1091
+msgid "This file or an identified result has already been imported. Review the event before retrying."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:1092
+msgid "Could not confirm the results were saved. Check the event before retrying."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:1206
+msgid "Check the event status and any pending publication before replacing results."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:1212
+msgid "Could not check for existing events."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:1276
+msgid "The source may belong to another event. Check the original URL, event date and existing results before importing."
+msgstr ""
+
+#. translators: %d is the WordPress event ID.
+#: includes/storage/class-results-repository.php:1370
+#, php-format
+msgid "This upload has a pending update. Check event %d and retry with its event ID."
+msgstr ""
+
+#: includes/storage/class-results-repository.php:1763
+msgid "Could not read the stored data. Try again."
+msgstr ""
+
+#: pausatf-results.php:134
+msgid "Stable canonical event identifier."
+msgstr ""
+
+#: pausatf-results.php:135
+msgid "Event start in ISO 8601 format."
+msgstr ""
+
+#: pausatf-results.php:136
+msgid "Event end in ISO 8601 format."
+msgstr ""
+
+#: pausatf-results.php:137
+msgid "Event status such as scheduled, postponed, or cancelled."
+msgstr ""
+
+#: pausatf-results.php:138
+msgid "In-person, online, or mixed attendance."
+msgstr ""
+
+#: pausatf-results.php:139
+msgid "Venue name."
+msgstr ""
+
+#: pausatf-results.php:140
+msgid "Venue city."
+msgstr ""
+
+#: pausatf-results.php:141
+msgid "Venue state or region."
+msgstr ""
+
+#: pausatf-results.php:142
+msgid "Venue postal code."
+msgstr ""
+
+#: pausatf-results.php:143
+msgid "Venue country code."
+msgstr ""
+
+#: pausatf-results.php:144
+msgid "Verified map URL."
+msgstr ""
+
+#: pausatf-results.php:145
+msgid "Verified registration URL."
+msgstr ""
+
+#: pausatf-results.php:146
+msgid "Registration state."
+msgstr ""
+
+#: pausatf-results.php:147
+msgid "Organizer name."
+msgstr ""
+
+#: pausatf-results.php:148
+msgid "Organizer URL."
+msgstr ""
+
+#: pausatf-results.php:149
+msgid "Authoritative source URL."
+msgstr ""
+
+#: pausatf-results.php:150
+msgid "Source site name."
+msgstr ""
+
+#: pausatf-results.php:151
+msgid "Hash of the canonical source record."
+msgstr ""
+
+#: pausatf-results.php:152
+msgid "Extraction confidence from 0 to 1."
+msgstr ""
+
+#: pausatf-results.php:153
+msgid "Import review state."
+msgstr ""
+
+#: pausatf-results.php:154
+msgid "Last canonical sync timestamp."
+msgstr ""
+
+#: pausatf-results.php:208
+#: public/class-shortcodes.php:215
+msgid "Athlete"
+msgstr ""
+
+#: pausatf-results.php:224
+#: pausatf-results.php:225
+msgid "Add New Event"
+msgstr ""
+
+#: pausatf-results.php:226
+msgid "Edit Event"
+msgstr ""
+
+#: pausatf-results.php:227
+msgid "View Event"
+msgstr ""
+
+#: pausatf-results.php:228
+msgid "Search Events"
+msgstr ""
+
+#: pausatf-results.php:243
+msgid "Event Types"
+msgstr ""
+
+#: pausatf-results.php:244
+msgid "Event Type"
+msgstr ""
+
+#: pausatf-results.php:255
+msgid "Seasons"
+msgstr ""
+
+#: pausatf-results.php:256
+msgid "Season"
+msgstr ""
+
+#: pausatf-results.php:267
+msgid "Divisions"
+msgstr ""
+
+#: pausatf-results.php:277
+msgid "Disciplines"
+msgstr ""
+
+#: pausatf-results.php:277
+msgid "Discipline"
+msgstr ""
+
+#: pausatf-results.php:283
+msgid "Event Series"
+msgstr ""
+
+#: pausatf-results.php:551
+#: pausatf-results.php:552
+msgid "PAUSATF Results"
+msgstr ""
+
+#: pausatf-results.php:563
+msgid "Import"
+msgstr ""
+
+#: pausatf-results.php:571
+#: pausatf-results.php:572
+msgid "Settings"
+msgstr ""
+
+#: pausatf-results.php:581
+msgid "Corrections"
+msgstr ""
+
+#: pausatf-results.php:592
+msgid "RDF/SPARQL"
+msgstr ""
+
+#. translators: 1: file name, 2: formatted file size.
+#: pausatf-results.php:624
+#, php-format
+msgid "Selected: %1$s (%2$s)"
+msgstr ""
+
+#: pausatf-results.php:626
+msgid "Bytes"
+msgstr ""
+
+#: pausatf-results.php:627
+msgid "KB"
+msgstr ""
+
+#: pausatf-results.php:628
+msgid "MB"
+msgstr ""
+
+#: pausatf-results.php:629
+msgid "GB"
+msgstr ""
+
+#: public/class-frontend-display.php:90
+msgid "Could not refresh results. Please try again."
+msgstr ""
+
+#: public/class-frontend-display.php:93
+msgid "Athlete suggestions"
+msgstr ""
+
+#: public/class-frontend-display.php:94
+msgid "Suggestions available. Use the arrow keys to explore and Enter to select."
+msgstr ""
+
+#: public/class-frontend-display.php:95
+#: public/class-shortcodes.php:295
+msgid "No athletes found."
+msgstr ""
+
+#: public/class-frontend-display.php:96
+msgid "Suggestions unavailable. Submit the form to search."
+msgstr ""
+
+#. translators: %s is an athlete's event count.
+#: public/class-frontend-display.php:98
+#, php-format
+msgid "Events: %s"
+msgstr ""
+
+#: public/class-frontend-display.php:100
+msgid "Link copied!"
+msgstr ""
+
+#: public/class-frontend-display.php:127
+msgid "Please specify an event ID."
+msgstr ""
+
+#: public/class-frontend-display.php:145
+#: public/class-frontend-display.php:268
+#: public/class-frontend-display.php:567
+msgid "Invalid results filters."
+msgstr ""
+
+#: public/class-frontend-display.php:240
+msgid "All divisions"
+msgstr ""
+
+#: public/class-frontend-display.php:248
+msgid "Name or club"
+msgstr ""
+
+#: public/class-frontend-display.php:253
+msgid "Apply filters"
+msgstr ""
+
+#: public/class-frontend-display.php:258
+msgid "Export full event CSV"
+msgstr ""
+
+#: public/class-frontend-display.php:260
+msgid "Print full event (opens in a new tab)"
+msgstr ""
+
+#: public/class-frontend-display.php:270
+msgid "Enter a name or club of 255 characters or fewer."
+msgstr ""
+
+#: public/class-frontend-display.php:273
+msgid "Select a division from the list."
+msgstr ""
+
+#: public/class-frontend-display.php:279
+msgid "Results shown"
+msgstr ""
+
+#: public/class-frontend-display.php:281
+msgid "Total"
+msgstr ""
+
+#. translators: %s is the current page number.
+#: public/class-frontend-display.php:320
+#: public/class-shortcodes.php:357
+#, php-format
+msgid "Page %s"
+msgstr ""
+
+#: public/class-frontend-display.php:328
+msgid "Show More"
+msgstr ""
+
+#. translators: %s: Localized number of live result rows.
+#: public/class-frontend-display.php:432
+#, php-format
+msgid "%s result"
+msgid_plural "%s results"
+msgstr[0] ""
+msgstr[1] ""
+
+#: public/class-frontend-display.php:442
+msgid "View All Results"
+msgstr ""
+
+#: public/class-frontend-display.php:460
+msgid "Club profiles are unavailable."
+msgstr ""
+
+#: public/class-frontend-display.php:472
+msgid "Please specify a club ID or name."
+msgstr ""
+
+#: public/class-frontend-display.php:477
+msgid "Club not found."
+msgstr ""
+
+#: public/class-frontend-display.php:485
+#: public/class-shortcodes.php:144
+#: public/class-shortcodes.php:218
+msgid "Wins"
+msgstr ""
+
+#: public/class-frontend-display.php:506
+msgid "Top Athletes"
+msgstr ""
+
+#. translators: %s is the number of events for this athlete.
+#: public/class-frontend-display.php:515
+#: public/class-shortcodes.php:301
+#, php-format
+msgid "%s event"
+msgid_plural "%s events"
+msgstr[0] ""
+msgstr[1] ""
+
+#: public/class-shortcodes.php:145
+msgid "Podiums"
+msgstr ""
+
+#. translators: %s is the athlete name.
+#: public/class-shortcodes.php:149
+#, php-format
+msgid "Results history for %s"
+msgstr ""
+
+#: public/class-shortcodes.php:158
+msgid "Results match the printed name and may include different athletes."
+msgstr ""
+
+#: public/class-shortcodes.php:169
+msgid "Results History"
+msgstr ""
+
+#: public/class-shortcodes.php:205
+msgid "No leaderboard data available."
+msgstr ""
+
+#: public/class-shortcodes.php:214
+msgid "Rank"
+msgstr ""
+
+#: public/class-shortcodes.php:263
+msgid "Up to 255 characters."
+msgstr ""
+
+#: public/class-shortcodes.php:264
+msgid "Up to 100 characters. Use at least two when searching by club alone."
+msgstr ""
+
+#: public/class-shortcodes.php:293
+msgid "Search Results"
+msgstr ""
+
+#: public/director-portal.php:11
+#: public/director-portal.php:19
+#: public/director-portal.php:53
+msgid "My events"
+msgstr ""
+
+#: public/director-portal.php:12
+#: public/director-portal.php:180
+msgid "Create event"
+msgstr ""
+
+#: public/director-portal.php:14
+#: public/director-portal.php:138
+#: public/director-portal.php:176
+msgid "Upload results"
+msgstr ""
+
+#: public/director-portal.php:17
+msgid "Director dashboard"
+msgstr ""
+
+#: public/director-portal.php:20
+#: public/director-portal.php:25
+msgid "Pending uploads"
+msgstr ""
+
+#: public/director-portal.php:34
+msgid "Edit event name"
+msgstr ""
+
+#: public/director-portal.php:40
+#: public/director-portal.php:186
+msgid "Event name (required)"
+msgstr ""
+
+#: public/director-portal.php:43
+msgid "Save changes"
+msgstr ""
+
+#: public/director-portal.php:45
+#: public/director-portal.php:209
+msgid "Submit for review"
+msgstr ""
+
+#: public/director-portal.php:47
+msgid "Cancel"
+msgstr ""
+
+#: public/director-portal.php:50
+msgid "Only your drafts and pending events can be renamed here."
+msgstr ""
+
+#: public/director-portal.php:55
+msgid "Create your first event below to upload results."
+msgstr ""
+
+#: public/director-portal.php:58
+msgid "Event year"
+msgstr ""
+
+#: public/director-portal.php:60
+msgid "All years"
+msgstr ""
+
+#: public/director-portal.php:66
+msgid "Event status"
+msgstr ""
+
+#: public/director-portal.php:68
+msgid "All statuses"
+msgstr ""
+
+#: public/director-portal.php:75
+msgid "Focus the event table to scroll with the arrow keys"
+msgstr ""
+
+#: public/director-portal.php:78
+msgid "Events by competition date, newest first"
+msgstr ""
+
+#: public/director-portal.php:80
+msgid "Event name"
+msgstr ""
+
+#: public/director-portal.php:80
+#: public/director-portal.php:188
+msgid "Location"
+msgstr ""
+
+#: public/director-portal.php:81
+msgid "Type"
+msgstr ""
+
+#: public/director-portal.php:82
+msgid "Actions"
+msgstr ""
+
+#. translators: %d is the event ID.
+#: public/director-portal.php:90
+#, php-format
+msgid "Event #%d"
+msgstr ""
+
+#. translators: %s is the event title.
+#: public/director-portal.php:105
+#, php-format
+msgid "Edit %s"
+msgstr ""
+
+#: public/director-portal.php:105
+msgid "Edit"
+msgstr ""
+
+#. translators: %s is the event title.
+#: public/director-portal.php:109
+#, php-format
+msgid "Upload results for %s"
+msgstr ""
+
+#: public/director-portal.php:109
+msgid "Upload"
+msgstr ""
+
+#. translators: %s is the event title.
+#: public/director-portal.php:113
+#, php-format
+msgid "View %s"
+msgstr ""
+
+#: public/director-portal.php:113
+msgid "View"
+msgstr ""
+
+#: public/director-portal.php:122
+msgid "Previous events"
+msgstr ""
+
+#: public/director-portal.php:124
+msgid "No matching events."
+msgstr ""
+
+#. translators: %1$s is the first event, %2$s the last and %3$s the filtered total.
+#: public/director-portal.php:127
+#, php-format
+msgid "Events %1$s–%2$s of %3$s"
+msgstr ""
+
+#: public/director-portal.php:129
+msgid "Next events"
+msgstr ""
+
+#: public/director-portal.php:143
+msgid "Event (required)"
+msgstr ""
+
+#: public/director-portal.php:145
+msgid "Choose an event"
+msgstr ""
+
+#: public/director-portal.php:154
+msgid "Results file (required)"
+msgstr ""
+
+#: public/director-portal.php:158
+msgid "File format"
+msgstr ""
+
+#: public/director-portal.php:160
+msgid "Detect from filename"
+msgstr ""
+
+#: public/director-portal.php:168
+msgid "Use a listed format up to 10 MB, subject to the server limit."
+msgstr ""
+
+#: public/director-portal.php:170
+msgid "Hy-Tek accepts individual results in HY3, CL2, HYV or ZIP files."
+msgstr ""
+
+#: public/director-portal.php:174
+msgid "Replace existing results"
+msgstr ""
+
+#: public/director-portal.php:175
+msgid "Leave unchecked to append. Replacement removes every existing result for this event. Back up the event and verify the complete file first."
+msgstr ""
+
+#: public/director-portal.php:187
+msgid "Event date (required)"
+msgstr ""
+
+#: public/director-portal.php:189
+msgid "Event type"
+msgstr ""
+
+#: public/director-portal.php:191
+msgid "Road race"
+msgstr ""
+
+#: public/director-portal.php:192
+msgid "Track and field"
+msgstr ""
+
+#: public/director-portal.php:193
+msgid "Cross country"
+msgstr ""
+
+#: public/director-portal.php:194
+msgid "Trail or ultra"
+msgstr ""
+
+#: public/director-portal.php:195
+msgid "Race walk"
+msgstr ""
+
+#: public/director-portal.php:198
+msgid "Distance"
+msgstr ""
+
+#: public/director-portal.php:199
+msgid "USATF sanctioned?"
+msgstr ""
+
+#: public/director-portal.php:207
+msgid "Website (include https:// or http://)"
+msgstr ""
+
+#: public/director-portal.php:208
+msgid "Save as draft"
+msgstr ""

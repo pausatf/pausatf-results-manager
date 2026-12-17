@@ -28,6 +28,17 @@ mise exec node@22.22.2 -- npm run test:unit
 
 `npm run test:unit` passes with no tests, so a pass alone says nothing about coverage. The JavaScript toolchain pins `@wordpress/scripts` 37, React 18.3 and ESLint 9.39. Dependabot ignores React 19 and ESLint 10 until the affected packages support them, and keeps minor and patch updates.
 
+## Translations
+
+The plugin text domain is `pausatf-results`; its POT template is `languages/pausatf-results.pot`. Regenerate it after changing translatable PHP strings:
+
+```sh
+wp --path=. i18n make-pot . languages/pausatf-results.pot --slug=pausatf-results-manager --domain=pausatf-results --exclude=includes/models/class-athlete-result.php
+msgfmt --check-format -o /dev/null languages/pausatf-results.pot
+```
+
+The excluded model uses PHP 8.4 property hooks, which the local WP-CLI parser cannot currently parse. It has no translation calls; review it before changing this exclusion. User-facing script text must come from `wp_localize_script()` so it can be extracted with the PHP messages. Keep translator comments beside strings with placeholders.
+
 ## Tests
 
 `vendor/bin/phpunit` runs every `*Test.php` file under `tests/`, excluding `tests/e2e`. The suite uses WordPress function stubs from `tests/bootstrap.php` and an in-memory `$wpdb` double for the Grand Prix tests. The archive tests that need a real MySQL server are skipped unless `PAUSATF_ARCHIVE_TEST_MYSQL_HOST` and the related `PAUSATF_ARCHIVE_TEST_MYSQL_*` variables point at one, so a local run reports them as skipped. CI sets those variables and fails on any skip.

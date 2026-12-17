@@ -94,8 +94,10 @@ class FrontendDisplay {
                 'available' => __('Suggestions available. Use the arrow keys to explore and Enter to select.', 'pausatf-results'),
                 'empty' => __('No athletes found.', 'pausatf-results'),
                 'failed' => __('Suggestions unavailable. Submit the form to search.', 'pausatf-results'),
-                'events' => __('Events', 'pausatf-results'),
+                /* translators: %s is an athlete's event count. */
+                'eventsCount' => __('Events: %s', 'pausatf-results'),
             ],
+            'copiedLink' => __('Link copied!', 'pausatf-results'),
             'nonce' => wp_create_nonce('pausatf_frontend'),
         ]);
     }
@@ -314,7 +316,7 @@ class FrontendDisplay {
                         <button name="<?php echo esc_attr($key); ?>[page]" value="<?php echo $page - 1; ?>"><?php esc_html_e('Previous page', 'pausatf-results'); ?></button>
                     <?php endif; ?>
                     <?php
-                    // translators: %s is the results page number.
+                    // translators: %s is the current page number.
                     echo esc_html(sprintf(__('Page %s', 'pausatf-results'), number_format_i18n($page)));
                     ?>
                     <?php if ($more) : ?>
@@ -509,7 +511,7 @@ class FrontendDisplay {
                         <li>
                             <?php echo esc_html($member['athlete_name']); ?>
                             <span class="pausatf-meta"><?php
-                                /* translators: %s: number of events for this athlete. */
+                                /* translators: %s is the number of events for this athlete. */
                                 echo esc_html(sprintf(_n('%s event', '%s events', $count, 'pausatf-results'), number_format_i18n($count)));
                             ?></span>
                         </li>
