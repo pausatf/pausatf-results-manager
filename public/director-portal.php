@@ -165,7 +165,7 @@ $endpoint = admin_url('admin-post.php');
                 </label>
             </div>
             <p id="<?php echo esc_attr($uid); ?>-limits"><?php
-                esc_html_e('Use a listed format up to 10 MB, subject to the server limit.', 'pausatf-results');
+                esc_html_e('Uploads are not retained. Keep the original file in PAUSATF\'s controlled evidence storage. Use a listed format up to 10 MiB, subject to the server limit.', 'pausatf-results');
                 if ($hytek) {
                     echo ' ' . esc_html__('Hy-Tek accepts individual results in HY3, CL2, HYV or ZIP files.', 'pausatf-results');
                 }

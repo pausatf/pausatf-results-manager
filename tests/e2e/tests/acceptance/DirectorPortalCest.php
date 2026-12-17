@@ -195,6 +195,18 @@ final class DirectorPortalCest
         $I->waitForElementVisible('.upload-form', 10);
         $I->see("$prefix day 1", ['css' => '.upload-form option:checked']);
         $I->seeElement('.upload-form[method="post"][enctype="multipart/form-data"]');
+        $I->see(
+            'Uploads are not retained. Keep the original file in PAUSATF\'s controlled evidence storage.',
+            '.upload-form p[id$="-limits"]'
+        );
+        $uploadDescription = $I->executeJS(<<<'JS'
+            const input = document.querySelector('.upload-form input[type="file"]');
+            const id = input?.getAttribute('aria-describedby');
+            return Boolean(id && document.getElementById(id)?.textContent.includes(
+                'Uploads are not retained'
+            ));
+        JS);
+        \PHPUnit\Framework\Assert::assertTrue($uploadDescription, 'The upload retention notice must describe the file input.');
         $I->seeElement('.event-form button[name="save_draft"]');
 
         // Create a file in Chrome so remote Selenium and local ChromeDriver
