@@ -99,7 +99,10 @@ namespace PAUSATF\Results\Tests {
             self::assertStringNotContainsString('No file was uploaded.', render_import_screen(['_wpnonce' => 'expired'] + $post));
             $post['_wpnonce'] = wp_create_nonce('pausatf_import');
             // A real file is not a PHP upload, even with an otherwise valid form.
-            self::assertStringContainsString('No file was uploaded.', render_import_screen($post));
+            $screen = render_import_screen($post);
+            self::assertStringContainsString('No file was uploaded.', $screen);
+            self::assertStringContainsString('up to 10 MiB. It is processed temporarily and not retained.', $screen);
+            self::assertStringContainsString('aria-describedby="pausatf-import-upload-description"', $screen);
             $GLOBALS['settings_admin'] = false;
             $this->expectException(\RuntimeException::class);
             $this->expectExceptionCode(403);

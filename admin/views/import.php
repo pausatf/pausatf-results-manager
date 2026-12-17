@@ -218,8 +218,8 @@ if ($action === 'pausatf_upload_file') {
         <!-- File Upload -->
         <div class="pausatf-section">
             <h2><?php esc_html_e('Upload HTML File', 'pausatf-results'); ?></h2>
-            <p class="description">
-                <?php esc_html_e('Upload an HTML results file directly.', 'pausatf-results'); ?>
+            <p class="description" id="pausatf-import-upload-description">
+                <?php esc_html_e('Upload a complete HTML results file up to 10 MiB. It is processed temporarily and not retained. Keep the original in PAUSATF\'s controlled evidence storage.', 'pausatf-results'); ?>
             </p>
 
             <form method="post" enctype="multipart/form-data" id="pausatf-upload-form">
@@ -229,7 +229,7 @@ if ($action === 'pausatf_upload_file') {
                     <tr>
                         <th><label for="results_file"><?php esc_html_e('HTML File', 'pausatf-results'); ?></label></th>
                         <td>
-                            <input type="file" name="results_file" id="results_file" accept=".html,.htm">
+                            <input type="file" name="results_file" id="results_file" accept=".html,.htm" aria-describedby="pausatf-import-upload-description">
                         </td>
                     </tr>
                 </table>
