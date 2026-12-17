@@ -298,6 +298,16 @@ class ResultsTableCest
         );
     }
 
+    public function embeddedResultsWidgetHasAnAccessibleFrameTitle(AcceptanceTester $I): void
+    {
+        [$page] = $this->createPage($I, '[pausatf_embed event_id="{event}"]');
+        $I->amOnPage('/?page_id=' . $page);
+        $I->waitForElementVisible('.pausatf-embed-widget iframe', 10);
+        $title = $I->grabAttributeFrom('.pausatf-embed-widget iframe', 'title');
+        \PHPUnit\Framework\Assert::assertNotSame('', trim($title));
+        $I->assertNoAxeViolations('.pausatf-embed-widget', 'iframe', 'Embedded results widget');
+    }
+
     public function narrowSearchSubmitsWhileSuggestionsAreOpen(AcceptanceTester $I): void
     {
         [$page, $event] = $this->createPage($I, '[pausatf_search]');

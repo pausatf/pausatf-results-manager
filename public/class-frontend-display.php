@@ -545,8 +545,9 @@ class FrontendDisplay {
         ], home_url());
 
         return sprintf(
-            '<iframe src="%s" width="%s" height="%s" frameborder="0" style="border: 1px solid #ddd; border-radius: 4px;"></iframe>',
+            '<div class="pausatf-embed-widget"><iframe src="%s" title="%s" width="%s" height="%s" frameborder="0" style="border: 1px solid #ddd; border-radius: 4px;"></iframe></div>',
             esc_url($embed_url),
+            esc_attr__('Embedded PAUSATF results', 'pausatf-results'),
             esc_attr($atts['width']),
             esc_attr($atts['height'])
         );
