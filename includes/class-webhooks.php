@@ -634,7 +634,7 @@ class Webhooks {
         ];
 
         ?>
-        <div class="wrap">
+        <div class="wrap pausatf-webhooks">
             <h1><?php esc_html_e('Webhooks', 'pausatf-results'); ?></h1>
             <?php if (isset($notices[$notice])) : ?>
                 <div class="notice notice-<?php echo $notices[$notice][0] === 'status' ? 'success' : 'error'; ?>">
