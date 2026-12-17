@@ -10,7 +10,7 @@
  * Text Domain: pausatf-results
  * Domain Path: /languages
  * Requires at least: 6.0
- * Tested up to: 7.1
+ * Tested up to: 7.2
  * Requires PHP: 8.4
  */
 

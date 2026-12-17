@@ -4,7 +4,7 @@
 
 - PHP 8.4 or newer and Composer. The code uses PHP 8.4 syntax (property hooks in `includes/models/class-athlete-result.php`).
 - Node 22.22.2 or newer and npm 10 or newer, for the JavaScript and CSS assets only.
-- WordPress 6.0 or newer to run the plugin. CI runs WordPress 7.1.x.
+- WordPress 6.0 or newer to run the plugin. CI runs WordPress 7.2.
 
 ## Commands
 
@@ -46,7 +46,7 @@ The suites that cover the rules in these docs: `AgeDivisionsTest`, `ListedSexTes
 | --- | --- | --- |
 | `php-syntax.yml` | push to main, pull requests | `php -l` on every tracked PHP file, then `vendor/bin/phpunit`. |
 | `archive-context.yml` | push to main, pull requests | PHPUnit with `--fail-on-skipped` against MySQL 8.4, then native WordPress 7.1.4 HTTP checks of the archive. |
-| `e2e-tests.yml` | push to main, pull requests, manual | Codeception API and acceptance suites on WordPress 7.1.1 and MySQL 8.4. A Docker job runs on manual dispatch only. |
+| `e2e-tests.yml` | push to main, pull requests, manual | Codeception API and acceptance suites on WordPress 7.2 and MySQL 8.4. A Docker job runs on manual dispatch only. |
 | `codeql.yml` | push to main, pull requests, Mondays 06:00 UTC, manual | CodeQL for `actions` and `javascript`, using `.github/codeql/codeql-config.yml`, which excludes PHP and `tests/e2e/vendor`. CodeQL does not analyze the PHP code. |
 | `sbom.yml` | changes to Composer or npm manifests, pull requests, releases | CycloneDX SBOMs and dependency audits for PHP and npm. |
 
