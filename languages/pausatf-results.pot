@@ -8,7 +8,7 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-17T03:27:29+00:00\n"
+"POT-Creation-Date: 2026-12-17T13:04:11+00:00\n"
 "Project-Id-Version: PAUSATF Results Manager 2.5.1\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/pausatf-results-manager\n"
 "X-Domain: pausatf-results\n"
@@ -100,12 +100,14 @@ msgid "Upload an .html or .htm results page."
 msgstr ""
 
 #: admin/class-admin-import.php:131
+#: admin/class-admin-import.php:139
 #: includes/class-csv-importer.php:60
 #: includes/class-race-director-portal.php:345
 msgid "The file is empty or larger than 10 MB."
 msgstr ""
 
 #: admin/class-admin-import.php:136
+#: admin/class-admin-import.php:142
 msgid "The uploaded file could not be read."
 msgstr ""
 
@@ -843,7 +845,7 @@ msgid "Upload HTML File"
 msgstr ""
 
 #: admin/views/import.php:222
-msgid "Upload an HTML results file directly."
+msgid "Upload a complete HTML results file up to 10 MiB. It is processed temporarily and not retained. Keep the original in PAUSATF's controlled evidence storage."
 msgstr ""
 
 #: admin/views/import.php:230
@@ -1698,7 +1700,7 @@ msgstr ""
 msgid "Records are shown as listed by the source. Listing here does not ratify a record."
 msgstr ""
 
-#: includes/archive/class-archive-view.php:235
+#: includes/archive/class-archive-view.php:241
 msgid "Not reported"
 msgstr ""
 
@@ -2832,63 +2834,63 @@ msgstr ""
 msgid "Event created successfully"
 msgstr ""
 
-#: includes/class-results-importer.php:42
+#: includes/class-results-importer.php:44
 #: includes/storage/class-results-repository.php:57
 #: includes/storage/class-results-repository.php:180
 msgid "Cannot import during a results reset. Please try again later."
 msgstr ""
 
-#: includes/class-results-importer.php:87
+#: includes/class-results-importer.php:89
 msgid "Could not retrieve the results page. Check the URL and try again."
 msgstr ""
 
-#: includes/class-results-importer.php:91
+#: includes/class-results-importer.php:93
 msgid "The results page is empty or too large to check."
 msgstr ""
 
-#: includes/class-results-importer.php:122
+#: includes/class-results-importer.php:124
 msgid "No suitable parser found for this HTML format."
 msgstr ""
 
-#: includes/class-results-importer.php:141
+#: includes/class-results-importer.php:143
 #: includes/parsers/class-parser-pre.php:133
 msgid "No result rows were found."
 msgstr ""
 
-#: includes/class-results-importer.php:162
+#: includes/class-results-importer.php:164
 msgid "Review the event date, finish times and result rows before importing this page."
 msgstr ""
 
-#: includes/class-results-importer.php:168
-#: includes/class-results-importer.php:359
+#: includes/class-results-importer.php:170
+#: includes/class-results-importer.php:361
 msgid "Check the supplied event identifier."
 msgstr ""
 
 #. translators: %s is the local results file path.
-#: includes/class-results-importer.php:210
+#: includes/class-results-importer.php:212
 #, php-format
 msgid "File not found: %s"
 msgstr ""
 
 #. translators: %s is the local results file path.
-#: includes/class-results-importer.php:220
+#: includes/class-results-importer.php:222
 #, php-format
 msgid "Failed to read file: %s"
 msgstr ""
 
-#: includes/class-results-importer.php:255
+#: includes/class-results-importer.php:257
 msgid "Could not read the results directory. Check the path and permissions."
 msgstr ""
 
-#: includes/class-results-importer.php:327
+#: includes/class-results-importer.php:329
 msgid "Select an event."
 msgstr ""
 
-#: includes/class-results-importer.php:350
+#: includes/class-results-importer.php:352
 msgid "The selected event is invalid."
 msgstr ""
 
-#: includes/class-results-importer.php:370
+#: includes/class-results-importer.php:372
 msgid "This source or competition already has an event. Review it before manually importing a replacement."
 msgstr ""
 
@@ -3446,7 +3448,7 @@ msgstr ""
 
 #: public/class-frontend-display.php:145
 #: public/class-frontend-display.php:268
-#: public/class-frontend-display.php:567
+#: public/class-frontend-display.php:568
 msgid "Invalid results filters."
 msgstr ""
 
@@ -3497,6 +3499,18 @@ msgstr ""
 msgid "Show More"
 msgstr ""
 
+#: public/class-frontend-display.php:362
+msgid "Upcoming Events"
+msgstr ""
+
+#: public/class-frontend-display.php:364
+msgid "Visit"
+msgstr ""
+
+#: public/class-frontend-display.php:364
+msgid "for the event calendar."
+msgstr ""
+
 #. translators: %s: Localized number of live result rows.
 #: public/class-frontend-display.php:432
 #, php-format
@@ -3539,6 +3553,10 @@ msgid "%s event"
 msgid_plural "%s events"
 msgstr[0] ""
 msgstr[1] ""
+
+#: public/class-frontend-display.php:550
+msgid "Embedded PAUSATF results"
+msgstr ""
 
 #: public/class-shortcodes.php:145
 msgid "Podiums"
@@ -3750,7 +3768,7 @@ msgid "Detect from filename"
 msgstr ""
 
 #: public/director-portal.php:168
-msgid "Use a listed format up to 10 MB, subject to the server limit."
+msgid "Uploads are not retained. Keep the original file in PAUSATF's controlled evidence storage. Use a listed format up to 10 MiB, subject to the server limit."
 msgstr ""
 
 #: public/director-portal.php:170
