@@ -63,6 +63,37 @@ class Acceptance extends Module
         \PHPUnit\Framework\Assert::assertSame([], $issues['duplicateIds'], $screen . ' has duplicate IDs that can break labels and ARIA references.');
     }
 
+    /** Scan the rendered plugin screen against WCAG 2.2 A/AA rules. */
+    public function assertNoAxeViolations(string $rootSelector, string $marker, string $screen): void
+    {
+        static $axeScript;
+        $axePath = getenv('AXE_SCRIPT_PATH') ?: dirname(__DIR__, 5) . '/node_modules/axe-core/axe.min.js';
+        $axeScript ??= file_get_contents($axePath);
+        \PHPUnit\Framework\Assert::assertNotFalse($axeScript, 'The locked axe-core script must be installed.');
+
+        $browser = $this->getModule('WebDriver');
+        $browser->waitForElementVisible($marker, 10);
+        $browser->executeJS($axeScript);
+        $violations = $browser->executeAsyncJS(<<<'JS'
+            const done = arguments[arguments.length - 1];
+            const root = document.querySelector(arguments[0]);
+            if (!root) {
+                done([{id: 'missing-root', impact: 'critical', help: 'Accessibility scan root was not found.', nodes: []}]);
+                return;
+            }
+            window.axe.run(root, {
+                runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']}
+            }).then(results => done(results.violations.map(({id, impact, help, nodes}) => ({
+                id,
+                impact,
+                help,
+                nodes: nodes.map(node => ({target: node.target, summary: node.failureSummary}))
+            })))).catch(error => done([{id: 'axe-execution-error', impact: 'critical', help: String(error), nodes: []}]));
+            JS, [$rootSelector]);
+
+        \PHPUnit\Framework\Assert::assertSame([], $violations, $screen . ' has WCAG 2.2 A/AA violations: ' . json_encode($violations, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+    }
+
     /** Log in through WordPress with only the plugin's race director role. */
     public function loginAsRaceDirector(): int
     {

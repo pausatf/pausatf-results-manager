@@ -150,6 +150,7 @@ class AdminPagesCest
         foreach ($screens as [$name, $url, $marker]) {
             $I->amOnPage($url);
             $I->assertVisibleControlsAreAccessible('#wpbody-content > .wrap', $marker, $name);
+            $I->assertNoAxeViolations('#wpbody-content > .wrap', $marker, $name);
         }
     }
 }

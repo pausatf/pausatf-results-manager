@@ -103,8 +103,10 @@ services:
       DB_PASSWORD: ${RM_DB_PASSWORD:?Run tests/e2e/scripts/run-docker.sh}
       TEST_DB_NAME: wordpress_tests
       WEBDRIVER_HOST: chrome
+      AXE_SCRIPT_PATH: /app/plugin/node_modules/axe-core/axe.min.js
     volumes:
       - ./:/app/plugin:ro
+      - ./node_modules/axe-core:/app/plugin/node_modules/axe-core:ro
       - ./tests/e2e/tests:/app/tests:ro
       - /app/tests/_support/_generated
       - test_results:/app/tests/_output

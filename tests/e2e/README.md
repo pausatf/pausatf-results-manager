@@ -24,6 +24,8 @@ This covers a database round trip on a disposable server. Recovery of uploaded s
 
 ## Local Development
 
+The browser acceptance suite uses the locked `axe-core` package from the repository root. Run `npm ci` from the repository root before the commands below, including before the isolated Docker runner.
+
 Run these commands from `tests/e2e` against a disposable local WordPress installation.
 
 1. Copy the template. Replace the Compose service names with the addresses of the disposable test services. Set the local test credentials and save the file using shell-compatible assignments.
