@@ -582,16 +582,16 @@ class GrandPrix {
                         <table class="standings-table">
                             <thead>
                                 <tr>
-                                    <th><?php echo esc_html(__('Rank', 'pausatf-results')); ?></th>
-                                    <th><?php echo esc_html(__('Athlete', 'pausatf-results')); ?></th>
-                                    <th><?php echo esc_html(__('Races', 'pausatf-results')); ?></th>
-                                    <th><?php echo esc_html(__('Points', 'pausatf-results')); ?></th>
+                                    <th scope="col"><?php echo esc_html(__('Rank', 'pausatf-results')); ?></th>
+                                    <th scope="col"><?php echo esc_html(__('Athlete', 'pausatf-results')); ?></th>
+                                    <th scope="col"><?php echo esc_html(__('Races', 'pausatf-results')); ?></th>
+                                    <th scope="col"><?php echo esc_html(__('Points', 'pausatf-results')); ?></th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php foreach ($division_standings as $standing): ?>
                                     <tr>
-                                        <td><?php echo esc_html($standing['rank_position']); ?></td>
+                                        <th scope="row"><?php echo esc_html($standing['rank_position']); ?></th>
                                         <td>
                                             <?php if ($standing['athlete_id']): ?>
                                                 <a href="<?php echo get_permalink($standing['athlete_id']); ?>">

@@ -148,6 +148,27 @@ class Acceptance extends Module
         $db->prepare('DELETE FROM wp_postmeta WHERE post_id = ?')->execute([$athlete]);
     }
 
+    /** @param list<int> $pages @param list<int> $events @param list<int> $series */
+    public function removePublicShortcodeFixtures(array $pages, array $events, array $series, ?int $athlete): void
+    {
+        if ($athlete !== null) {
+            $this->removeAthleteClaimFixture($athlete);
+        }
+
+        $db = $this->getModule('Db')->_getDbh();
+        foreach ($events as $event) {
+            $db->prepare('DELETE FROM wp_pausatf_results WHERE event_id = ?')->execute([$event]);
+        }
+        foreach ($series as $id) {
+            $db->prepare('DELETE FROM wp_pausatf_grand_prix_standings WHERE series_id = ?')->execute([$id]);
+            $db->prepare('DELETE FROM wp_pausatf_grand_prix_events WHERE series_id = ?')->execute([$id]);
+            $db->prepare('DELETE FROM wp_pausatf_grand_prix_series WHERE id = ?')->execute([$id]);
+        }
+        foreach (array_merge($pages, $events, $athlete === null ? [] : [$athlete]) as $post) {
+            $db->prepare('DELETE FROM wp_posts WHERE ID = ?')->execute([$post]);
+        }
+    }
+
     /** Codeception removes fixture rows, but the application inserts its own history. */
     public function removeCorrectionHistoryFixture(int $event): void
     {

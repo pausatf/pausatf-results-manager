@@ -211,17 +211,17 @@ class Shortcodes {
             <table class="pausatf-table">
                 <thead>
                     <tr>
-                        <th><?php esc_html_e('Rank', 'pausatf-results'); ?></th>
-                        <th><?php esc_html_e('Athlete', 'pausatf-results'); ?></th>
-                        <th><?php esc_html_e('Points', 'pausatf-results'); ?></th>
-                        <th><?php esc_html_e('Events', 'pausatf-results'); ?></th>
-                        <th><?php esc_html_e('Wins', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('Rank', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('Athlete', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('Points', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('Events', 'pausatf-results'); ?></th>
+                        <th scope="col"><?php esc_html_e('Wins', 'pausatf-results'); ?></th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php foreach ($leaders as $rank => $leader) : ?>
                         <tr>
-                            <td><?php echo $rank + 1; ?></td>
+                            <th scope="row"><?php echo $rank + 1; ?></th>
                             <td><?php echo esc_html($leader['athlete_name']); ?></td>
                             <td><?php echo number_format($leader['total_points'], 1); ?></td>
                             <td><?php echo number_format($leader['events']); ?></td>
