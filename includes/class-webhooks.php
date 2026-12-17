@@ -326,7 +326,8 @@ class Webhooks {
 
         $start_time = microtime(true);
 
-        $response = wp_remote_post($log['url'], [
+        // Destinations are configurable, so validate the request and every redirect.
+        $response = wp_safe_remote_post($log['url'], [
             'timeout' => 30,
             'headers' => [
                 'Content-Type' => 'application/json',
