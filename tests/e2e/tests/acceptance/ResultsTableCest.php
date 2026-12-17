@@ -57,6 +57,7 @@ class ResultsTableCest
             $I->amOnPage('/?page_id=' . $page);
             $table = '.pausatf-athlete-profile [role="region"][tabindex="0"]';
             $I->waitForElementVisible($table, 10);
+            $I->assertVisibleControlsAreAccessible('.pausatf-athlete-profile', $table, 'Athlete history');
             $I->waitForJS(<<<'JS'
                 const region = document.querySelector('.pausatf-athlete-profile [role="region"]');
                 return region.scrollWidth > region.clientWidth && document.documentElement.scrollWidth <= window.innerWidth;
@@ -104,6 +105,7 @@ class ResultsTableCest
         $I->amOnPage('/?page_id=' . $page);
         $name = '.pausatf-athlete-search[role="combobox"]';
         $I->waitForElementVisible($name, 10);
+        $I->assertVisibleControlsAreAccessible('.pausatf-search', $name, 'Athlete and club search');
         $I->fillField('input[name="club_search"]', $club);
         $I->fillField($name, 'Runner');
         $I->waitForElementVisible('[role="listbox"] [role="option"]', 10);
@@ -116,6 +118,7 @@ class ResultsTableCest
         $I->fillField($name, '');
         $I->click('.pausatf-search button[type="submit"]');
         $I->waitForElementVisible('.pausatf-search-results', 10);
+        $I->assertVisibleControlsAreAccessible('.pausatf-search', '.pausatf-search-results', 'Athlete search results');
         $I->see('Runner 02', '.pausatf-search-results');
         $I->dontSee('Runner 22', '.pausatf-search-results');
         $I->click('button[name="athlete_page"][value="2"]');
@@ -485,6 +488,15 @@ class ResultsTableCest
         $points = '.pausatf-table th[data-sort="points"]';
         $more = '.pausatf-pagination [data-action="show-more"]';
         $I->waitForElementVisible($points . ' button', 10);
+        $I->assertVisibleControlsAreAccessible('.pausatf-interactive-results', $points . ' button', 'Paged results table');
+        $smallTargets = $I->executeJS(<<<'JS'
+            return [...document.querySelectorAll('.pausatf-table th.sortable button')]
+                .filter(button => {
+                    const rect = button.getBoundingClientRect();
+                    return rect.width < 24 || rect.height < 24;
+                }).map(button => `${button.textContent.trim()} ${button.getBoundingClientRect().width}x${button.getBoundingClientRect().height}`);
+            JS);
+        \PHPUnit\Framework\Assert::assertSame([], $smallTargets, 'Sortable result headers need a 24 by 24 CSS pixel target.');
         $I->see('Open Runner', '.pausatf-table');
         $I->dontSee('Masters Runner', '.pausatf-table');
         $I->click($points . ' button');
