@@ -61,6 +61,7 @@ class Webhooks {
 
         // Admin menu
         add_action('admin_menu', [$this, 'add_admin_menu']);
+        add_action('admin_init', [self::class, 'maybe_install_tables']);
         add_action('admin_post_pausatf_save_webhook', [$this, 'save_admin_webhook']);
         add_action('admin_post_pausatf_toggle_webhook', [$this, 'toggle_admin_webhook']);
     }
@@ -109,6 +110,30 @@ class Webhooks {
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
         dbDelta($sql_webhooks);
         dbDelta($sql_logs);
+    }
+
+    /** Install missing webhook tables after the feature is enabled. */
+    public static function maybe_install_tables(): void {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+
+        global $wpdb;
+        $webhook_prefix = $wpdb->prefix . 'pausatf_webhook';
+        $existing_tables = $wpdb->get_col($wpdb->prepare(
+            'SHOW TABLES LIKE %s',
+            $wpdb->esc_like($webhook_prefix) . '%'
+        ));
+        if ($wpdb->last_error !== '' || !is_array($existing_tables)) {
+            return;
+        }
+
+        foreach ([$wpdb->prefix . 'pausatf_webhooks', $wpdb->prefix . 'pausatf_webhook_logs'] as $table) {
+            if (!in_array($table, $existing_tables, true)) {
+                self::create_tables();
+                return;
+            }
+        }
     }
 
     /**

@@ -8,7 +8,7 @@ Open **PAUSATF Results > Settings > Features**. Use Enter or Space to expand a c
 
 Choose **Save Feature Settings** to store the choices in `pausatf_features`. Bulk actions affect only the available checkboxes. For example, if PHP temporarily lacks GD, saving leaves the certificate preference intact. This also preserves add-ons that depend on an unavailable feature. If someone has saved a newer selection, reload the page and apply your changes again.
 
-Reload after saving to load the selected features. A newly enabled feature that owns tables creates them on the next `admin_init` or through **Settings > Tools > Repair Database Tables**.
+Reload after saving to load the selected features. Webhooks and Grand Prix install missing tables on the next `admin_init`. For other features that own tables, use **Settings > Tools > Repair Database Tables** after enabling them.
 
 | Feature ID | Default | Needs | What it provides |
 | --- | --- | --- | --- |
