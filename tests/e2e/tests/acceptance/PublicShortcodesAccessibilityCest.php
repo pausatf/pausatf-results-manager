@@ -19,22 +19,8 @@ final class PublicShortcodesAccessibilityCest
 
     public function _after(AcceptanceTester $I): void
     {
-        if ($this->athlete !== null) {
-            $I->removeAthleteClaimFixture($this->athlete);
-            $I->deleteFromDatabase('wp_posts', ['ID' => $this->athlete]);
-            $this->athlete = null;
-        }
-        foreach ($this->events as $event) {
-            $I->deleteFromDatabase('wp_pausatf_results', ['event_id' => $event]);
-        }
-        foreach ($this->series as $series) {
-            $I->deleteFromDatabase('wp_pausatf_grand_prix_standings', ['series_id' => $series]);
-            $I->deleteFromDatabase('wp_pausatf_grand_prix_events', ['series_id' => $series]);
-            $I->deleteFromDatabase('wp_pausatf_grand_prix_series', ['id' => $series]);
-        }
-        foreach (array_merge($this->pages, $this->events) as $post) {
-            $I->deleteFromDatabase('wp_posts', ['ID' => $post]);
-        }
+        $I->removePublicShortcodeFixtures($this->pages, $this->events, $this->series, $this->athlete);
+        $this->athlete = null;
         $this->events = $this->pages = $this->series = [];
     }
 
