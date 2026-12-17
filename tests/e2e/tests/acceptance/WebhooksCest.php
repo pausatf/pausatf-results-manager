@@ -61,7 +61,10 @@ final class WebhooksCest
         $I->assertVisibleControlsAreAccessible('.wrap', '#webhook-secret', 'Webhook settings');
         $I->assertNoAxeViolations('.wrap', '#webhook-secret', 'Webhook settings');
         $I->click('Add Webhook');
-        $I->waitForText('Webhook added.', 10, '[role="status"]');
+        $I->waitForElementVisible('.wrap .notice', 10);
+        $notice = trim($I->grabTextFrom('.wrap .notice'));
+        \PHPUnit\Framework\Assert::assertSame('Webhook added.', $notice);
+        $I->seeElement('.wrap [role="status"]');
 
         $id = $I->grabFromDatabase('wp_pausatf_webhooks', 'id', ['name' => $name]);
         \PHPUnit\Framework\Assert::assertIsNumeric($id);
