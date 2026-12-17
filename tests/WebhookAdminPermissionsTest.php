@@ -20,6 +20,13 @@ namespace {
             throw new \RuntimeException((string) $message, (int) ($args['response'] ?? 0));
         }
     }
+
+    if (!function_exists('check_admin_referer')) {
+        function check_admin_referer($action = -1, $query_arg = '_wpnonce') {
+            $GLOBALS['webhook_test_nonce'] = [$action, $query_arg];
+            throw new \RuntimeException('nonce checked');
+        }
+    }
 }
 
 namespace PAUSATF\Results\Tests {
@@ -38,7 +45,7 @@ namespace PAUSATF\Results\Tests {
         }
 
         protected function tearDown(): void {
-            unset($GLOBALS['webhook_test_capabilities'], $_SERVER['REQUEST_METHOD'], $_POST);
+            unset($GLOBALS['webhook_test_capabilities'], $GLOBALS['webhook_test_nonce'], $_SERVER['REQUEST_METHOD'], $_POST);
         }
 
         public function test_non_administrator_cannot_save_a_webhook(): void {
@@ -48,6 +55,31 @@ namespace PAUSATF\Results\Tests {
         public function test_non_administrator_cannot_toggle_a_webhook(): void {
             $_POST['webhook_id'] = '12';
             $this->assertManageOptionsRequired(static fn() => (new Webhooks())->toggle_admin_webhook());
+        }
+
+        public function test_save_uses_its_unique_nonce_field(): void {
+            $GLOBALS['webhook_test_capabilities']['manage_options'] = true;
+
+            try {
+                (new Webhooks())->save_admin_webhook();
+                self::fail('The save handler must verify its nonce.');
+            } catch (\RuntimeException $error) {
+                self::assertSame('nonce checked', $error->getMessage());
+                self::assertSame(['pausatf_save_webhook', 'pausatf_save_webhook_nonce'], $GLOBALS['webhook_test_nonce']);
+            }
+        }
+
+        public function test_toggle_uses_its_webhook_specific_nonce_field(): void {
+            $GLOBALS['webhook_test_capabilities']['manage_options'] = true;
+            $_POST['webhook_id'] = '12';
+
+            try {
+                (new Webhooks())->toggle_admin_webhook();
+                self::fail('The toggle handler must verify its nonce.');
+            } catch (\RuntimeException $error) {
+                self::assertSame('nonce checked', $error->getMessage());
+                self::assertSame(['pausatf_toggle_webhook_12', 'pausatf_toggle_webhook_nonce_12'], $GLOBALS['webhook_test_nonce']);
+            }
         }
 
         private function assertManageOptionsRequired(callable $action): void {

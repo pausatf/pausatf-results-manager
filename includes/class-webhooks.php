@@ -516,19 +516,19 @@ class Webhooks {
         exit;
     }
 
-    private static function authorize_admin_action(string $nonce): void {
+    private static function authorize_admin_action(string $nonce, string $nonce_field = '_wpnonce'): void {
         if (!current_user_can('manage_options')) {
             wp_die(esc_html__('You cannot manage webhooks.', 'pausatf-results'), '', ['response' => 403]);
         }
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
             wp_die(esc_html__('Submit the webhook form to make this change.', 'pausatf-results'), '', ['response' => 405]);
         }
-        check_admin_referer($nonce);
+        check_admin_referer($nonce, $nonce_field);
     }
 
     /** Save a new webhook or its editable settings. */
     public function save_admin_webhook(): void {
-        self::authorize_admin_action('pausatf_save_webhook');
+        self::authorize_admin_action('pausatf_save_webhook', 'pausatf_save_webhook_nonce');
 
         $id = filter_var($_POST['webhook_id'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
         $name = is_string($_POST['name'] ?? null) ? trim(sanitize_text_field(wp_unslash($_POST['name']))) : '';
@@ -582,10 +582,10 @@ class Webhooks {
     public function toggle_admin_webhook(): void {
         $id = filter_var($_POST['webhook_id'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if ($id === false) {
-            self::authorize_admin_action('pausatf_toggle_webhook_0');
+            self::authorize_admin_action('pausatf_toggle_webhook_0', 'pausatf_toggle_webhook_nonce_0');
             self::admin_redirect('missing');
         }
-        self::authorize_admin_action('pausatf_toggle_webhook_' . $id);
+        self::authorize_admin_action('pausatf_toggle_webhook_' . $id, 'pausatf_toggle_webhook_nonce_' . $id);
 
         $webhook = $this->get_webhook($id);
         if (!$webhook) {
@@ -674,7 +674,10 @@ class Webhooks {
                                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                                     <input type="hidden" name="action" value="pausatf_toggle_webhook">
                                     <input type="hidden" name="webhook_id" value="<?php echo esc_attr((string) $webhook['id']); ?>">
-                                    <?php wp_nonce_field('pausatf_toggle_webhook_' . (int) $webhook['id']); ?>
+                                    <?php wp_nonce_field(
+                                        'pausatf_toggle_webhook_' . (int) $webhook['id'],
+                                        'pausatf_toggle_webhook_nonce_' . (int) $webhook['id']
+                                    ); ?>
                                     <button class="button-link" type="submit">
                                         <?php echo $webhook['is_active']
                                             ? esc_html__('Pause', 'pausatf-results')
@@ -698,7 +701,7 @@ class Webhooks {
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                 <input type="hidden" name="action" value="pausatf_save_webhook">
                 <input type="hidden" name="webhook_id" value="<?php echo esc_attr((string) $values['id']); ?>">
-                <?php wp_nonce_field('pausatf_save_webhook'); ?>
+                <?php wp_nonce_field('pausatf_save_webhook', 'pausatf_save_webhook_nonce'); ?>
 
                 <table class="form-table">
                     <tr>
