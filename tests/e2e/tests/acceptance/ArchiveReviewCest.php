@@ -85,14 +85,17 @@ final class ArchiveReviewCest
         $I->waitForJS("return [...document.querySelectorAll('.pausatf-archive-context table thead th')].every(header => header.scope === 'col') && [...document.querySelectorAll('.pausatf-archive-context table tbody tr')].every(row => row.firstElementChild?.matches('th[scope=\"row\"]'))", 5);
         $I->waitForJS("return [...document.querySelectorAll('.pausatf-archive-table')].length > 0 && [...document.querySelectorAll('.pausatf-archive-table')].every(region => region.role === 'region' && region.tabIndex === 0 && region.getAttribute('aria-label')?.trim() !== '')", 5);
         $I->executeJS("document.body.tabIndex = -1; document.body.focus()");
-        for ($attempt = 0; $attempt < 60; ++$attempt) {
-            if ($I->executeJS("return document.activeElement.matches('.pausatf-archive-table')")) {
-                break;
+        try {
+            for ($attempt = 0; $attempt < 60; ++$attempt) {
+                if ($I->executeJS("return document.activeElement.matches('.pausatf-archive-table')")) {
+                    break;
+                }
+                $I->pressKey(':focus', WebDriverKeys::TAB);
             }
-            $I->pressKey('body', WebDriverKeys::TAB);
+            $I->waitForJS("const region = document.querySelector('.pausatf-archive-table'); const style = getComputedStyle(region); return document.activeElement === region && region.matches(':focus-visible') && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 3", 5);
+        } finally {
+            $I->executeJS("document.body.removeAttribute('tabindex')");
         }
-        $I->waitForJS("const region = document.querySelector('.pausatf-archive-table'); const style = getComputedStyle(region); return document.activeElement === region && region.matches(':focus-visible') && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 3", 5);
-        $I->executeJS("document.body.removeAttribute('tabindex')");
         $I->assertNoAxeViolations('.pausatf-archive-context', 'table', 'Published archive release');
         $I->resizeWindow(320, 720);
         try {
