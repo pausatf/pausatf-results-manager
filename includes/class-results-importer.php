@@ -22,6 +22,8 @@ require_once __DIR__ . '/storage/class-results-repository.php';
  * Main import orchestration class
  */
 class ResultsImporter {
+    public const MAX_HTML_BYTES = 10 * 1024 * 1024;
+
     private ParserDetector $detector;
 
     public function __construct() {
@@ -77,9 +79,9 @@ class ResultsImporter {
 
     /** A preview reads at most one byte beyond its limit to detect a truncated page. */
     private function fetch_html(string $url, ?int $limit = null): string|\WP_Error {
-        $args = ['timeout' => 30];
+        $max_bytes = min($limit ?? self::MAX_HTML_BYTES, self::MAX_HTML_BYTES);
+        $args = ['timeout' => 30, 'limit_response_size' => $max_bytes + 1];
         if ($limit !== null) {
-            $args['limit_response_size'] = $limit + 1;
             $args['redirection'] = 0;
         }
         $response = wp_safe_remote_get($url, $args);
@@ -87,7 +89,7 @@ class ResultsImporter {
             return new \WP_Error('fetch_failed', __('Could not retrieve the results page. Check the URL and try again.', 'pausatf-results'));
         }
         $html = wp_remote_retrieve_body($response);
-        if ($html === '' || ($limit !== null && strlen($html) > $limit)) {
+        if ($html === '' || strlen($html) > $max_bytes) {
             return new \WP_Error('invalid_body', __('The results page is empty or too large to check.', 'pausatf-results'));
         }
         return $html;
