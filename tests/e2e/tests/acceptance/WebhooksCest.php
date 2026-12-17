@@ -55,7 +55,7 @@ final class WebhooksCest
         $secret = $I->grabValueFrom('#webhook-secret');
         \PHPUnit\Framework\Assert::assertSame(32, strlen($secret));
         $I->fillField('#webhook-name', $name);
-        $I->fillField('#webhook-url', 'https://hooks.example.com/pausatf');
+        $I->fillField('#webhook-url', 'https://example.com/pausatf');
         $I->checkOption('#pausatf-webhook-event-resultcreated');
         $I->assertVisibleControlsAreAccessible('.wrap', '#webhook-secret', 'Webhook settings');
         $I->assertNoAxeViolations('.wrap', '#webhook-secret', 'Webhook settings');
@@ -67,7 +67,7 @@ final class WebhooksCest
         $this->webhookId = (int) $id;
         $I->seeInDatabase('wp_pausatf_webhooks', [
             'id' => $this->webhookId,
-            'url' => 'https://hooks.example.com/pausatf',
+            'url' => 'https://example.com/pausatf',
             'secret' => $secret,
             'events' => '["result.created"]',
             'is_active' => 1,
