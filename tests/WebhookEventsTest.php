@@ -21,6 +21,12 @@ namespace {
             return true;
         }
     }
+    if (!function_exists('wp_safe_remote_post')) {
+        function wp_safe_remote_post($url, $args = []) {
+            $GLOBALS['pausatf_test_safe_posts'][] = [$url, $args];
+            return ['response' => ['code' => 202], 'body' => 'accepted'];
+        }
+    }
 }
 
 namespace PAUSATF\Results\Tests {
@@ -34,11 +40,16 @@ namespace PAUSATF\Results\Tests {
         /** @var list<array{string, array<string, mixed>}> */
         public array $inserts = [];
         /** @var array<string, mixed>|null */
+        public ?array $delivery_log = null;
+        /** @var array<string, mixed>|null */
         public ?array $pending = null;
         public function prepare(string $sql, ...$args): string {
             return $sql;
         }
         public function get_row(string $sql, $output = null) {
+            if (str_contains($sql, 'pausatf_webhook_logs')) {
+                return $this->delivery_log;
+            }
             return str_contains($sql, 'pausatf_pending_records') ? $this->pending : null;
         }
         /** The one webhook subscribed to the queried event. */
@@ -73,6 +84,7 @@ namespace PAUSATF\Results\Tests {
             $GLOBALS['wpdb'] = $this->db;
             $GLOBALS['pausatf_test_actions'] = [];
             $GLOBALS['pausatf_test_hooks'] = [];
+            $GLOBALS['pausatf_test_safe_posts'] = [];
             if (!defined('ARRAY_A')) {
                 define('ARRAY_A', 'ARRAY_A');
             }
@@ -84,7 +96,7 @@ namespace PAUSATF\Results\Tests {
 
         protected function tearDown(): void {
             $GLOBALS['wpdb'] = $this->previous_wpdb;
-            unset($GLOBALS['pausatf_test_actions'], $GLOBALS['pausatf_test_scheduled']);
+            unset($GLOBALS['pausatf_test_actions'], $GLOBALS['pausatf_test_scheduled'], $GLOBALS['pausatf_test_safe_posts']);
         }
 
         public function test_result_updated_is_not_offered(): void {
@@ -137,6 +149,18 @@ namespace PAUSATF\Results\Tests {
                     'athlete_name' => 'Jane Runner', 'record_date' => '2026-05-01', 'verified_by' => 9],
                 $payload['data']
             );
+        }
+
+        public function test_delivery_uses_wordpress_safe_http_for_configured_urls(): void {
+            $this->db->delivery_log = [
+                'id' => 19, 'url' => 'https://example.test/hook', 'secret' => 'secret',
+                'event' => 'result.created', 'payload' => '{"event":"result.created"}', 'attempts' => 0,
+            ];
+
+            self::assertTrue((new Webhooks())->deliver(19));
+            self::assertSame('https://example.test/hook', $GLOBALS['pausatf_test_safe_posts'][0][0]);
+            self::assertSame('application/json', $GLOBALS['pausatf_test_safe_posts'][0][1]['headers']['Content-Type']);
+            self::assertSame('{"event":"result.created"}', $GLOBALS['pausatf_test_safe_posts'][0][1]['body']);
         }
     }
 }
