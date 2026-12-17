@@ -248,6 +248,8 @@ class ResultsTableCest
 
         $I->amOnPage('/?page_id=' . $page);
         $I->waitForElementVisible('.pausatf-event-meta', 10);
+        $I->assertVisibleControlsAreAccessible('.pausatf-recent-results', '.pausatf-event-meta', 'Recent results');
+        $I->assertNoAxeViolations('.pausatf-recent-results', '.pausatf-event-meta', 'Recent results');
         $contrast = $I->executeJS(<<<'JS'
             const text = document.querySelector('.pausatf-event-meta');
             if (!text) return 0;
