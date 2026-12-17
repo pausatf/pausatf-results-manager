@@ -5,6 +5,7 @@ namespace PAUSATF\Results\Tests;
 use PAUSATF\Results\Admin\AdminImport;
 use PAUSATF\Results\Admin\AdminSettings;
 use PAUSATF\Results\Parsers\ParsedResults;
+use PAUSATF\Results\ResultsImporter;
 use PAUSATF\Results\Storage\ResultsRepository;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -176,6 +177,22 @@ final class ImportReviewTest extends TestCase
         self::assertStringContainsString('Source only: 1. Live only: 1.', $html);
         self::assertSame($before, $this->db->query('SELECT total_changes()')->fetchColumn());
         self::assertSame([], $GLOBALS['settings_writes']);
+    }
+
+    public function testFullHtmlFetchUsesTheUploadByteLimitAndPreservesRedirects(): void
+    {
+        $importer = new ResultsImporter();
+        $fetch = new \ReflectionMethod($importer, 'fetch_html');
+        $limit = AdminImport::MAX_UPLOAD_BYTES;
+        $GLOBALS['review_response']['body'] = str_repeat('x', $limit);
+
+        self::assertSame($GLOBALS['review_response']['body'], $fetch->invoke($importer, self::SOURCE));
+        self::assertSame($limit + 1, $GLOBALS['review_requests'][0][1]['limit_response_size']);
+        self::assertArrayNotHasKey('redirection', $GLOBALS['review_requests'][0][1]);
+
+        $GLOBALS['review_response']['body'] .= 'x';
+        self::assertInstanceOf(\WP_Error::class, $fetch->invoke($importer, self::SOURCE));
+        self::assertSame($limit + 1, $GLOBALS['review_requests'][1][1]['limit_response_size']);
     }
 
     public function testFilterAndCursorKeepDistinctCaseAndLatestAttempts(): void

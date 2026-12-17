@@ -139,6 +139,8 @@ The `pausatf_reparse_all` AJAX action accepts POST with the settings nonce. With
 
 If the importer cannot read the complete table, keep the original file and export a fresh HTML copy. A null byte, an unfinished comment or too many nested elements can hide subsequent finishers from the HTML reader.
 
+URL imports and uploaded HTML files are limited to 10 MiB. A larger source is rejected before parsing or saving results; keep the original and prepare a smaller, complete event export.
+
 Use one event per import. The preview and importer stop on recognized entry forms, series standings with numbered race scores, or different values in an Event column. Keep the original report intact. Obtain separate event exports for a multi-event meet. Preserve series standings in the reviewed archive.
 
 The preview, source check and import notice show the first parser warning. When a table repeats its complete results heading, the race director’s receipt also shows how many headings the importer skipped. Check the finisher count against the original. Uploading the same report again checks both the corrected count and the earlier batch including the headings. Existing events keep their stored rows until a reviewed correction. Inspect partial headings and layout changes manually.

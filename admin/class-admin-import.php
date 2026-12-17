@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
  */
 class AdminImport {
     /** Largest accepted results page. Legacy pages, Word-generated ones included, are well under this. */
-    public const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+    public const MAX_UPLOAD_BYTES = ResultsImporter::MAX_HTML_BYTES;
 
     public const ALLOWED_EXTENSIONS = ['html', 'htm'];
 
