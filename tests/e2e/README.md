@@ -166,6 +166,8 @@ class MyApiCest
 
 ## CI and debugging
 
-The [E2E workflow](../../.github/workflows/e2e-tests.yml) runs the native API, acceptance and database recovery checks for pushes and pull requests to `main`. It uses PHP 8.4, WordPress 7.2, ChromeDriver and a MySQL 8.4 service. Manual dispatch also runs the Compose launcher. The native job retains Codeception output and server logs. The Compose job retains WordPress and Selenium service logs.
+The [E2E workflow](../../.github/workflows/e2e-tests.yml) runs the native API, acceptance and database recovery checks for pushes and pull requests to `main`. Those runs use PHP 8.4, WordPress 7.2, ChromeDriver and a MySQL 8.4 service. A manual dispatch accepts a WordPress `X.Y` or `X.Y.Z` version for the native job. Its default is 7.2; the Compose job runs only when the selected version is 7.2. Use a manual dispatch with 6.0 to check the declared minimum WordPress version without adding another job to normal CI. The native job retains Codeception output and server logs. The Compose job retains WordPress and Selenium service logs.
+
+The Compose image can also be selected with `WP_VERSION`. Its `6` alias uses the current WordPress 6.x image on PHP 8.4; Docker Hub does not publish an exact `6.0-php8.4-apache` image, so use the native workflow input to test WordPress 6.0.
 
 For a local failure, read the first failing command and the service status printed before cleanup. Run the affected suite by name to reproduce it on a fresh project. Local Codeception writes screenshots and reports to `tests/e2e/tests/_output/`. The isolated launcher removes its test volume after the run.

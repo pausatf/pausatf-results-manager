@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      wordpress_version:
+        description: WordPress version for the native E2E job
+        type: string
+        required: true
+        default: '7.2'
 
 permissions:
   contents: read
@@ -19,6 +25,7 @@ env:
   DB_USER: root
   DB_PASSWORD: root
   WEBDRIVER_HOST: 127.0.0.1
+  WP_CORE_VERSION: ${{ github.event.inputs.wordpress_version || '7.2' }}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -85,9 +92,13 @@ jobs:
 
       - name: Download WordPress
         run: |
+          if [[ ! "$WP_CORE_VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo 'WordPress version must use X.Y or X.Y.Z format.' >&2
+            exit 2
+          fi
           mkdir -p /tmp/wordpress
           cd /tmp/wordpress
-          wp core download --version=7.2
+          wp core download --version="$WP_CORE_VERSION"
           wp config create \
             --dbname="$DB_NAME" \
             --dbuser="$DB_USER" \
@@ -250,7 +261,7 @@ jobs:
 
   docker-e2e-tests:
     name: Docker E2E Tests
-    if: github.event_name == 'workflow_dispatch'
+    if: ${{ github.event_name == 'workflow_dispatch' && (github.event.inputs.wordpress_version == '' || github.event.inputs.wordpress_version == '7.2') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
