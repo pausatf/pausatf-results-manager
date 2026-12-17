@@ -60,6 +60,15 @@ printf '%s\n' "$snapshot" | "${client[@]}" --default-character-set=utf8mb4 "$res
 unset snapshot
 check_fixture "$restore"
 
+# The local Compose site uses a database-scoped WordPress user, unlike native CI's root test user.
+if [[ -n ${RESTORE_DB_USER:-} && $RESTORE_DB_USER != root ]]; then
+    if [[ ! $RESTORE_DB_USER =~ ^[a-zA-Z0-9_]+$ ]]; then
+        echo "Expected a valid WordPress test database user." >&2
+        exit 1
+    fi
+    "${client[@]}" -e "GRANT ALL PRIVILEGES ON \`$restore\`.* TO '$RESTORE_DB_USER'@'%'"
+fi
+
 # The shell strips trailing newlines, so restore one on both sides before hashing.
 snapshot=$(dump_fixture "$restore")
 restored=$(printf '%s\n' "$snapshot" | snapshot_hash)
