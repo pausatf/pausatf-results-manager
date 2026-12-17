@@ -9,52 +9,6 @@ use AcceptanceTester;
 /** Verify the plugin's registered admin pages render for an administrator. */
 class AdminPagesCest
 {
-    private function assertVisibleControlsAreNamed(AcceptanceTester $I, string $marker, string $screen): void
-    {
-        $I->waitForElementVisible($marker, 10);
-        $issues = $I->executeJS(<<<'JS'
-            const root = document.querySelector('#wpbody-content > .wrap');
-            if (!root) return {rootFound: false, unnamed: [], hidden: [], duplicateIds: []};
-
-            const visible = element => element.getClientRects().length > 0
-                && getComputedStyle(element).visibility !== 'hidden';
-            const controls = [...root.querySelectorAll(
-                'a, button, input, select, textarea, [role="button"], [role="link"], [role="tab"]'
-            )].filter(element => visible(element) && element.type !== 'hidden');
-            const accessibleName = element => {
-                const labelledBy = (element.getAttribute('aria-labelledby') || '').split(/\s+/)
-                    .map(id => {
-                        const label = document.getElementById(id);
-                        return label?.getAttribute('aria-label') || label?.textContent || '';
-                    }).join(' ').trim();
-                const labels = [...(element.labels || [])].map(label => label.textContent).join(' ').trim();
-                const type = (element.getAttribute('type') || '').toLowerCase();
-                const value = element instanceof HTMLInputElement && ['button', 'submit', 'reset'].includes(type)
-                    ? element.value : '';
-                const imageAlt = element.getAttribute('alt') || element.querySelector('img[alt]')?.alt || '';
-                const content = [...element.childNodes]
-                    .filter(node => node.nodeType === Node.TEXT_NODE || (node.nodeType === Node.ELEMENT_NODE
-                        && !node.matches('[aria-hidden="true"], .dashicons')))
-                    .map(node => node.textContent).join(' ').trim();
-                return [labelledBy, element.getAttribute('aria-label'), labels, imageAlt, value, content,
-                    element.getAttribute('title')].some(name => name?.trim());
-            };
-            const unnamed = controls.filter(element => !accessibleName(element))
-                .map(element => element.outerHTML.slice(0, 160));
-            const hidden = controls.filter(element => element.closest('[aria-hidden="true"]'))
-                .map(element => element.outerHTML.slice(0, 160));
-            const ids = [...document.querySelectorAll('[id]')].map(element => element.id);
-            const duplicateIds = [...new Set([...root.querySelectorAll('[id]')].map(element => element.id))]
-                .filter(id => ids.filter(candidate => candidate === id).length > 1);
-            return {rootFound: true, unnamed, hidden, duplicateIds};
-            JS);
-
-        \PHPUnit\Framework\Assert::assertTrue($issues['rootFound'], $screen . ' must render its plugin screen root.');
-        \PHPUnit\Framework\Assert::assertSame([], $issues['unnamed'], $screen . ' has visible controls without accessible names.');
-        \PHPUnit\Framework\Assert::assertSame([], $issues['hidden'], $screen . ' has focusable controls hidden from assistive technology.');
-        \PHPUnit\Framework\Assert::assertSame([], $issues['duplicateIds'], $screen . ' has duplicate IDs that can break labels and ARIA references.');
-    }
-
     public function _before(AcceptanceTester $I): void
     {
         $I->loginToWordPress();
@@ -134,7 +88,7 @@ class AdminPagesCest
         ];
         foreach ($screens as [$name, $url, $marker]) {
             $I->amOnPage($url);
-            $this->assertVisibleControlsAreNamed($I, $marker, $name);
+            $I->assertVisibleControlsAreAccessible('#wpbody-content > .wrap', $marker, $name);
         }
     }
 }
