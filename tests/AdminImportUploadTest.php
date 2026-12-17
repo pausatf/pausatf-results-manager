@@ -61,6 +61,7 @@ namespace PAUSATF\Results\Tests {
                 'svg' => $this->file(['name' => 'results.svg']),
                 'empty' => $this->file(['size' => 0]),
                 'too large' => $this->file(['size' => AdminImport::MAX_UPLOAD_BYTES + 1]),
+                'size mismatch' => $this->file(['size' => filesize($this->tmp) + 1]),
                 'over the server limit' => $this->file(['error' => UPLOAD_ERR_INI_SIZE]),
                 'partial' => $this->file(['error' => UPLOAD_ERR_PARTIAL]),
                 'no file' => ['error' => UPLOAD_ERR_NO_FILE],
@@ -69,6 +70,17 @@ namespace PAUSATF\Results\Tests {
                 self::assertFalse($result['success'], $case);
                 self::assertNotEmpty($result['error'], $case);
             }
+        }
+
+        public function test_actual_upload_size_is_bounded_even_when_the_reported_size_is_small(): void {
+            file_put_contents($this->tmp, str_repeat('x', AdminImport::MAX_UPLOAD_BYTES + 1));
+            $importer = $this->createMock(ResultsImporter::class);
+            $importer->expects($this->never())->method('import_from_html');
+
+            $result = AdminImport::import_html_upload($this->file(['size' => 1]), $importer);
+
+            self::assertFalse($result['success']);
+            self::assertStringContainsString('larger than 10 MB', $result['error']);
         }
 
         public function test_upper_case_htm_is_accepted(): void {
