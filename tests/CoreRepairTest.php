@@ -83,4 +83,31 @@ final class CoreRepairTest extends TestCase
         self::assertSame('Security check failed.', $this->repair());
         self::assertSame([], $wpdb->tables);
     }
+
+    public function testEveryAdminAjaxMutationRejectsNonAdministratorsBeforeRunning(): void
+    {
+        global $wpdb;
+        $GLOBALS['settings_admin'] = false;
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+
+        foreach ([
+            'ajax_bulk_create_athletes',
+            'ajax_reparse_all',
+            'ajax_scan_records',
+            'ajax_regenerate_rankings',
+            'ajax_repair_tables',
+            'ajax_clear_cache',
+            'ajax_delete_all',
+        ] as $action) {
+            try {
+                AdminSettings::$action();
+                self::fail($action . ' must reject users without manage_options.');
+            } catch (\RuntimeException $error) {
+                self::assertSame('Permission denied.', $error->getMessage(), $action);
+            }
+        }
+
+        self::assertSame([], $wpdb->tables);
+        self::assertSame([], $GLOBALS['pausatf_test_options']);
+    }
 }
