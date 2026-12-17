@@ -28,9 +28,7 @@ final class WebhooksCest
     public function _after(AcceptanceTester $I): void
     {
         if ($this->webhookId !== null) {
-            $db = $I->getModule('Db')->_getDbh();
-            $db->prepare('DELETE FROM wp_pausatf_webhook_logs WHERE webhook_id = ?')->execute([$this->webhookId]);
-            $db->prepare('DELETE FROM wp_pausatf_webhooks WHERE id = ?')->execute([$this->webhookId]);
+            $I->removeWebhookFixture($this->webhookId);
             $this->webhookId = null;
         }
 
