@@ -131,8 +131,14 @@ class AdminImport {
             return ['success' => false, 'error' => __('The file is empty or larger than 10 MB.', 'pausatf-results')];
         }
 
-        $html = file_get_contents($file['tmp_name']);
+        $html = file_get_contents($file['tmp_name'], false, null, 0, self::MAX_UPLOAD_BYTES + 1);
         if ($html === false || $html === '') {
+            return ['success' => false, 'error' => __('The uploaded file could not be read.', 'pausatf-results')];
+        }
+        if (strlen($html) > self::MAX_UPLOAD_BYTES) {
+            return ['success' => false, 'error' => __('The file is empty or larger than 10 MB.', 'pausatf-results')];
+        }
+        if (strlen($html) !== $size) {
             return ['success' => false, 'error' => __('The uploaded file could not be read.', 'pausatf-results')];
         }
 
