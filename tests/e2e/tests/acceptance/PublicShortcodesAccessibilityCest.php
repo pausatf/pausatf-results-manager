@@ -127,6 +127,11 @@ final class PublicShortcodesAccessibilityCest
             'meta_key' => '_pausatf_athlete_id',
             'meta_value' => (string) $this->athlete,
         ]);
+        $I->haveInDatabase('wp_postmeta', [
+            'post_id' => $this->athlete,
+            'meta_key' => '_pausatf_claimed_by',
+            'meta_value' => (string) $user,
+        ]);
         $page = $this->createPage($I, '[pausatf_athlete_dashboard]');
 
         $I->amOnPage('/?page_id=' . $page);
@@ -144,7 +149,7 @@ final class PublicShortcodesAccessibilityCest
         $I->amOnPage('/?page_id=' . $page);
         $I->assertVisibleControlsAreAccessible('.e2e-upcoming', 'a', 'Upcoming events');
         $I->assertNoAxeViolations('.e2e-upcoming', 'a', 'Upcoming events');
-        $I->seeAttributeEquals('rel', 'noopener', '.e2e-upcoming a[target="_blank"]');
+        $I->waitForJS("return document.querySelector('.e2e-upcoming a[target=\"_blank\"]')?.rel === 'noopener'", 5);
         $I->assertVisibleControlsAreAccessible('.e2e-sanctions', 'a', 'Retired sanctions notices');
         $I->assertNoAxeViolations('.e2e-sanctions', 'a', 'Retired sanctions notices');
     }
