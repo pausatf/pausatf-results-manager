@@ -125,6 +125,22 @@ class Acceptance extends Module
         $statement->execute([$event]);
     }
 
+    /** Remove only the event created by an admin HTML upload fixture. */
+    public function removeImportedHtmlFixture(string $sourceFile): void
+    {
+        $db = $this->getModule('Db')->_getDbh();
+        $statement = $db->prepare("SELECT post_id FROM wp_postmeta WHERE meta_key = '_pausatf_source_file' AND meta_value = ?");
+        $statement->execute([$sourceFile]);
+        foreach ($statement->fetchAll(\PDO::FETCH_COLUMN) as $event) {
+            foreach (['wp_pausatf_results' => 'event_id', 'wp_postmeta' => 'post_id', 'wp_term_relationships' => 'object_id'] as $table => $column) {
+                $delete = $db->prepare("DELETE FROM {$table} WHERE {$column} = ?");
+                $delete->execute([$event]);
+            }
+            $delete = $db->prepare('DELETE FROM wp_posts WHERE ID = ?');
+            $delete->execute([$event]);
+        }
+    }
+
     /**
      * Login to WordPress admin
      */

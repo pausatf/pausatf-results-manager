@@ -9,9 +9,19 @@ use AcceptanceTester;
 /** Verify the plugin's registered admin pages render for an administrator. */
 class AdminPagesCest
 {
+    private ?string $uploadedSourceFile = null;
+
     public function _before(AcceptanceTester $I): void
     {
         $I->loginToWordPress();
+    }
+
+    public function _after(AcceptanceTester $I): void
+    {
+        if ($this->uploadedSourceFile !== null) {
+            $I->removeImportedHtmlFixture($this->uploadedSourceFile);
+            $this->uploadedSourceFile = null;
+        }
     }
 
     public function dashboardLoads(AcceptanceTester $I): void
@@ -24,6 +34,41 @@ class AdminPagesCest
     {
         $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-import');
         $I->see('Import Results', 'h1');
+    }
+
+    public function htmlUploadStoresTheSourceChecksumAndParsedResult(AcceptanceTester $I): void
+    {
+        $token = bin2hex(random_bytes(5));
+        $this->uploadedSourceFile = 'results-' . $token . '.html';
+        $eventName = 'Upload fixture ' . $token;
+        $athlete = 'Source runner ' . $token;
+        $html = '<html><body><h1>' . $eventName . '</h1><table>'
+            . '<tr><th>Place</th><th>Name</th><th>Time</th></tr>'
+            . '<tr><td>1</td><td>' . $athlete . '</td><td>12:34</td></tr>'
+            . '</table></body></html>';
+        $sourceHash = hash('sha256', $html);
+
+        $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-import');
+        $I->executeJS(<<<'JS'
+            const upload = new DataTransfer();
+            upload.items.add(new File([arguments[0]], arguments[1], {type: 'text/html'}));
+            document.querySelector('#results_file').files = upload.files;
+            JS, [$html, $this->uploadedSourceFile]);
+        $I->click('#pausatf-upload-form button[name="pausatf_upload_file"]');
+        $I->waitForElementVisible('.notice-success[role="status"]', 10);
+        $I->see($eventName, '.notice-success');
+
+        $eventId = $I->grabFromDatabase('wp_postmeta', 'post_id', [
+            'meta_key' => '_pausatf_source_file', 'meta_value' => $this->uploadedSourceFile,
+        ]);
+        \PHPUnit\Framework\Assert::assertIsNumeric($eventId, 'The uploaded source must resolve to its imported event.');
+        \PHPUnit\Framework\Assert::assertGreaterThan(0, (int) $eventId);
+        $I->seeInDatabase('wp_postmeta', [
+            'post_id' => $eventId, 'meta_key' => '_pausatf_import_html_sha256', 'meta_value' => $sourceHash,
+        ]);
+        $I->seeInDatabase('wp_pausatf_results', [
+            'event_id' => $eventId, 'place' => 1, 'athlete_name' => $athlete, 'time_display' => '12:34',
+        ]);
     }
 
     public function filePreviewUsesLocalizedLabelAndSizeUnit(AcceptanceTester $I): void
