@@ -116,7 +116,7 @@ services:
 
   # Selenium Chrome for browser testing
   chrome:
-    image: selenium/standalone-chrome:4.55.0-20261212
+    image: selenium/standalone-chrome:159.0-chromedriver-159.0-20261212
     healthcheck:
       test: ["CMD", "/opt/bin/check-grid.sh", "--host", "127.0.0.1", "--port", "4444"]
       interval: 5s
