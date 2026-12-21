@@ -57,6 +57,41 @@
             });
             refreshFeatures();
         });
+
+        const $searchWrap = $features.find('.pausatf-jp-feature-search-wrap');
+        const $searchInput = $('#pausatf-feature-search');
+        if ($searchWrap.length && $searchInput.length) {
+            $searchWrap.prop('hidden', false);
+            $searchInput.on('keydown', function(event) {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                }
+            });
+            $searchInput.on('input', function() {
+                const query = String(this.value || '').trim().toLowerCase();
+                let totalVisible = 0;
+                $features.find('.pausatf-feature-category').each(function() {
+                    let visibleCount = 0;
+                    $(this).find('.pausatf-feature-card').each(function() {
+                        const text = String(this.textContent || '').toLowerCase();
+                        const match = query === '' || text.includes(query);
+                        this.hidden = !match;
+                        if (match) {
+                            visibleCount++;
+                            totalVisible++;
+                        }
+                    });
+                    this.hidden = query !== '' && visibleCount === 0;
+                });
+                if (query === '') {
+                    $summary.text(countLabel($features));
+                } else {
+                    $summary.text(
+                        countLabel($features) + ' (' + totalVisible + ')'
+                    );
+                }
+            });
+        }
     }
 
     // Each request checks one logged source. Ordinary POST forms work without JavaScript.

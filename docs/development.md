@@ -79,7 +79,7 @@ includes/                  Classes (PSR-4 namespace PAUSATF\Results\)
   storage/                 ResultsRepository
   archive/                 Bundled archive workflow (defers to PAUSATF Site)
   integrations/            RunSignUp, Athlinks, timing systems, UltraSignUp, Hy-Tek, USATF, Strava
-admin/                     Settings and import screens
+admin/                     Settings, import, corrections, and semantic web screens (wrapped in JetpackShell)
 public/                    Shortcodes, REST routes, front-end display, JSON-LD
 cron/                      Sync scheduler
 tools/                     WP-CLI commands loaded with --require

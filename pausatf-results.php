@@ -30,6 +30,8 @@ define('PAUSATF_RESULTS_BASENAME', plugin_basename(__FILE__));
 // Legacy content source URL
 define('PAUSATF_LEGACY_SOURCE_URL', 'https://www.pausatf.org/data/');
 
+require_once PAUSATF_RESULTS_DIR . 'includes/class-jetpack-shell.php';
+
 /**
  * Autoloader for plugin classes
  */
@@ -529,6 +531,10 @@ final class Plugin {
 
         // Admin (always load for settings management)
         if (is_admin()) {
+            require_once PAUSATF_RESULTS_DIR . 'includes/class-jetpack-shell.php';
+            if (function_exists('add_filter')) {
+                add_filter('admin_body_class', [JetpackShell::class, 'filter_body_class']);
+            }
             require_once PAUSATF_RESULTS_DIR . 'admin/class-admin-settings.php';
             require_once PAUSATF_RESULTS_DIR . 'admin/class-admin-import.php';
             require_once PAUSATF_RESULTS_DIR . 'admin/class-corrections-page.php';
@@ -602,7 +608,8 @@ final class Plugin {
     }
 
     public function admin_assets(string $hook): void {
-        if (strpos($hook, 'pausatf-results') === false) {
+        require_once PAUSATF_RESULTS_DIR . 'includes/class-jetpack-shell.php';
+        if (!JetpackShell::is_shell_hook($hook)) {
             return;
         }
 

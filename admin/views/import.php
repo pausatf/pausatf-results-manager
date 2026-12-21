@@ -6,11 +6,14 @@
  */
 
 use PAUSATF\Results\Admin\AdminImport;
+use PAUSATF\Results\JetpackShell;
 use PAUSATF\Results\ResultsImporter;
 
 if (!defined('ABSPATH')) {
     exit;
 }
+
+require_once __DIR__ . '/../../includes/class-jetpack-shell.php';
 
 if (!current_user_can('manage_options')) {
     wp_die(esc_html__('You cannot import results.', 'pausatf-results'), '', ['response' => 403]);
@@ -100,10 +103,12 @@ if ($action === 'pausatf_upload_file') {
     }
 }
 
+JetpackShell::open_page(
+    'pausatf-results-import',
+    __('Import Results', 'pausatf-results'),
+    __('Ingest competition results from HTML URLs, annual batches, or controlled file uploads', 'pausatf-results')
+);
 ?>
-
-<div class="wrap">
-    <h1><?php esc_html_e('Import Results', 'pausatf-results'); ?></h1>
 
     <?php if ($message) : ?>
         <div class="notice notice-<?php echo esc_attr($message_type); ?> is-dismissible"
@@ -270,29 +275,4 @@ if ($action === 'pausatf_upload_file') {
             </p>
         </div>
     </div>
-</div>
-
-<style>
-.pausatf-import-container {
-    max-width: 800px;
-}
-.pausatf-section {
-    background: #fff;
-    border: 1px solid #c3c4c7;
-    border-radius: 4px;
-    padding: 20px;
-    margin: 20px 0;
-}
-.pausatf-section h2 {
-    margin-top: 0;
-}
-.pausatf-analysis {
-    margin-top: 20px;
-    padding: 15px;
-    background: #f0f0f1;
-    border-radius: 4px;
-}
-.pausatf-analysis h3 {
-    margin-top: 0;
-}
-</style>
+<?php JetpackShell::close_page(); ?>

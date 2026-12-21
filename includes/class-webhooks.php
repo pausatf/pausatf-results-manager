@@ -13,6 +13,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-jetpack-shell.php';
+
 /**
  * Webhook management and delivery
  */
@@ -644,15 +646,20 @@ class Webhooks {
             'failed' => ['alert', __('The webhook change could not be confirmed. Check its current settings before retrying.', 'pausatf-results')],
         ];
 
+        JetpackShell::open_page(
+            'pausatf-webhooks',
+            __('Webhooks', 'pausatf-results'),
+            __('Signed HTTP event notifications and delivery management', 'pausatf-results'),
+            'pausatf-webhooks'
+        );
         ?>
-        <div class="wrap pausatf-webhooks">
-            <h1><?php esc_html_e('Webhooks', 'pausatf-results'); ?></h1>
             <?php if (isset($notices[$notice])) : ?>
                 <div class="notice notice-<?php echo $notices[$notice][0] === 'status' ? 'success' : 'error'; ?>">
                     <p role="<?php echo esc_attr($notices[$notice][0]); ?>"><?php echo esc_html($notices[$notice][1]); ?></p>
                 </div>
             <?php endif; ?>
 
+            <div class="pausatf-section">
             <h2><?php esc_html_e('Registered Webhooks', 'pausatf-results'); ?></h2>
 
             <table class="wp-list-table widefat fixed striped">
@@ -706,7 +713,9 @@ class Webhooks {
                     <?php endif; ?>
                 </tbody>
             </table>
+            </div>
 
+            <div class="pausatf-section">
             <h2><?php echo $editing ? esc_html__('Edit Webhook', 'pausatf-results') : esc_html__('Add New Webhook', 'pausatf-results'); ?></h2>
 
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
@@ -775,7 +784,9 @@ class Webhooks {
                     <?php endif; ?>
                 </p>
             </form>
+            </div>
 
+            <div class="pausatf-section">
             <h2><?php esc_html_e('Available Events', 'pausatf-results'); ?></h2>
 
             <table class="wp-list-table widefat fixed">
@@ -794,8 +805,9 @@ class Webhooks {
                     <?php endforeach; ?>
                 </tbody>
             </table>
-        </div>
+            </div>
         <?php
+        JetpackShell::close_page();
     }
 
     /**

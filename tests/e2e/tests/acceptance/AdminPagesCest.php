@@ -28,12 +28,16 @@ class AdminPagesCest
     {
         $I->amOnPage('/wp-admin/admin.php?page=pausatf-results');
         $I->see('PAUSATF Results Manager', 'h1');
+        $I->seeElement('.pausatf-jp-masthead');
+        $I->seeElement('.pausatf-jp-tab.is-active[aria-current="page"]');
     }
 
     public function importPageLoads(AcceptanceTester $I): void
     {
         $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-import');
         $I->see('Import Results', 'h1');
+        $I->seeElement('.pausatf-jp-masthead');
+        $I->seeElement('.pausatf-jp-tab.is-active[aria-current="page"]');
     }
 
     public function htmlUploadStoresTheSourceChecksumAndParsedResult(AcceptanceTester $I): void

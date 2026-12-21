@@ -15,6 +15,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-jetpack-shell.php';
+
 /**
  * Race Director Portal functionality
  */
@@ -120,9 +122,15 @@ class RaceDirectorPortal {
     }
 
     public function render_admin_portal(): void {
-        echo '<div class="wrap"><h1>' . esc_html__('Race Director Portal', 'pausatf-results') . '</h1>';
+        JetpackShell::open_page(
+            'pausatf-rd-portal',
+            __('Race Director Portal', 'pausatf-results'),
+            __('Self-service event submissions and competition result uploads', 'pausatf-results')
+        );
+        echo '<div class="pausatf-section">';
         echo $this->render_portal();
         echo '</div>';
+        JetpackShell::close_page();
     }
 
     /** @param array<string,mixed>|string $atts */

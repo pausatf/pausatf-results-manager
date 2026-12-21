@@ -5,11 +5,14 @@
  * @package PAUSATF\Results
  */
 
+use PAUSATF\Results\JetpackShell;
 use PAUSATF\Results\Storage\ResultsRepository;
 
 if (!defined('ABSPATH')) {
     exit;
 }
+
+require_once __DIR__ . '/../../includes/class-jetpack-shell.php';
 
 global $wpdb;
 
@@ -20,8 +23,13 @@ $results_count = $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}pausatf_res
 $recent_imports = (new ResultsRepository())->get_import_history(10);
 ?>
 
-<div class="wrap">
-    <h1><?php esc_html_e('PAUSATF Results Manager', 'pausatf-results'); ?></h1>
+<?php
+JetpackShell::open_page(
+    'pausatf-results',
+    __('PAUSATF Results Manager', 'pausatf-results'),
+    __('Competition results, athlete profiles, and legacy archive ingestion', 'pausatf-results')
+);
+?>
 
     <div class="pausatf-dashboard">
         <!-- Stats Cards -->
@@ -120,53 +128,4 @@ $recent_imports = (new ResultsRepository())->get_import_history(10);
             </p>
         </div>
     </div>
-</div>
-
-<style>
-.pausatf-stats-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 20px;
-    margin: 20px 0;
-}
-.pausatf-stat-card {
-    background: #fff;
-    border: 1px solid #c3c4c7;
-    border-radius: 4px;
-    padding: 20px;
-    display: flex;
-    align-items: center;
-    gap: 15px;
-}
-.pausatf-stat-card .dashicons {
-    font-size: 40px;
-    width: 40px;
-    height: 40px;
-    color: #2271b1;
-}
-.pausatf-stat-content strong {
-    display: block;
-    font-size: 28px;
-    line-height: 1.2;
-}
-.pausatf-section {
-    background: #fff;
-    border: 1px solid #c3c4c7;
-    border-radius: 4px;
-    padding: 20px;
-    margin: 20px 0;
-}
-.pausatf-section h2 {
-    margin-top: 0;
-}
-.pausatf-status {
-    display: inline-block;
-    padding: 2px 8px;
-    border-radius: 3px;
-    font-size: 12px;
-}
-.pausatf-status-completed { background: #d1e7dd; color: #0a3622; }
-.pausatf-status-processing { background: #fff3cd; color: #664d03; }
-.pausatf-status-failed { background: #f8d7da; color: #58151c; }
-.pausatf-status-pending { background: #e2e3e5; color: #41464b; }
-</style>
+<?php JetpackShell::close_page(); ?>

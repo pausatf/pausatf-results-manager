@@ -7,10 +7,13 @@
 
 use PAUSATF\Results\Admin\AdminSettings;
 use PAUSATF\Results\FeatureManager;
+use PAUSATF\Results\JetpackShell;
 
 if (!defined('ABSPATH')) {
     exit;
 }
+
+require_once __DIR__ . '/../../includes/class-jetpack-shell.php';
 
 if (!current_user_can('manage_options')) {
     wp_die(esc_html__('You cannot manage these settings.', 'pausatf-results'), '', ['response' => 403]);
@@ -47,10 +50,13 @@ $tabs = [
 if (!isset($tabs[$current_tab])) {
     $current_tab = 'features';
 }
+JetpackShell::open_page(
+    'pausatf-results-settings',
+    __('PAUSATF Results Settings', 'pausatf-results'),
+    __('Configure feature modules, sync schedules, API integrations, and maintenance tools', 'pausatf-results'),
+    'pausatf-settings-wrap'
+);
 ?>
-
-<div class="wrap pausatf-settings-wrap">
-    <h1><?php esc_html_e('PAUSATF Results Settings', 'pausatf-results'); ?></h1>
 
     <?php if ($notice): ?>
         <div id="pausatf-<?php echo esc_attr($current_tab === 'integrations' ? 'integration' : $current_tab); ?>-notice" class="notice notice-<?php echo esc_attr($notice['type']); ?>"
@@ -78,6 +84,17 @@ if (!isset($tabs[$current_tab])) {
                 <p class="description">
                     <?php esc_html_e('Select the features to load and their requirements. Saving keeps preferences for unavailable features.', 'pausatf-results'); ?>
                 </p>
+                <div class="pausatf-jp-feature-search-wrap" hidden>
+                    <label for="pausatf-feature-search" class="screen-reader-text">
+                        <?php esc_html_e('Filter features', 'pausatf-results'); ?>
+                    </label>
+                    <input
+                        type="search"
+                        id="pausatf-feature-search"
+                        class="pausatf-jp-feature-search"
+                        placeholder="<?php echo esc_attr(__('Filter features...', 'pausatf-results')); ?>"
+                    >
+                </div>
                 <div class="pausatf-bulk-actions" hidden>
                     <button type="button" class="button" id="pausatf-enable-all">
                         <?php esc_html_e('Enable All', 'pausatf-results'); ?>
@@ -508,7 +525,7 @@ if (!isset($tabs[$current_tab])) {
             </table>
         </div>
     <?php endif; ?>
-</div>
+<?php JetpackShell::close_page(); ?>
 
 <script>
 jQuery(document).ready(function($) {
