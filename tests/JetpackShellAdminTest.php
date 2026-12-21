@@ -65,7 +65,7 @@ final class JetpackShellAdminTest extends TestCase
 
     public function test_race_director_without_edit_posts_or_manage_options_only_sees_rd_portal_controls(): void
     {
-        eval('namespace { function menu_page_url(string $slug, bool $display = true): string { return "https://example.test/wp-admin/admin.php?page=" . $slug; } }');
+        require_once __DIR__ . '/fixtures/menu-page-url.php';
         require_once __DIR__ . '/fixtures/director-wordpress.php';
         require_once __DIR__ . '/../includes/class-jetpack-shell.php';
 
