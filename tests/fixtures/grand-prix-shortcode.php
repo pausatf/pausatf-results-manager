@@ -12,3 +12,10 @@ function __(string $text, string $domain = 'default'): string {
     }
     return \__($text, $domain);
 }
+
+function get_post_type(int $post_id): string|false {
+    if (isset($GLOBALS['pausatf_test_post_types'])) {
+        return $GLOBALS['pausatf_test_post_types'][$post_id] ?? false;
+    }
+    return 'pausatf_event';
+}

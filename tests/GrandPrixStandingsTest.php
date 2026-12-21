@@ -149,6 +149,37 @@ class GrandPrixStandingsTest extends TestCase {
         self::assertFalse($grand_prix->add_event_to_series(7, 4, ['distance_m' => 21097]));
     }
 
+    public function test_add_event_to_series_requires_existing_series_and_event_post(): void {
+        $grand_prix = new \PAUSATF\Results\GrandPrix();
+        $GLOBALS['pausatf_test_post_types'] = [
+            3 => 'pausatf_event',
+            8 => 'pausatf_athlete',
+            9 => 'page',
+        ];
+        try {
+            self::assertFalse($grand_prix->add_event_to_series(0, 3));
+            self::assertFalse($grand_prix->add_event_to_series(-1, 3));
+            self::assertFalse($grand_prix->add_event_to_series(7, 0));
+            self::assertFalse($grand_prix->add_event_to_series(7, -1));
+            self::assertFalse($grand_prix->add_event_to_series(7, 999));
+            self::assertFalse($grand_prix->add_event_to_series(7, 8));
+            self::assertFalse($grand_prix->add_event_to_series(7, 9));
+
+            $saved_series = $this->db->series;
+            $this->db->series = [];
+            self::assertFalse($grand_prix->add_event_to_series(7, 3));
+            self::assertSame([], $this->db->inserted);
+
+            $this->db->series = $saved_series;
+            self::assertTrue($grand_prix->add_event_to_series(7, 3));
+            self::assertCount(1, $this->db->inserted);
+            self::assertSame(7, $this->db->inserted[0]['series_id']);
+            self::assertSame(3, $this->db->inserted[0]['event_id']);
+        } finally {
+            unset($GLOBALS['pausatf_test_post_types']);
+        }
+    }
+
     public function test_headings_do_not_call_unlisted_sex_men(): void {
         self::assertSame('Men', \PAUSATF\Results\GrandPrix::sex_label('M'));
         self::assertSame('Women', \PAUSATF\Results\GrandPrix::sex_label('F'));

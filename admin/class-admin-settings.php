@@ -457,26 +457,35 @@ class AdminSettings {
 
         // Feature-specific tables
         if (FeatureManager::is_enabled('records_database') && class_exists('PAUSATF\\Results\\RecordsDatabase')) {
-            \PAUSATF\Results\RecordsDatabase::create_table();
+            if (!\PAUSATF\Results\RecordsDatabase::create_table()) {
+                wp_send_json_error(__('Could not verify the records tables. Check the database permissions and retry.', 'pausatf-results'));
+            }
             $tables_created[] = 'pausatf_records';
+            $tables_created[] = 'pausatf_pending_records';
         }
 
         if (FeatureManager::is_enabled('ranking_system') && class_exists('PAUSATF\\Results\\RankingSystem')) {
-            \PAUSATF\Results\RankingSystem::create_table();
+            if (!\PAUSATF\Results\RankingSystem::create_table()) {
+                wp_send_json_error(__('Could not verify the rankings table. Check the database permissions and retry.', 'pausatf-results'));
+            }
             $tables_created[] = 'pausatf_rankings';
         }
 
         if (FeatureManager::is_enabled('grand_prix') && class_exists('PAUSATF\\Results\\GrandPrix')) {
-            \PAUSATF\Results\GrandPrix::create_tables();
-            $tables_created[] = 'pausatf_grand_prix';
+            if (!\PAUSATF\Results\GrandPrix::create_tables()) {
+                wp_send_json_error(__('Could not verify the Grand Prix tables. Check the database permissions and retry.', 'pausatf-results'));
+            }
+            $tables_created[] = 'pausatf_grand_prix_series';
             $tables_created[] = 'pausatf_grand_prix_events';
-            $tables_created[] = 'pausatf_grand_prix_points';
+            $tables_created[] = 'pausatf_grand_prix_standings';
         }
 
         if (FeatureManager::is_enabled('webhooks') && class_exists('PAUSATF\\Results\\Webhooks')) {
-            \PAUSATF\Results\Webhooks::create_tables();
+            if (!\PAUSATF\Results\Webhooks::create_tables()) {
+                wp_send_json_error(__('Could not verify the webhook tables. Check the database permissions and retry.', 'pausatf-results'));
+            }
             $tables_created[] = 'pausatf_webhooks';
-            $tables_created[] = 'pausatf_webhook_deliveries';
+            $tables_created[] = 'pausatf_webhook_logs';
         }
 
         wp_send_json_success([

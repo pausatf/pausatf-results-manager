@@ -47,7 +47,7 @@ class RankingSystem {
     /**
      * Create rankings table
      */
-    public static function create_table(): void {
+    public static function create_table(): bool {
         global $wpdb;
         $charset_collate = $wpdb->get_charset_collate();
         $table = $wpdb->prefix . 'pausatf_rankings';
@@ -80,8 +80,13 @@ class RankingSystem {
             KEY rank_position (rank_position)
         ) {$charset_collate};";
 
-        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        if (!function_exists('dbDelta')) {
+            require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        }
         dbDelta($sql);
+
+        $columns = $wpdb->get_col("SHOW COLUMNS FROM `{$table}`");
+        return $wpdb->last_error === '' && is_array($columns) && in_array('age_grade_edition', $columns, true);
     }
 
     /**

@@ -69,7 +69,7 @@ class Webhooks {
     /**
      * Create webhook tables
      */
-    public static function create_tables(): void {
+    public static function create_tables(): bool {
         global $wpdb;
         $charset_collate = $wpdb->get_charset_collate();
 
@@ -107,9 +107,20 @@ class Webhooks {
             KEY created_at (created_at)
         ) {$charset_collate};";
 
-        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        if (!function_exists('dbDelta')) {
+            require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        }
         dbDelta($sql_webhooks);
         dbDelta($sql_logs);
+
+        foreach ([$webhooks_table, $logs_table] as $created_table) {
+            $columns = $wpdb->get_col("SHOW COLUMNS FROM `{$created_table}`");
+            if ($wpdb->last_error !== '' || !$columns) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** Install missing webhook tables after the feature is enabled. */
