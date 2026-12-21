@@ -4,7 +4,7 @@ Tags: results, athletics, track-and-field, race-results, importer
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 8.4
-Stable tag: 2.5.1
+Stable tag: 2.5.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -57,6 +57,12 @@ No. They are computed from the PA rule texts and marked unverified until the sit
 Schema changes run on the first wp-admin page load and delete nothing. Read docs/upgrading.md before upgrading a production site.
 
 == Changelog ==
+
+= 2.5.2 =
+* Enforced referential integrity across atomic record approvals, feature-table schema verification, Grand Prix parent checks, and post/user deletion cleanup.
+* Added paged athlete histories, auditable live result corrections, admin webhook management, and full translation template and textdomain coverage.
+* Hardened Strava OAuth state validation, safe outbound webhook HTTP delivery, 10 MB HTML upload/fetch bounds, transactional replacements, and WCAG accessibility.
+* Ordered DNF and unplaced entries after finishers consistently across tables, REST, GraphQL, linked data, and exports.
 
 = 2.5.1 =
 * Clear All Caches deletes only RM's own transients; PAUSATF Site's `pausatf_` transients are kept.
