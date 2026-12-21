@@ -4,13 +4,24 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 
 ## Unreleased
 
+## 2.5.2 - 2026-12-21
+
 ### Added
 
 - Athlete profiles show paged histories with event names, competition dates and clubs. Existing REST clients can opt into paging with `page` or `limit`.
 - Administrators can [correct and undo a live result](docs/reference.md#correct-a-live-result) with a reason and history. Active corrections block event replacement until reviewed and reversed. The results, posts and post meta tables must use InnoDB.
+- Administrators can manage outbound webhooks from the settings screen, with webhook tables provisioned automatically when the feature is enabled (#239).
+- Added the `languages/pausatf-results.pot` translation template, textdomain loading, localized admin/public script strings, and translated Grand Prix standings (#217, #230, #250).
+
+### Security
+
+- Validated the Strava OAuth callback `state` parameter before exchanging tokens (#229).
+- Routed outbound webhook deliveries through `wp_safe_remote_post` (#235) and enforced 10 MB read limits on admin HTML uploads and remote HTML fetches (#234, #247).
 
 ### Fixed
 
+- Enforced referential integrity across atomic record approvals, feature-table schema verification, Grand Prix parent series checks, and post/user deletion cleanup (#252).
+- Hardened import ownership, concurrency locking, validation, and frontend/archive WCAG accessibility across event, division, and archive views (#202-#215, #226, #228, #241, #242).
 - Results without a finishing place, such as DNF, now follow the finishers in event tables, division lists, REST and GraphQL responses, linked data, club entries and downloads.
 - Directory imports now read the selected folder literally, including brackets in its name. They distinguish missing folders from empty folders and preserve the CLI execution limit.
 - [Scheduled imports](docs/reference.md#cron) register both callbacks during startup and honor the saved interval. Batch imports accept the current year and report duplicate or failed queue requests. Background imports skip completed sources and leave existing events for manual review.
