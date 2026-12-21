@@ -110,4 +110,42 @@ final class CoreRepairTest extends TestCase
         self::assertSame([], $wpdb->tables);
         self::assertSame([], $GLOBALS['pausatf_test_options']);
     }
+
+    public function testRepairReportsActualDataTablesAndFailsWhenFeatureInstallerFails(): void
+    {
+        global $wpdb;
+        foreach ([
+            'includes/rules/class-usatf-rules-engine.php',
+            'includes/rules/class-usatf-age-divisions.php',
+            'includes/class-records-database.php',
+            'includes/class-ranking-system.php',
+            'includes/class-grand-prix.php',
+            'includes/class-webhooks.php',
+        ] as $file) {
+            require_once dirname(__DIR__) . '/' . $file;
+        }
+        $GLOBALS['pausatf_test_options']['pausatf_features'] = ['webhooks' => true];
+        \PAUSATF\Results\FeatureManager::clear_cache();
+
+        foreach ([
+            'wp_7_pausatf_pending_records',
+            'wp_7_pausatf_rankings',
+            'wp_7_pausatf_grand_prix_standings',
+            'wp_7_pausatf_webhook_logs',
+        ] as $failed_table) {
+            $wpdb->tables = [];
+            $wpdb->fail_table = $failed_table;
+            self::assertStringContainsString('Could not verify', $this->repair(), $failed_table);
+        }
+
+        $wpdb->tables = [];
+        $wpdb->fail_table = '';
+        self::assertSame('success', $this->repair());
+        $expected = sprintf(
+            'Repaired %d database tables: %s',
+            count(AdminSettings::DATA_TABLES),
+            implode(', ', AdminSettings::DATA_TABLES)
+        );
+        self::assertSame($expected, $GLOBALS['repair_response']['message'] ?? null);
+    }
 }

@@ -40,7 +40,7 @@ class RecordsDatabase {
     /**
      * Create records table
      */
-    public static function create_table(): void {
+    public static function create_table(): bool {
         global $wpdb;
         $charset_collate = $wpdb->get_charset_collate();
         $table = $wpdb->prefix . 'pausatf_records';
@@ -81,7 +81,9 @@ class RecordsDatabase {
             KEY verified (verified)
         ) {$charset_collate};";
 
-        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        if (!function_exists('dbDelta')) {
+            require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        }
         dbDelta($sql);
 
         // Create pending records table
@@ -115,6 +117,15 @@ class RecordsDatabase {
         ) {$charset_collate};";
 
         dbDelta($sql_pending);
+
+        foreach ([$table, $pending_table] as $created_table) {
+            $columns = $wpdb->get_col("SHOW COLUMNS FROM `{$created_table}`");
+            if ($wpdb->last_error !== '' || !$columns) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -384,32 +395,26 @@ class RecordsDatabase {
             return false;
         }
 
-        // Get current record (will become previous)
-        $current = $this->get_record(
-            $pending['event'],
-            $pending['gender'],
-            $pending['division_code'],
-            $pending['venue_type'],
-            $pending['record_type']
-        );
-
-        // Start transaction
-        $wpdb->query('START TRANSACTION');
+        if ($wpdb->query('START TRANSACTION') === false) {
+            return false;
+        }
 
         try {
-            // If updating existing record, archive the old one
-            $previous_id = null;
-            if ($current) {
-                // Mark old record as superseded
-                $wpdb->update(
-                    $this->table,
-                    ['notes' => 'Superseded by record ID: ' . ($wpdb->insert_id + 1)],
-                    ['id' => $current['id']]
-                );
-                $previous_id = $current['id'];
-
-                // Delete old record (or keep for history - implementation choice)
-                $wpdb->delete($this->table, ['id' => $current['id']]);
+            // unique_record permits one row per (record_type, event, venue_type, gender, division_code),
+            // including unverified rows. Remove any prior row and keep previous_record_id null so it
+            // never references a deleted record ID.
+            $deleted = $wpdb->delete(
+                $this->table,
+                [
+                    'record_type' => $pending['record_type'],
+                    'event' => $pending['event'],
+                    'venue_type' => $pending['venue_type'],
+                    'gender' => $pending['gender'],
+                    'division_code' => $pending['division_code'],
+                ]
+            );
+            if ($deleted === false) {
+                throw new \RuntimeException('Failed to remove superseded record.');
             }
 
             // Insert new record
@@ -432,16 +437,19 @@ class RecordsDatabase {
                 'verified' => 1,
                 'verified_by' => $reviewer_id,
                 'verified_at' => current_time('mysql'),
-                'previous_record_id' => $previous_id,
+                'previous_record_id' => null,
                 'notes' => $notes,
                 'source_result_id' => $pending['source_result_id'],
             ];
 
-            $wpdb->insert($this->table, $record_data);
-            $new_record_id = $wpdb->insert_id;
+            $inserted = $wpdb->insert($this->table, $record_data);
+            $new_record_id = (int) $wpdb->insert_id;
+            if (!$inserted || $new_record_id <= 0) {
+                throw new \RuntimeException('Failed to store approved record.');
+            }
 
             // Update pending status
-            $wpdb->update(
+            $updated = $wpdb->update(
                 $pending_table,
                 [
                     'status' => 'approved',
@@ -449,24 +457,31 @@ class RecordsDatabase {
                     'reviewed_at' => current_time('mysql'),
                     'review_notes' => $notes,
                 ],
-                ['id' => $pending_id]
+                [
+                    'id' => $pending_id,
+                    'status' => 'pending',
+                ]
             );
+            if (!$updated) {
+                throw new \RuntimeException('Failed to mark pending record as approved.');
+            }
 
-            $wpdb->query('COMMIT');
-
-            // Notify about new record
-            $this->notify_new_record($new_record_id, $record_data);
-
-            /** Fires once a pending record is approved and stored (record ID, record data, pending record ID). */
-            do_action('pausatf_record_approved', $new_record_id, $record_data, $pending_id);
-
-            return true;
-
-        } catch (\Exception $e) {
+            if ($wpdb->query('COMMIT') === false) {
+                throw new \RuntimeException('Failed to commit approved record.');
+            }
+        } catch (\Throwable $e) {
             $wpdb->query('ROLLBACK');
             error_log('Record approval failed: ' . $e->getMessage());
             return false;
         }
+
+        // Notify about new record outside the transaction block once committed.
+        $this->notify_new_record($new_record_id, $record_data);
+
+        /** Fires once a pending record is approved and stored (record ID, record data, pending record ID). */
+        do_action('pausatf_record_approved', $new_record_id, $record_data, $pending_id);
+
+        return true;
     }
 
     /**
@@ -689,10 +704,17 @@ class RecordsDatabase {
         $records = [$this->get_record($event, $gender, $division_code, $venue_type)];
 
         $current = $records[0];
+        $seen = $current && isset($current['id']) ? [(int) $current['id'] => true] : [];
         while ($current && !empty($current['previous_record_id'])) {
+            $previous_id = (int) $current['previous_record_id'];
+            if (isset($seen[$previous_id])) {
+                break;
+            }
+            $seen[$previous_id] = true;
+
             $previous = $wpdb->get_row($wpdb->prepare(
                 "SELECT * FROM {$this->table} WHERE id = %d",
-                $current['previous_record_id']
+                $previous_id
             ), ARRAY_A);
 
             if ($previous) {
@@ -703,7 +725,7 @@ class RecordsDatabase {
             }
         }
 
-        return array_filter($records);
+        return array_values(array_filter($records));
     }
 
     /**

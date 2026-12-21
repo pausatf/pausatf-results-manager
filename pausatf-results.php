@@ -422,6 +422,8 @@ final class Plugin {
         require_once PAUSATF_RESULTS_DIR . 'includes/class-xc-team-scoring.php';
         require_once PAUSATF_RESULTS_DIR . 'includes/class-event-date.php';
         EventDate::register();
+        require_once PAUSATF_RESULTS_DIR . 'includes/class-referential-integrity.php';
+        ReferentialIntegrity::register();
         require_once PAUSATF_RESULTS_DIR . 'includes/class-listed-sex.php';
         require_once PAUSATF_RESULTS_DIR . 'includes/class-placement-time.php';
         require_once PAUSATF_RESULTS_DIR . 'includes/class-results-importer.php';
@@ -456,7 +458,9 @@ final class Plugin {
 
         if (FeatureManager::is_enabled('ranking_system')) {
             require_once PAUSATF_RESULTS_DIR . 'includes/class-ranking-system.php';
-            add_action('pausatf_results_age_grading_imported', [RankingSystem::class, 'create_table']);
+            add_action('pausatf_results_age_grading_imported', static function (): void {
+                RankingSystem::create_table();
+            });
         }
 
         if (FeatureManager::is_enabled('athlete_dashboard')) {

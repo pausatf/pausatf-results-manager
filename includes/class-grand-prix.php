@@ -67,7 +67,7 @@ class GrandPrix {
     /**
      * Create Grand Prix tables
      */
-    public static function create_tables(): void {
+    public static function create_tables(): bool {
         global $wpdb;
         $charset_collate = $wpdb->get_charset_collate();
 
@@ -139,10 +139,23 @@ class GrandPrix {
             KEY rank_position (rank_position)
         ) {$charset_collate};";
 
-        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        if (!function_exists('dbDelta')) {
+            require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        }
         dbDelta($sql_series);
         dbDelta($sql_events);
         dbDelta($sql_standings);
+
+        foreach ([
+            $series_table => ['ruleset', 'series_part'],
+            $events_table => ['team_multiplier', 'distance_m', 'is_championship'],
+            $standings_table => ['athlete_key', 'entry_type', 'standing_type', 'verified'],
+        ] as $created_table => $required) {
+            $columns = $wpdb->get_col("SHOW COLUMNS FROM `{$created_table}`");
+            if ($wpdb->last_error !== '' || !$columns || array_diff($required, $columns)) {
+                return false;
+            }
+        }
 
         // The old unique key on printed name merged homonyms and blocks the same athlete in a
         // division and an age+ standing. dbDelta never drops indexes, so drop it here.
@@ -151,11 +164,12 @@ class GrandPrix {
             "SHOW INDEX FROM {$standings_table} WHERE Key_name = %s",
             'series_athlete'
         ));
-        if ($old_index !== null) {
-            $wpdb->query("ALTER TABLE {$standings_table} DROP INDEX series_athlete");
+        if ($old_index !== null && $wpdb->query("ALTER TABLE {$standings_table} DROP INDEX series_athlete") === false) {
+            return false;
         }
 
         update_option(self::SCHEMA_OPTION, self::SCHEMA);
+        return true;
     }
 
     /**
@@ -193,11 +207,20 @@ class GrandPrix {
      * @return bool Success
      */
     public function add_event_to_series(int $series_id, int $event_id, array $options = []): bool {
+        if ($series_id <= 0 || $event_id <= 0) {
+            return false;
+        }
+
+        $series = $this->get_series($series_id);
+        if (!$series || get_post_type($event_id) !== 'pausatf_event') {
+            return false;
+        }
+
         global $wpdb;
         $events_table = $wpdb->prefix . 'pausatf_grand_prix_events';
 
         $distance_m = isset($options['distance_m']) ? (int) $options['distance_m'] : null;
-        $part = $options['series_part'] ?? ($distance_m !== null ? ($this->get_series($series_id)['series_part'] ?? null) : null);
+        $part = $options['series_part'] ?? ($distance_m !== null ? ($series['series_part'] ?? null) : null);
         if ($distance_m !== null && !empty($part) && GrandPrixRules::road_series_part($distance_m) !== $part) {
             return false; // A Short series race is 10K or shorter; a Long series race 12K or longer.
         }
