@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace PAUSATF\Results\Admin;
 
+use PAUSATF\Results\JetpackShell;
 use PAUSATF\Results\Storage\ResultCorrections;
 
 if (!defined('ABSPATH')) {
     exit;
 }
+
+require_once __DIR__ . '/../includes/class-jetpack-shell.php';
 
 final class CorrectionsPage {
     private const PAGE = 'pausatf-results-corrections';
@@ -73,16 +76,20 @@ final class CorrectionsPage {
         }
         $event = self::id($_GET, 'event_id');
         $id = self::id($_GET, 'result_id');
+        JetpackShell::open_page(
+            self::PAGE,
+            __('Result Corrections', 'pausatf-results'),
+            __('Audit-logged live result field adjustments and versioned undo history', 'pausatf-results')
+        );
         ?>
-        <div class="wrap">
-            <h1><?php esc_html_e('Result Corrections', 'pausatf-results'); ?></h1>
-            <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>">
+        <div class="pausatf-section">
+            <form class="pausatf-jp-inline-form" method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>">
                 <input type="hidden" name="page" value="<?php echo esc_attr(self::PAGE); ?>">
                 <label for="event_id"><?php esc_html_e('Event ID', 'pausatf-results'); ?></label>
                 <input id="event_id" name="event_id" type="number" min="1" required value="<?php echo esc_attr((string) ($event ?: '')); ?>">
                 <label for="runner"><?php esc_html_e('Athlete or bib (optional)', 'pausatf-results'); ?></label>
                 <input id="runner" name="runner" type="search" value="<?php echo esc_attr(self::text($_GET, 'runner')); ?>">
-                <button class="button"><?php esc_html_e('Find results', 'pausatf-results'); ?></button>
+                <button class="button button-primary"><?php esc_html_e('Find results', 'pausatf-results'); ?></button>
             </form>
             <?php
             if ($event && ResultCorrections::allowed($event)) {
@@ -98,6 +105,7 @@ final class CorrectionsPage {
             ?>
         </div>
         <?php
+        JetpackShell::close_page();
     }
 
     private static function results(int $event): void {

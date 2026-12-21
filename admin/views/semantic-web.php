@@ -6,15 +6,23 @@
  */
 
 use PAUSATF\Results\FeatureManager;
+use PAUSATF\Results\JetpackShell;
 use PAUSATF\Results\SPARQLEndpoint;
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/../../includes/class-jetpack-shell.php';
+
 // Check if feature is enabled
 if (!FeatureManager::is_enabled('rdf_support')) {
-    echo '<div class="wrap"><h1>' . esc_html__('Semantic Web', 'pausatf-results') . '</h1>';
+    JetpackShell::open_page(
+        'pausatf-results-semantic',
+        __('Semantic Web', 'pausatf-results'),
+        __('Linked Data (RDF) endpoints and SPARQL query workspace', 'pausatf-results'),
+        'pausatf-semantic-wrap'
+    );
     echo '<div class="notice notice-warning"><p>';
     printf(
         /* translators: 1: opening link tag, 2: closing link tag. */
@@ -22,31 +30,40 @@ if (!FeatureManager::is_enabled('rdf_support')) {
         '<a href="' . esc_url(admin_url('admin.php?page=pausatf-results-settings&tab=features')) . '">',
         '</a>'
     );
-    echo '</p></div></div>';
+    echo '</p></div>';
+    JetpackShell::close_page();
     return;
 }
 
 $base_url = trailingslashit(home_url());
 $current_tab = isset($_GET['tab']) ? sanitize_key($_GET['tab']) : 'overview';
+
+JetpackShell::open_page(
+    'pausatf-results-semantic',
+    __('Semantic Web (RDF/SPARQL)', 'pausatf-results'),
+    __('Linked Data (RDF) endpoints and SPARQL query workspace', 'pausatf-results'),
+    'pausatf-semantic-wrap'
+);
 ?>
 
-<div class="wrap pausatf-semantic-wrap">
-    <h1><?php esc_html_e('Semantic Web (RDF/SPARQL)', 'pausatf-results'); ?></h1>
-
-    <nav class="nav-tab-wrapper">
+    <nav class="nav-tab-wrapper" aria-label="<?php echo esc_attr(__('Semantic Web sections', 'pausatf-results')); ?>">
         <a href="<?php echo esc_url(add_query_arg('tab', 'overview')); ?>"
+           <?php if ($current_tab === 'overview'): ?>aria-current="page"<?php endif; ?>
            class="nav-tab <?php echo $current_tab === 'overview' ? 'nav-tab-active' : ''; ?>">
             <?php esc_html_e('Overview', 'pausatf-results'); ?>
         </a>
         <a href="<?php echo esc_url(add_query_arg('tab', 'sparql')); ?>"
+           <?php if ($current_tab === 'sparql'): ?>aria-current="page"<?php endif; ?>
            class="nav-tab <?php echo $current_tab === 'sparql' ? 'nav-tab-active' : ''; ?>">
             <?php esc_html_e('SPARQL Query', 'pausatf-results'); ?>
         </a>
         <a href="<?php echo esc_url(add_query_arg('tab', 'export')); ?>"
+           <?php if ($current_tab === 'export'): ?>aria-current="page"<?php endif; ?>
            class="nav-tab <?php echo $current_tab === 'export' ? 'nav-tab-active' : ''; ?>">
             <?php esc_html_e('Export RDF', 'pausatf-results'); ?>
         </a>
         <a href="<?php echo esc_url(add_query_arg('tab', 'documentation')); ?>"
+           <?php if ($current_tab === 'documentation'): ?>aria-current="page"<?php endif; ?>
            class="nav-tab <?php echo $current_tab === 'documentation' ? 'nav-tab-active' : ''; ?>">
             <?php esc_html_e('Documentation', 'pausatf-results'); ?>
         </a>
@@ -507,7 +524,7 @@ PREFIX usatf: &lt;https://www.usatf.org/ontology/&gt;</pre>
             </table>
         </div>
     <?php endif; ?>
-</div>
+<?php JetpackShell::close_page(); ?>
 
 <style>
 .pausatf-semantic-wrap {
@@ -679,57 +696,111 @@ jQuery(document).ready(function($) {
 
                 $('#sparql-results').show();
                 $('#sparql-stats').text('Error');
-                $('#sparql-output').html('<div style="color: #d63638;">' + error + '</div>');
+                var errNode = document.createElement('div');
+                errNode.style.color = '#b32d2e';
+                errNode.textContent = String(error);
+                $('#sparql-output').empty().append(errNode);
             }
         });
     });
 
+    function safeHttpUrl(raw) {
+        try {
+            var parsed = new URL(raw);
+            return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null;
+        } catch (err) {
+            return null;
+        }
+    }
+
     function displayResults(data, format) {
         $('#sparql-results').show();
+        var output = document.getElementById('sparql-output');
+        if (!output) {
+            return;
+        }
+        output.textContent = '';
+
+        if (data === null || data === undefined || data === '') {
+            $('#sparql-stats').text('Empty response');
+            return;
+        }
+
+        if (typeof data === 'string') {
+            $('#sparql-stats').text(String(format || 'text').toUpperCase() + ' response');
+            var preText = document.createElement('pre');
+            preText.textContent = data;
+            output.appendChild(preText);
+            return;
+        }
+
+        if (typeof Document !== 'undefined' && data instanceof Document) {
+            $('#sparql-stats').text('XML response');
+            var preXml = document.createElement('pre');
+            preXml.textContent = new XMLSerializer().serializeToString(data);
+            output.appendChild(preXml);
+            return;
+        }
 
         // Handle different result types
-        if (data.boolean !== undefined) {
-            // ASK result
+        if (typeof data === 'object' && data.boolean !== undefined) {
             $('#sparql-stats').text('ASK query result');
-            $('#sparql-output').html('<strong>' + (data.boolean ? 'true' : 'false') + '</strong>');
-        } else if (data.head && data.results) {
-            // SELECT result
-            var bindings = data.results.bindings;
-            var vars = data.head.vars;
+            var strong = document.createElement('strong');
+            strong.textContent = data.boolean ? 'true' : 'false';
+            output.appendChild(strong);
+        } else if (typeof data === 'object' && data.head && data.results) {
+            var bindings = Array.isArray(data.results.bindings) ? data.results.bindings : [];
+            var vars = Array.isArray(data.head.vars) ? data.head.vars : [];
 
             $('#sparql-stats').text(bindings.length + ' result(s)');
 
-            var html = '<table><thead><tr>';
+            var table = document.createElement('table');
+            var thead = document.createElement('thead');
+            var headRow = document.createElement('tr');
             vars.forEach(function(v) {
-                html += '<th>' + v + '</th>';
+                var th = document.createElement('th');
+                th.scope = 'col';
+                th.textContent = String(v);
+                headRow.appendChild(th);
             });
-            html += '</tr></thead><tbody>';
+            thead.appendChild(headRow);
+            table.appendChild(thead);
 
+            var tbody = document.createElement('tbody');
             bindings.forEach(function(binding) {
-                html += '<tr>';
+                var tr = document.createElement('tr');
                 vars.forEach(function(v) {
+                    var td = document.createElement('td');
                     var val = binding[v];
-                    html += '<td>';
-                    if (val) {
-                        if (val.type === 'uri') {
-                            html += '<a href="' + val.value + '" target="_blank">' + val.value + '</a>';
+                    if (val && typeof val.value === 'string') {
+                        var safeHref = val.type === 'uri' ? safeHttpUrl(val.value) : null;
+                        if (safeHref) {
+                            var link = document.createElement('a');
+                            link.href = safeHref;
+                            link.target = '_blank';
+                            link.rel = 'noopener noreferrer';
+                            link.textContent = val.value;
+                            td.appendChild(link);
                         } else {
-                            html += val.value;
+                            td.textContent = val.value;
                         }
                     }
-                    html += '</td>';
+                    tr.appendChild(td);
                 });
-                html += '</tr>';
+                tbody.appendChild(tr);
             });
-
-            html += '</tbody></table>';
-            $('#sparql-output').html(html);
-        } else if (data.triples) {
-            // CONSTRUCT/DESCRIBE result
+            table.appendChild(tbody);
+            output.appendChild(table);
+        } else if (typeof data === 'object' && Array.isArray(data.triples)) {
             $('#sparql-stats').text(data.triples.length + ' triple(s)');
-            $('#sparql-output').html('<pre>' + JSON.stringify(data.triples, null, 2) + '</pre>');
+            var preTriples = document.createElement('pre');
+            preTriples.textContent = JSON.stringify(data.triples, null, 2);
+            output.appendChild(preTriples);
         } else {
-            $('#sparql-output').html('<pre>' + JSON.stringify(data, null, 2) + '</pre>');
+            $('#sparql-stats').text('Response');
+            var preRaw = document.createElement('pre');
+            preRaw.textContent = JSON.stringify(data, null, 2);
+            output.appendChild(preRaw);
         }
     }
 

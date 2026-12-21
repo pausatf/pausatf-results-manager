@@ -9,7 +9,14 @@ declare(strict_types=1);
 namespace PAUSATF\Results\Archive;
 
 use InvalidArgumentException;
+use PAUSATF\Results\JetpackShell;
 use Throwable;
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+require_once dirname(__DIR__) . '/class-jetpack-shell.php';
 
 final class ArchiveModule {
     public static function register(): void {
@@ -123,22 +130,28 @@ final class ArchiveModule {
 
     public static function page(): void {
         if (!current_user_can('manage_options')) { wp_die('Administrator access required.', '', ['response' => 403]); }
-        echo '<div class="wrap"><h1>' . esc_html__('Archive review', 'pausatf-results') . '</h1>';
+        JetpackShell::open_page(
+            'pausatf-archive-review',
+            __('Archive review', 'pausatf-results'),
+            __('Two-administrator verification and immutable release publication', 'pausatf-results')
+        );
         try {
             $workflow = self::workflow();
             if (!$workflow->is_installed()) {
-                echo '<p>' . esc_html__('Install the additive archive tables before staging candidates. Existing results are retained.', 'pausatf-results') . '</p>';
+                echo '<div class="pausatf-section"><p>' . esc_html__('Install the additive archive tables before staging candidates. Existing results are retained.', 'pausatf-results') . '</p>';
                 self::form('install', __('Install archive tables', 'pausatf-results'));
                 echo '</div>';
+                JetpackShell::close_page();
                 return;
             }
             if (($_GET['notice'] ?? '') === 'saved') { echo '<div class="notice notice-success"><p>' . esc_html__('Archive operation confirmed.', 'pausatf-results') . '</p></div>'; }
-            echo '<h2>' . esc_html__('Stage a candidate', 'pausatf-results') . '</h2><p>' . esc_html__('Upload the context bundle and its original source. Staging does not publish results. A different administrator must compare the source and submit a verification report.', 'pausatf-results') . '</p>';
+            echo '<div class="pausatf-section"><h2>' . esc_html__('Stage a candidate', 'pausatf-results') . '</h2><p>' . esc_html__('Upload the context bundle and its original source. Staging does not publish results. A different administrator must compare the source and submit a verification report.', 'pausatf-results') . '</p>';
             self::form('stage', __('Stage candidate', 'pausatf-results'), null, ['bundle' => 'Context bundle (JSON)', 'source' => 'Original source']);
+            echo '</div>';
             if (isset($_GET['release_id'])) {
                 $row = $workflow->inspect(self::id($_GET['release_id']));
                 if ($row !== null) {
-                    echo '<h2>' . esc_html__('Candidate details', 'pausatf-results') . '</h2><p>' . esc_html($row['competition_key'] . ' | ' . $row['state']) . '</p>';
+                    echo '<div class="pausatf-section"><h2>' . esc_html__('Candidate details', 'pausatf-results') . '</h2><p>' . esc_html($row['competition_key'] . ' | ' . $row['state']) . '</p>';
                     echo '<p>' . esc_html__('Bundle checksum:', 'pausatf-results') . ' <code>' . esc_html($row['bundle_sha256']) . '</code></p>';
                     echo '<details><summary>' . esc_html__('Original context and source locations', 'pausatf-results') . '</summary><pre class="pausatf-archive-evidence">' . esc_html($row['bundle_json']) . '</pre></details>';
                     if ($row['review'] !== null) { echo '<details><summary>' . esc_html__('Independent verification evidence', 'pausatf-results') . '</summary><pre class="pausatf-archive-evidence">' . esc_html($row['review']['report_json']) . '</pre></details>'; }
@@ -151,12 +164,13 @@ final class ArchiveModule {
                         echo '<p>' . esc_html__('Display shortcode:', 'pausatf-results') . ' <code>' . esc_html('[pausatf_archive_release id="' . (int) $row['id'] . '"]') . '</code></p>';
                         self::form('withdraw', __('Withdraw public release', 'pausatf-results'), (int) $row['id']);
                     }
+                    echo '</div>';
                 }
             }
             $page = isset($_GET['archive_page']) ? self::id($_GET['archive_page']) : 1;
             if ($page > 40000) { throw new InvalidArgumentException('Invalid archive page.'); }
             $rows = $workflow->recent(($page - 1) * 25, 25);
-            echo '<h2>' . esc_html__('Recent candidates and releases', 'pausatf-results') . '</h2><table class="widefat"><thead><tr><th scope="col">ID</th><th scope="col">Competition</th><th scope="col">State</th></tr></thead><tbody>';
+            echo '<div class="pausatf-section"><h2>' . esc_html__('Recent candidates and releases', 'pausatf-results') . '</h2><table class="widefat"><thead><tr><th scope="col">ID</th><th scope="col">Competition</th><th scope="col">State</th></tr></thead><tbody>';
             foreach ($rows as $row) {
                 $url = add_query_arg(['page' => 'pausatf-archive-review', 'release_id' => $row['id']], admin_url('admin.php'));
                 echo '<tr><td><a href="' . esc_url($url) . '">' . esc_html((string) $row['id']) . '</a></td><td>' . esc_html($row['competition_key']) . '</td><td>' . esc_html($row['state']) . '</td></tr>';
@@ -164,9 +178,9 @@ final class ArchiveModule {
             echo '</tbody></table><p>';
             if ($page > 1) { echo '<a href="' . esc_url(add_query_arg(['page' => 'pausatf-archive-review', 'archive_page' => $page - 1], admin_url('admin.php'))) . '">' . esc_html__('Previous page', 'pausatf-results') . '</a> '; }
             if (count($rows) === 25) { echo '<a href="' . esc_url(add_query_arg(['page' => 'pausatf-archive-review', 'archive_page' => $page + 1], admin_url('admin.php'))) . '">' . esc_html__('Next page', 'pausatf-results') . '</a>'; }
-            echo '</p>';
+            echo '</p></div>';
         } catch (Throwable) { echo '<div class="notice notice-error"><p>' . esc_html__('Archive information is unavailable. Check schema installation and review the operation before retrying.', 'pausatf-results') . '</p></div>'; }
-        echo '</div>';
+        JetpackShell::close_page();
     }
 
     public static function shortcode(array|string $attributes): string {
