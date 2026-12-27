@@ -64,6 +64,11 @@ updates:
         versions: ["19.x"]
       - dependency-name: "eslint"
         versions: ["10.x"]
+      # Only CycloneDX uses this, and its library accepts xmlbuilder2 3 or 4.
+      # Remove when @cyclonedx/cyclonedx-library supports version 5. Unlike
+      # `versions`, `update-types` still lets Dependabot open security updates.
+      - dependency-name: "xmlbuilder2"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: "weekly"
       day: "monday"
