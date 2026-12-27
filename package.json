@@ -23,7 +23,7 @@
         "@cyclonedx/cyclonedx-npm": "^7.0.1",
         "@types/node": "^26.6.12",
         "@wordpress/eslint-plugin": "^30.0.1",
-        "@wordpress/scripts": "^37.3.0",
+        "@wordpress/scripts": "^38.0.1",
         "axe-core": "4.14.1",
         "eslint": "^9.39.5",
         "prettier": "^3.10.3",
