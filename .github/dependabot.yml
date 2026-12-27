@@ -64,6 +64,10 @@ updates:
         versions: ["19.x"]
       - dependency-name: "eslint"
         versions: ["10.x"]
+      # Only CycloneDX uses this, and its library accepts xmlbuilder2 3 or 4.
+      # Remove when @cyclonedx/cyclonedx-library supports version 5.
+      - dependency-name: "xmlbuilder2"
+        versions: ["5.x"]
     schedule:
       interval: "weekly"
       day: "monday"
