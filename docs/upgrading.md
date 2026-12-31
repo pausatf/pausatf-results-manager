@@ -13,7 +13,7 @@ Schema changes run on `admin_init`, so they happen the first time any logged-in 
 | Revision option | Value after upgrade | What it adds |
 | --- | --- | --- |
 | `pausatf_results_schema` | `1` | `pausatf_results.sex_listed varchar(20)`. Set by `Plugin::maybe_upgrade()`. |
-| `pausatf_results_gp_schema` | `2` | Series columns `ruleset varchar(32)` and `series_part varchar(10)`. Event columns `team_multiplier`, `is_championship` and `distance_m`. Standings columns `athlete_key`, `entry_type`, `standing_type` and `verified`, and `gender` now allows `X`. Drops the unique index `series_athlete` on the standings table (the index only; rows stay). Set by `GrandPrix::maybe_upgrade()`, and only while the Grand Prix feature is on. |
+| `pausatf_results_gp_schema` | `3` | Series columns `ruleset varchar(32)`, `series_part varchar(10)` and `scheduled_races`. Event columns `team_multiplier`, `is_championship`, `distance_m`, `team_only` and `is_duration`. Standings columns `athlete_key`, `entry_type`, `standing_type` and `verified`, and `gender` now allows `X`. Drops the unique index `series_athlete` on the standings table (the index only; rows stay). Set by `GrandPrix::maybe_upgrade()`, and only while the Grand Prix feature is on. |
 | `pausatf_results_version` | `2.4.0` | Installed version, written by the same upgrade. |
 
 `Plugin::maybe_upgrade()` also runs when the version option is older than the plugin version, and checks the schema option independently of the plugin version. The upgrade is safe to run twice.
@@ -22,7 +22,7 @@ To confirm it ran:
 
 ```sh
 wp option get pausatf_results_schema        # expect 1
-wp option get pausatf_results_gp_schema     # expect 2 when Grand Prix is enabled
+wp option get pausatf_results_gp_schema     # expect 3 when Grand Prix is enabled
 wp db query "SHOW COLUMNS FROM $(wp db prefix)pausatf_results LIKE 'sex_listed'"
 ```
 
@@ -78,6 +78,8 @@ Earlier rankings were computed from placeholder factors. They carry no edition a
 ### Grand Prix
 
 Series with an empty `ruleset` score as before. Setting `ruleset` to `pa_road_2026`, `pa_xc_2026` or `pa_mut_2026` switches that series to the 2026 rules and the next recompute replaces the series' standing rows, including their `entry_type` and `standing_type`. Back up `pausatf_grand_prix_standings` first if you need the old rows. A `ruleset` column that is empty on every existing series is the expected state after the upgrade. See [grand-prix.md](grand-prix.md).
+
+On the next recompute, rule-set series change as follows: complete cross country B teams take a team place; the road Short and Long series of a season store one combined team table; and `series_part` distance checks apply to road series only. New series require a rule set (`--ruleset`). Set `scheduled_races` (`--races`) on series created before this release if PA's season is longer than the events linked so far; RM has no command to edit it, so set the column directly.
 
 After a completed import, `pausatf_results_imported` triggers a standings update for the series that include the event.
 

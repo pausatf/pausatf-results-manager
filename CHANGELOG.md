@@ -11,6 +11,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 - `performance_tracker`, `runsignup_integration`, `timing_systems` and `ultrasignup_import` are off by default, and the settings screen asks for Strava keys only unless `pausatf_results_integration_settings` adds a provider.
 - The Race Director Portal no longer asks whether an event is USATF sanctioned.
 - PHP 8.5 is now the minimum, the version Ubuntu 26.04 LTS ships. CI, container images and static analysis use it.
+- Grand Prix: complete cross country B teams take a team place and score 0; the road Short and Long series share one team table; new series require a rule set; series can store a scheduled race count (GP schema 3).
 
 ### Fixed
 
@@ -40,6 +41,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 ### Added
 
 - `wp pausatf-results grand-prix create`, `add-event` and `calculate`. Standings without a year show the latest season that has the series.
+- Grand Prix team-only events, and MUT duration races ranked by distance covered (CSV column `distance covered m`).
 
 ## 2.5.2 - 2026-12-21
 

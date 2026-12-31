@@ -76,7 +76,7 @@ final class XCTeamScoring {
      * @param list<array{id: int|string, place: int, team: ?string, eligible: bool}> $finishers
      *        Every finisher in the division, with their finishing order in it.
      * @param array{scorers: int, a_team: int, short_min: int|null, b_team_last: int} $rules
-     * @return list<array{team: string, place: int, score: int, scorers: list<int|string>, displacers: list<int|string>, complete: bool, points: float}>
+     * @return list<array{team: string, place: int, score: int, scorers: list<int|string>, displacers: list<int|string>, complete: bool, b_team: bool, points: float}>
      */
     public static function score(array $finishers, array $rules): array {
         usort($finishers, static fn(array $a, array $b): int => $a['place'] <=> $b['place']);
@@ -117,8 +117,20 @@ final class XCTeamScoring {
             $team_place[(string) $runner['id']] = $last_value;
         }
 
-        $teams = [];
+        // Each squad: club key, runners, whether it is a B team.
+        $squads = [];
         foreach ($a_teams as $team => $runners) {
+            $squads[] = [$team, $runners, false];
+            // LDR 20.1 and section 3 G: a complete B squad is ranked with the A teams but
+            // scores nothing. The rules do not say whether a short one counts, so it is not.
+            $next = array_slice($by_team[$team], $rules['a_team'], $rules['b_team_last'] - $rules['a_team']);
+            if (count($next) >= $rules['scorers']) {
+                $squads[] = [$team, $next, true];
+            }
+        }
+
+        $teams = [];
+        foreach ($squads as [$team, $runners, $b_team]) {
             $complete = count($runners) >= $rules['scorers'];
             $scoring = array_slice($runners, 0, $complete ? $rules['scorers'] : $min);
             $places = array_map(static fn(array $r): int => $team_place[(string) $r['id']], $scoring);
@@ -128,8 +140,9 @@ final class XCTeamScoring {
                 'score' => array_sum($places),
                 'last_scorer' => (int) end($places),
                 'scorers' => array_column($scoring, 'id'),
-                'displacers' => array_column(array_slice($runners, count($scoring), 2), 'id'),
+                'displacers' => $b_team ? [] : array_column(array_slice($runners, count($scoring), 2), 'id'),
                 'complete' => $complete,
+                'b_team' => $b_team,
                 'points' => 0.0,
             ];
         }
@@ -143,7 +156,7 @@ final class XCTeamScoring {
             $tied = $previous !== null && [$previous['complete'], $previous['score'], $previous['last_scorer']]
                 === [$team['complete'], $team['score'], $team['last_scorer']];
             $team['place'] = $tied ? $previous['place'] : $i + 1;
-            $team['points'] = self::team_points($team['place']);
+            $team['points'] = $team['b_team'] ? 0.0 : self::team_points($team['place']);
         }
         unset($team);
 

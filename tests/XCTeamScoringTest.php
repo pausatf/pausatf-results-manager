@@ -38,7 +38,7 @@ class XCTeamScoringTest extends TestCase {
 
     /** @return array<string, array<string, mixed>> */
     private static function byTeam(array $scored): array {
-        return array_column($scored, null, 'team');
+        return array_column(array_filter($scored, static fn(array $t): bool => !$t['b_team']), null, 'team');
     }
 
     public function test_division_scorer_counts(): void {
@@ -79,6 +79,9 @@ class XCTeamScoringTest extends TestCase {
         self::assertSame(15, $teams['A']['score']);
         self::assertSame([6, 7], $teams['A']['displacers']);
         self::assertSame(13 + 14 + 15 + 16 + 17, $teams['B']['score']);
+        // LDR 20.1: the complete B squad is ranked, takes second place and scores nothing.
+        self::assertSame(3, $teams['B']['place']);
+        self::assertSame(12.0, $teams['B']['points']);
     }
 
     public function test_four_runner_teams_rank_after_five_runner_teams_and_tie_on_the_fourth(): void {

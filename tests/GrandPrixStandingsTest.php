@@ -144,6 +144,11 @@ class GrandPrixStandingsTest extends TestCase {
 
     public function test_road_series_part_rejects_events_of_the_wrong_length(): void {
         $grand_prix = new \PAUSATF\Results\GrandPrix();
+        // Only the road rule set splits Short and Long series.
+        $this->db->series['ruleset'] = 'pa_xc_2026';
+        self::assertTrue($grand_prix->add_event_to_series(7, 5, ['series_part' => 'short', 'distance_m' => 15000]));
+        $this->db->series['ruleset'] = 'pa_road_2026';
+        self::assertTrue($grand_prix->add_event_to_series(7, 6, ['series_part' => 'short', 'distance_m' => 15000, 'team_only' => true]));
         self::assertFalse($grand_prix->add_event_to_series(7, 3, ['series_part' => 'short', 'distance_m' => 15000]));
         self::assertTrue($grand_prix->add_event_to_series(7, 3, ['series_part' => 'long', 'distance_m' => 15000, 'championship' => true]));
         self::assertSame(1, end($this->db->inserted)['is_championship']);

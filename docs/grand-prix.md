@@ -10,7 +10,7 @@ Results Manager (RM) computes Pacific Association Grand Prix standings for road,
 
 ## Rule sets
 
-A series uses a rule set when its `ruleset` column names one. A series with an empty `ruleset` keeps the earlier scoring (see [Legacy series](#legacy-series)).
+Every new series names a rule set in its `ruleset` column. A series stored earlier with an empty `ruleset` keeps the historical scoring (see [Legacy series](#legacy-series)).
 
 | `ruleset` | Source (copy date) | Sections applied |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ A series uses a rule set when its `ruleset` column names one. A series with an e
 | Decade carry-over | Yes | Yes | No. Race-day age only (MUT 8) |
 | Age+ standings | Yes | Yes | No |
 | Races counted, individuals | All | Best five plus the championship race (XC 4) | Best seven, with at most four above factor 1.0 and at most one at factor 2.0; all races if the series has seven or fewer (MUT 3) |
-| Races counted, teams | One fewer than the number of events in the series (LDR 12.3) | Best five plus the championship race | Same as individuals (MUT 4) |
+| Races counted, teams | One fewer than the team-scored road events of the season, both series together (LDR 12.3) | Best five plus the championship race | Same as individuals (MUT 4) |
 | Team ranking | Cumulative time of the scorers (LDR 12.2(a)) | Place-sum scoring (XC 3) | Cumulative time of the top three (MUT 4) |
 | Team points per race | 10, 9, 8, 7, 6, 5, 4, 3, 2, and 1 from 10th (LDR 12.1) | 15, 13.5, 12, 10.5, 9, 7.5, 6, 4.5, 3, 1.5 for places 1 to 10 (XC 2) | The individual table (MUT 4) |
 
@@ -39,28 +39,29 @@ RM has no Grand Prix admin screen. With the Grand Prix feature enabled, a season
 
 ```sh
 wp pausatf-results grand-prix create --name="Road Grand Prix, Short" --slug=road-short \
-  --year=2027 --series-part=short
+  --year=2027 --ruleset=pa_road_2026 --series-part=short --races=7
 wp pausatf-results grand-prix add-event 3 1234 --multiplier=1.0 --distance-m=5000
 wp pausatf-results grand-prix calculate 3
 ```
 
-`create` prints the series ID. `3` and `1234` are placeholders for that ID and an event post ID. `add-event` also takes `--order`, `--team-multiplier` and `--championship`. Run it once per event.
+`create` prints the series ID. `3` and `1234` are placeholders for that ID and an event post ID. `add-event` also takes `--order`, `--team-multiplier`, `--championship`, `--team-only` and `--duration`. Run it once per event. `--races` is the number of races the series schedules; without it RM counts the events linked so far, so "all but one" and the MUT "all races if seven or fewer" change as events are added.
 
 Use the same `--slug` every season. `[pausatf_grand_prix series="road-short"]` and the GraphQL query then show the latest season that has that slug, and `year=` still selects an earlier one.
 
-`--ruleset` takes `pa_road_2026`, `pa_xc_2026` or `pa_mut_2026`. No 2027 rule sets exist. A series created without `--ruleset` uses the legacy place scoring, and the command says so.
+`--ruleset` is required and takes `pa_road_2026`, `pa_xc_2026` or `pa_mut_2026`. No 2027 rule sets exist, so the 2026 sets are used for 2027 series until PA publishes new ones.
 
 ### Series columns
 
 | Column | Meaning |
 | --- | --- |
 | `name`, `slug`, `season_year` | Identity. `slug` defaults from `name`. `slug` and `season_year` together are unique. |
-| `ruleset` | `pa_road_2026`, `pa_xc_2026`, `pa_mut_2026`, or empty for the legacy scoring. Added by the GP schema upgrade, `varchar(32)`. |
+| `ruleset` | `pa_road_2026`, `pa_xc_2026` or `pa_mut_2026`. Empty only on series stored before it was required. |
+| `scheduled_races` | Races the series schedules (`--races`), or empty to count linked events. |
 | `series_part` | `short` or `long` for the two road series, otherwise empty. `varchar(10)`. |
 | `status` | `active`, `completed` or `archived`. `get_active_series()` returns active series for a year. |
 | `place_points`, `min_races`, `max_races`, `drop_worst`, `bonus_points`, `divisions`, `scoring_system` | Used only by the legacy scoring. A rule set ignores them. |
 
-The road Short and Long series are two series rows. The Short series is for events of 10K and shorter and the Long series for 12K up to the marathon, as the PA road racing page describes them. `add_event_to_series()` returns false when the event's `distance_m` does not fit the series part (`GrandPrixRules::road_series_part()`; 10K to 12K fits neither). The check runs only when both a part and a distance are present.
+The road Short and Long series are two series rows. The Short series is for events of 10K and shorter and the Long series for 12K up to the marathon, as the PA road racing page describes them. `add_event_to_series()` returns false when the event's `distance_m` does not fit the series part (`GrandPrixRules::road_series_part()`; 10K to 12K fits neither). The check runs only for `pa_road_2026`, when both a part and a distance are present, and not for team-only events.
 
 ### Event options
 
@@ -72,11 +73,13 @@ Pass these to `add_event_to_series($series_id, $event_id, $options)`:
 | `team_multiplier` | `team_multiplier` | The team scoring value when it differs (LDR 13.2(d)). It defaults to `multiplier`. |
 | `championship` | `is_championship` | Marks the XC championship race, which always counts (XC 4). |
 | `distance_m` | `distance_m` | Race distance in meters. Road team sizes change above 25K (LDR 12.2(a)). |
+| `team_only` | `team_only` | Teams score and individuals do not, as for a relay listed as team scoring only. |
+| `duration` | `is_duration` | MUT fixed-time race, ranked by distance covered (rule 7). |
 | `order`, `required` | `event_order`, `is_required` | Display order and a flag stored for sites; scoring does not read them. |
 
 ## How standings are computed
 
-`GrandPrix::calculate_standings($series_id)` loads the series' published, password-free events and every result row for them, runs `GrandPrixStandings::compute()` and replaces all stored rows for the series. `compute()` has no database access.
+`GrandPrix::calculate_standings($series_id)` loads the series' published, password-free events and every result row for them, runs `GrandPrixStandings::compute()` and replaces all stored rows for the series. For the road Short and Long series of one season, the team table covers the events of both, the same table is stored under each, and calculating either recalculates both. `compute()` has no database access.
 
 ### Who scores
 
@@ -108,9 +111,11 @@ A team result scores only when the runner's club is not blank or unattached (`un
 
 `GPEligibility::check()` asks `pausatf_results_gp_member_status` and `pausatf_results_gp_is_pa_club`. A false from either removes the runner from team scoring (LDR 7.1, XC 3.B). An unknown counts as eligible and unverified.
 
-- **Road.** A club's scorers are ranked by cumulative official time. Beyond 25K, three scorers are required in every division. At 25K and shorter: five for Open and Men's 40s, four for Men's 50s, three otherwise (LDR 12.2(a)). A team one scorer short in the five and four divisions is scored but ranks after every full team. The club's next runners form a B team that takes a place and scores nothing, which can displace another club's team (LDR 20.1). Team division follows the age, and `pausatf_results_gp_team_division` can move a runner for drop-downs (LDR 18.2, 19).
-- **Cross country.** `XCTeamScoring` applies XC section 3. After removing non-scoring runners, a runner's points are their place in the division. Five scorers and two displacers for Open and Men's 40s, and for Women's Open; four scorers and two displacers for Men's 50s; three scorers and two displacers elsewhere. Teams one short in the five-runner divisions and in Men's 50s rank after full teams. Low total wins; a tie goes to the team whose last scorer placed better. The next five runners form a B team, which displaces but does not score. `pausatf_results_xc_team_division` moves a runner to a younger team division (XC 3.J: only for runners in that team's race, which RM cannot tell from heats).
+- **Road.** A club's scorers are ranked by cumulative official time. Beyond 25K, three scorers are required in every division. At 25K and shorter: five for Open and Men's 40s, four for Men's 50s, three otherwise (LDR 12.2(a)). A team one scorer short in the five and four divisions is scored but ranks after every full team. The club's next runners form a B team (also when short by one in the five and four divisions) that takes a place and scores nothing, which can displace another club's team (LDR 20.1). Team division follows the age, and `pausatf_results_gp_team_division` can move a runner for drop-downs (LDR 18.2, 19).
+- **Cross country.** `XCTeamScoring` applies XC section 3. After removing non-scoring runners, a runner's points are their place in the division. Five scorers and two displacers for Open and Men's 40s, and for Women's Open; four scorers and two displacers for Men's 50s; three scorers and two displacers elsewhere. Teams one short in the five-runner divisions and in Men's 50s rank after full teams. Low total wins; a tie goes to the team whose last scorer placed better. The next five runners can form a B team. A complete one is ranked with the A teams, takes a team place and scores 0 points (LDR 20.1, XC 3.G); a short one is not counted. `pausatf_results_xc_team_division` moves a runner to a younger team division (XC 3.J: only for runners in that team's race, which RM cannot tell from heats).
 - **MUT.** Teams are Men and Women regardless of age, ranked by the time of their top three. An Overall row per club sums its team divisions, with `gender` `X` and division `OVERALL`. Mixed teams are not scored.
+
+**Duration races (MUT rule 7).** Import the distance as a `distance covered m` column (whole metres) through CSV. When every finisher of the race has one, places and top-three teams follow distance. Otherwise the printed places are used and the rows are unverified.
 
 ### Stored rows
 
@@ -140,17 +145,17 @@ Every RM importer fires `pausatf_results_imported` (event ID, result count) once
 
 ## Legacy series
 
-A series with no `ruleset` is scored the earlier way: a points table from the series row (the default is the 100-point table in `GrandPrixScoring::PA_ROAD_POINTS_A`, places 1 to 50), the series multiplier per event, `drop_worst`, `max_races` and `min_races`, and the divisions list on the series row (`OPEN`, `M40` and so on). Standings group athletes by identity key, division and sex, and a result with no printed sex and no sex in the division goes to sex `X`. Legacy standings are all `standing_type` `division` and `entry_type` `individual`. New series should use a rule set.
+This table is historical: it predates the 2026 rules, and no new series can use it. A stored series with no `ruleset` is still scored the earlier way: a points table from the series row (the default is the 100-point table in `GrandPrixScoring::PA_ROAD_POINTS_A`, places 1 to 50), the series multiplier per event, `drop_worst`, `max_races` and `min_races`, and the divisions list on the series row (`OPEN`, `M40` and so on). Standings group athletes by identity key, division and sex, and a result with no printed sex and no sex in the division goes to sex `X`. Legacy standings are all `standing_type` `division` and `entry_type` `individual`.
 
 ## Not modeled
 
-- Membership, residency (LDR 4.1 and 4.2) and the 90-day rule for changing clubs (LDR 4.4). Residency for teams (LDR 12.2(d)) is suspended by the PA Board.
-- MUT Mixed teams and the MUT petition to stay in a younger division (rule 8).
-- Duration races ranked by distance (MUT rule 7); RM ranks by time.
+- Membership and PA-club verification: they need a membership data source. Unverified rows are labelled provisional. Residency (LDR 4.1 and 4.2) and the 90-day rule for changing clubs (LDR 4.4) are not checked, and residency for teams (LDR 12.2(d)) is suspended by the PA Board.
+- Drop-downs from team score sheets (LDR 18.2 and 18.3): they need the scorer's sheets as input, so a road team RM scores may differ from one PA's scorer accepted.
+- Distance and prize factors: entered by hand as the event multiplier.
+- MUT Mixed teams (see the open questions) and the MUT petition to stay in a younger division (rule 8).
+- Relay leg results: a relay is entered as team results, and relay members scoring on one team only (LDR 12.2(e)) and one team per athlete per event (LDR 19.3) are not checked.
 - Minimum race counts for awards (MUT rules 9 and 10), prize money, entry discounts and the no-double-dipping rule for age+ prizes.
-- Series composition limits: no more than fourteen road races for individuals plus two relays (LDR 9.2(b)), and the road scoring value cap of 4.0 with no event more than 1.0 above the next (LDR 13.2(a)).
-- Relay team members scoring on one team only (LDR 12.2(e)), and one team per athlete per event (LDR 19.3) except by the road drop-down filter.
-- The team score sheet deadlines and club disputes (LDR 18.2 and 18.3). RM scores from results, not from club-submitted score sheets, so a road team RM scores may differ from one PA's scorer accepted.
+- Series composition limits (LDR 9.2(b)) and the road scoring value cap (LDR 13.2(a)).
 
 ## Open questions
 
@@ -164,3 +169,9 @@ These need a decision from the PA scorers or the association. RM follows the rea
 | The PA texts say a runner continues in the younger division "if they run in a race that includes that age division". | RM carries the runner on the birth-year test, or the earlier-race test, and does not check whether the race had that division. |
 | LDR 12.2(a) team ranking on equal times. | Teams with equal time and equal completeness share a place. |
 | Age comes from the printed `athlete_age`, not from the birth date. | A birth date from the filter is used only for carry-over. |
+| Does a short cross country B team take a place? LDR 20.1 and XC 3.G do not say. | It is not counted. Road B teams one short are still ranked in the five and four divisions. |
+| Who makes up a MUT Mixed team? MUT rule 2 names the division without a composition. | Mixed is not scored. |
+| LDR 12.1 gives 10 to 1 team points for road, XC and MUT; XC 2 and MUT rule 4 give other tables. | XC 2 and MUT rule 4, as in published 2026 practice. |
+| LDR 13.2(e) gives championships a 1.5 value; 2026 practice used 1.0. | Published practice; the value is entered per event. |
+| LDR 13.2(g) and (h) and MUT rules 5 and 6 rate MUT races differently. | MUT rules 5 and 6. |
+| LDR 15.3 lets an athlete collect in two divisions; LDR 14.5 forbids double dipping. | Prize money is not modelled. |

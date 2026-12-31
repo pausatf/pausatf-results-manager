@@ -314,6 +314,7 @@ class ClubManager {
                         'total_score' => $team['score'],
                         'team_points' => $team['points'],
                         'complete' => $team['complete'],
+                        'b_team' => $team['b_team'],
                         'finishers' => count($team['scorers']),
                         'best_finish' => (int) ($scorers[0]['place'] ?? 0),
                         'top_runners' => implode(', ', array_column($scorers, 'athlete_name')),
