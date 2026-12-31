@@ -136,7 +136,7 @@ Every RM importer fires `pausatf_results_imported` (event ID, result count) once
 
 ## Display
 
-`[pausatf_grand_prix series="slug" year="2026" type="division" division="" gender="" limit="50"]` prints one table per sex and division with rank, athlete, races and points. `type` is `division` (default), `age_plus` or `team`. The table does not show the verified flag. The GraphQL `grandPrix` query returns division standings only and has no `type` or `verified` field.
+`[pausatf_grand_prix series="slug" year="2026" type="division" division="" gender="" limit="50"]` prints one table per sex and division with rank, athlete, races and points. `type` is `division` (default), `age_plus` or `team`. Rows whose membership or identity is not verified are marked provisional, with a note under the tables. The GraphQL `grandPrix` query returns division standings only, has no `type` argument and returns `verified` on each standing. The mark does not change who scores.
 
 ## Legacy series
 

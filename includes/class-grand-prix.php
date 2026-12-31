@@ -418,8 +418,11 @@ class GrandPrix {
                     'results' => [],
                     'total_points' => 0,
                     'races_completed' => 0,
+                    'verified' => $identity['verified'],
                 ];
             }
+            // Verified needs both a settled identity and a known membership, as under a rule set.
+            $athletes[$key]['verified'] = $athletes[$key]['verified'] && GPEligibility::member($result)['verified'];
 
             $multiplier = $event_multipliers[$result['event_id']] ?? 1.0;
             $points = $this->calculate_place_points($result['place'] ?? 0, $series) * $multiplier;
@@ -480,7 +483,7 @@ class GrandPrix {
                         'athlete_id' => $athlete['athlete_id'],
                         'athlete_name' => $athlete['name'],
                         'athlete_key' => $athlete['identity']['key'],
-                        'verified' => $athlete['identity']['verified'] ? 1 : 0,
+                        'verified' => $athlete['verified'] ? 1 : 0,
                         'division' => $division,
                         'gender' => $gender,
                         'total_points' => $athlete['total_points'],
@@ -708,6 +711,9 @@ class GrandPrix {
                                             <?php else: ?>
                                                 <?php echo esc_html($standing['athlete_name']); ?>
                                             <?php endif; ?>
+                                            <?php if (empty($standing['verified'])): ?>
+                                                <span class="provisional"><?php echo esc_html(__('(provisional)', 'pausatf-results')); ?></span>
+                                            <?php endif; ?>
                                         </td>
                                         <td><?php echo esc_html($standing['races_completed']); ?></td>
                                         <td><strong><?php echo number_format($standing['total_points'], 1); ?></strong></td>
@@ -717,6 +723,9 @@ class GrandPrix {
                         </table>
                     </div>
                 <?php endforeach; ?>
+                <?php if (array_filter($standings, static fn($standing) => empty($standing['verified']))): ?>
+                    <p class="standings-note"><?php echo esc_html(__('Provisional: membership or identity has not been verified.', 'pausatf-results')); ?></p>
+                <?php endif; ?>
             <?php endif; ?>
         </div>
         <?php

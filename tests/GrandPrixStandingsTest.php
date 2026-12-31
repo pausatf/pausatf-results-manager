@@ -217,6 +217,20 @@ class GrandPrixStandingsTest extends TestCase {
         }
     }
 
+    public function test_unverified_standings_are_marked_provisional(): void {
+        $this->db->series += ['name' => 'Spring Series', 'season_year' => 2026, 'description' => ''];
+        $this->db->results = [$this->row('Lee Kim', 'F', 1, 1)];
+        $this->standings();
+        self::assertSame(0, $this->db->inserted[0]['verified']);
+
+        $row = $this->db->inserted[0];
+        foreach ([0 => true, 1 => false] as $verified => $provisional) {
+            $this->db->results = [['verified' => $verified] + $row];
+            $html = (new \PAUSATF\Results\GrandPrix())->shortcode_standings(['series' => '7']);
+            self::assertSame($provisional, str_contains($html, '(provisional)'));
+        }
+    }
+
     public function test_unlabelled_open_result_is_kept_as_unknown_sex(): void {
         $this->db->results = [$this->row('Lee Kim', '', 1, 4)];
         $rows = $this->standings();

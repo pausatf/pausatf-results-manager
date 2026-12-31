@@ -498,7 +498,7 @@ class GraphQLAPI {
 
         $series_id = $args['seriesId'] ?? null;
         $slug = $args['slug'] ?? null;
-        $year = (int) ($args['year'] ?? date('Y'));
+        $year = isset($args['year']) ? (int) $args['year'] : null;
 
         if ($series_id) {
             $series = $grand_prix->get_series((int) $series_id);
@@ -532,6 +532,7 @@ class GraphQLAPI {
                     'gender' => $s['gender'],
                     'totalPoints' => (float) $s['total_points'],
                     'racesCompleted' => (int) $s['races_completed'],
+                    'verified' => !empty($s['verified']),
                 ];
             }, $standings),
         ];
@@ -647,6 +648,8 @@ type GrandPrixStanding {
     gender: String!
     totalPoints: Float!
     racesCompleted: Int!
+    # False means provisional: membership or identity has not been verified
+    verified: Boolean!
 }
 GRAPHQL;
     }
