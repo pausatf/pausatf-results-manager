@@ -82,6 +82,16 @@ class SyncScheduler {
         }
     }
 
+    /** An operator asking for a year again expects its failed pages to be tried now. */
+    public static function forget_failures(int $year): void {
+        $base = rawurldecode(PAUSATF_LEGACY_SOURCE_URL . $year . '/');
+        $failures = (array) get_option(self::FAILURES_OPTION, []);
+        $kept = array_filter($failures, static fn($source) => !str_starts_with((string) $source, $base), ARRAY_FILTER_USE_KEY);
+        if (count($kept) !== count($failures)) {
+            update_option(self::FAILURES_OPTION, $kept, false);
+        }
+    }
+
     private function import_year(int $year, bool $batch): void {
         global $wpdb;
 

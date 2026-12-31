@@ -197,6 +197,20 @@ namespace PAUSATF\Results\Tests {
             ini_restore('error_log');
         }
 
+        public function test_queuing_a_year_again_clears_only_its_backoff(): void {
+            $GLOBALS['pausatf_test_options']['pausatf_results_sync_failures'] = [
+                PAUSATF_LEGACY_SOURCE_URL . '2005/a.html' => ['retry_after' => PHP_INT_MAX],
+                PAUSATF_LEGACY_SOURCE_URL . '2006/b.html' => ['retry_after' => PHP_INT_MAX],
+            ];
+
+            SyncScheduler::forget_failures(2005);
+
+            self::assertSame(
+                [PAUSATF_LEGACY_SOURCE_URL . '2006/b.html'],
+                array_keys($GLOBALS['pausatf_test_options']['pausatf_results_sync_failures'])
+            );
+        }
+
         public function test_sync_and_batch_listing_requests_verify_certificates(): void {
             SyncScheduler::instance()->run_sync();
             SyncScheduler::instance()->run_batch_import(2005);
