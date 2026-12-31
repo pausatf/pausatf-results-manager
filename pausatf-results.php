@@ -275,17 +275,27 @@ final class Plugin {
             'rewrite' => ['slug' => 'division'],
         ]);
 
-        register_taxonomy('pausatf_discipline', 'pausatf_event', [
-            'labels' => ['name' => __('Disciplines', 'pausatf-results'), 'singular_name' => __('Discipline', 'pausatf-results')],
-            'hierarchical' => true, 'public' => true, 'show_in_rest' => true,
-            'rewrite' => ['slug' => 'discipline'],
-        ]);
-
-        register_taxonomy('pausatf_series', 'pausatf_event', [
-            'labels' => ['name' => __('Event Series', 'pausatf-results'), 'singular_name' => __('Event Series', 'pausatf-results')],
-            'hierarchical' => false, 'public' => true, 'show_in_rest' => true,
-            'rewrite' => ['slug' => 'event-series'],
-        ]);
+        // PAUSATF Site owns these two and registers them on init priority 7. Registering
+        // again would replace its capabilities, rewrite slugs and object types.
+        $shared = [
+            'pausatf_discipline' => [
+                'labels' => ['name' => __('Disciplines', 'pausatf-results'), 'singular_name' => __('Discipline', 'pausatf-results')],
+                'hierarchical' => true, 'public' => true, 'show_in_rest' => true,
+                'rewrite' => ['slug' => 'discipline'],
+            ],
+            'pausatf_series' => [
+                'labels' => ['name' => __('Event Series', 'pausatf-results'), 'singular_name' => __('Event Series', 'pausatf-results')],
+                'hierarchical' => false, 'public' => true, 'show_in_rest' => true,
+                'rewrite' => ['slug' => 'event-series'],
+            ],
+        ];
+        foreach ($shared as $taxonomy => $args) {
+            if (taxonomy_exists($taxonomy)) {
+                register_taxonomy_for_object_type($taxonomy, 'pausatf_event');
+            } else {
+                register_taxonomy($taxonomy, 'pausatf_event', $args);
+            }
+        }
     }
 
     /** @internal Activation, in-place upgrades and Tools repairs must create the same columns. */

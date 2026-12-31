@@ -10,7 +10,7 @@ Every interface Results Manager (RM) exposes, as of version 2.5.2 (see [CHANGELO
 | Post type `pausatf_athlete` | RM | Slug `athletes`; supports title, thumbnail and custom fields. |
 | Post type `pausatf_club` | PAUSATF Membership | Club profiles read published directory entries. The standalone `ClubManager::register_post_type()` method skips registration when another plugin owns the type. |
 | Post type `pausatf_claim` | Athlete Self-Claim feature | Private, shown under the **PAUSATF Results** menu. |
-| Taxonomies | RM | `pausatf_event_type`, `pausatf_season`, `pausatf_discipline` and `pausatf_series` on events; `pausatf_division` on events and athletes; `pausatf_region` only with explicit standalone club registration. |
+| Taxonomies | RM, except where noted | `pausatf_event_type`, `pausatf_season`, `pausatf_discipline` and `pausatf_series` on events (PAUSATF Site owns the last two when it has registered them, and RM only attaches its events); `pausatf_division` on events and athletes; `pausatf_region` only with explicit standalone club registration. |
 
 ### Event meta
 

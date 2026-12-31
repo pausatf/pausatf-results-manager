@@ -11,6 +11,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 ### Fixed
 
 - Grand Prix and cross country team scoring no longer count DNF, DNS or DQ rows.
+- RM no longer replaces PAUSATF Site's `pausatf_discipline` and `pausatf_series` registrations.
 
 ## 2.5.2 - 2026-12-21
 
