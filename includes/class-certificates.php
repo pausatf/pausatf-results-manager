@@ -450,7 +450,7 @@ class Certificates {
      */
     private function draw_builtin_text($image, string $text, int $size, $color, int $x, int $y): void {
         $width = max(1, imagefontwidth(5) * strlen($text));
-        $height = imagefontheight(5);
+        $height = max(1, imagefontheight(5));
         $scale = max(1, min((int) round($size / 10), intdiv((int) (imagesx($image) * 0.9), $width)));
 
         $line = imagecreatetruecolor($width, $height);

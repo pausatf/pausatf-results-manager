@@ -11,7 +11,7 @@
  * Domain Path: /languages
  * Requires at least: 6.0
  * Tested up to: 7.2
- * Requires PHP: 8.4
+ * Requires PHP: 8.5
  */
 
 namespace PAUSATF\Results;
@@ -475,7 +475,9 @@ final class Plugin {
             require_once PAUSATF_RESULTS_DIR . 'includes/class-ranking-system.php';
             add_action('wp_after_insert_post', [RankingSystem::class, 'on_event_saved'], 10, 4);
             add_action('after_delete_post', [RankingSystem::class, 'on_event_deleted'], 10, 2);
-            add_action('admin_init', [RankingSystem::class, 'maybe_upgrade']);
+            add_action('admin_init', static function (): void {
+                RankingSystem::maybe_upgrade();
+            });
             add_action('pausatf_results_age_grading_imported', static function (): void {
                 RankingSystem::create_table();
             });

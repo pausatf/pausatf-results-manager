@@ -629,10 +629,10 @@ class GrandPrix {
         if (get_post_type($post_id) !== 'pausatf_event') {
             return;
         }
-        $this->deleting[$post_id] = array_map('intval', $wpdb->get_col($wpdb->prepare(
+        $this->deleting[$post_id] = array_values(array_map('intval', $wpdb->get_col($wpdb->prepare(
             "SELECT series_id FROM {$wpdb->prefix}pausatf_grand_prix_events WHERE event_id = %d",
             $post_id
-        )));
+        ))));
     }
 
     public function on_event_deleted(int $post_id): void {
