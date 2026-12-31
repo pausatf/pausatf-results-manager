@@ -17,6 +17,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 - Grand Prix standings and rankings use public events only, follow status and password changes and result deletion, and are replaced in one transaction.
 - Age-graded rankings match the event as a whole token, so a 15K no longer counts as a 5K.
 - Rankings use the Grand Prix athlete identity instead of the printed name.
+- The Strava OAuth callback is registered when the integration loads, so authorizing now completes.
 
 ### Security
 

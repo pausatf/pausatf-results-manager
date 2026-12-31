@@ -30,8 +30,6 @@ class StravaSync {
     public function __construct() {
         $this->client_id = get_option('pausatf_strava_client_id', '');
         $this->client_secret = get_option('pausatf_strava_client_secret', '');
-
-        add_action('wp_ajax_pausatf_strava_callback', [$this, 'handle_oauth_callback']);
     }
 
     /**
@@ -403,4 +401,8 @@ class GarminSync {
 }
 
 add_action('admin_init', [StravaSync::class, 'register_settings']);
+// Strava returns to admin-ajax in a new request, where nothing else constructs the class.
+add_action('wp_ajax_pausatf_strava_callback', static function (): void {
+    (new StravaSync())->handle_oauth_callback();
+});
 add_action('admin_init', [GarminSync::class, 'register_settings']);
