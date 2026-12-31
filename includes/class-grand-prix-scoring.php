@@ -19,8 +19,8 @@ if (!defined('ABSPATH')) {
 
 final class GrandPrixScoring {
     /**
-     * PA individual points, column A (Open and Masters), places 1-50.
-     * Places beyond 50th score nothing.
+     * Historical: the column A individual points (Open and Masters, places 1-50) that the 2026
+     * rule sets replace. Only series stored without a rule set still score with it.
      */
     public const PA_ROAD_POINTS_A = [
         100, 90, 81, 73, 69, 66, 63, 60, 57, 54,
@@ -62,6 +62,32 @@ final class GrandPrixScoring {
             return 0.0;
         }
         return (float) $table[$place - 1];
+    }
+
+    /**
+     * Whether a stored result is a finish. A DNF, DNS or DQ row has neither a place nor a
+     * time or mark, or keeps its printed number with the marker in place of the time.
+     *
+     * @param array<string, mixed> $row
+     */
+    public static function is_finisher(array $row): bool {
+        $mark = trim((string) ($row['time_display'] ?? ''));
+        if (preg_match('/^(DNF|DNS|DNQ|DQ|DSQ|SCR)\b/i', $mark) === 1) {
+            return false;
+        }
+        return $mark !== '' || (int) ($row['place'] ?? 0) > 0 || (int) ($row['time_seconds'] ?? 0) > 0
+            || self::distance_covered($row) !== null;
+    }
+
+    /**
+     * Metres covered in a fixed-time race, kept in the row's imported data.
+     *
+     * @param array<string, mixed> $row
+     */
+    public static function distance_covered(array $row): ?int {
+        $raw = json_decode((string) ($row['raw_data'] ?? ''), true);
+        $metres = is_array($raw) ? ($raw['distance_covered_m'] ?? null) : null;
+        return is_numeric($metres) && $metres > 0 ? (int) $metres : null;
     }
 
     /**

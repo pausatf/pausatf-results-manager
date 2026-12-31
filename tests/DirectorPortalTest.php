@@ -130,7 +130,7 @@ final class DirectorPortalTest extends TestCase {
 
     public function test_create_validates_before_saving_and_preserves_ajax_contract(): void {
         foreach (['event_date' => '2027-02-29', 'event_name' => [], 'event_type' => 'unknown',
-            'event_website' => 'ftp://example.org', 'usatf_sanctioned' => '9'] as $key => $value) {
+            'event_website' => 'ftp://example.org'] as $key => $value) {
             self::assertSame([false, 200], $this->submit([$key => $value]));
         }
         self::assertSame([false, 403], $this->submit(['create_nonce' => 'wrong']));

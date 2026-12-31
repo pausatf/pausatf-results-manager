@@ -469,9 +469,8 @@ class RaceDirectorPortal {
             $this->fail(__('Enter a valid event date.', 'pausatf-results'));
         }
         $type = $this->field('event_type', 'road');
-        $sanctioned = $this->field('usatf_sanctioned', '0');
-        if (!isset(self::TYPES[$type]) || !in_array($sanctioned, ['0', '1'], true)) {
-            $this->fail(__('Check the event type and sanction status.', 'pausatf-results'));
+        if (!isset(self::TYPES[$type])) {
+            $this->fail(__('Check the event type.', 'pausatf-results'));
         }
         $url = $this->field('event_website');
         if ($url !== '' && (!preg_match('~^https?://~i', $url) || !filter_var($url, FILTER_VALIDATE_URL))) {
@@ -490,7 +489,6 @@ class RaceDirectorPortal {
                 '_pausatf_event_location' => sanitize_text_field($this->field('event_location')),
                 '_pausatf_event_distance' => sanitize_text_field($this->field('event_distance')),
                 '_pausatf_event_website' => esc_url_raw($url, ['http', 'https']),
-                '_pausatf_usatf_sanctioned' => (int) $sanctioned,
             ],
         ]), true);
         if (is_wp_error($id) || !$id) {

@@ -608,6 +608,50 @@ final class ResultsDownloadsTest extends TestCase {
         self::assertStringContainsString('result_id=1', $certificates->shortcode_download(['result_id' => 1]));
     }
 
+    public function test_certificate_template_needs_proof_in_the_stored_result(): void {
+        require __DIR__ . '/../includes/class-certificates.php';
+        $db = $GLOBALS['wpdb']->db;
+        $db->exec('ALTER TABLE wp_pausatf_results ADD COLUMN division_place INTEGER');
+        $db->exec("CREATE TABLE wp_pausatf_records (source_result_id INTEGER, verified INTEGER)");
+        $db->exec("INSERT INTO wp_pausatf_results (id,event_id,athlete_name,place,division,division_place,time_display)
+            VALUES (900,1,'Winner',1,'M40',1,'16:00'), (901,1,'Runner',7,'M40',3,'19:00'), (902,1,'Stopped',8,'M40',4,'DNF')");
+        $db->exec('INSERT INTO wp_pausatf_records VALUES (900,1), (901,0)');
+        $certificates = new Certificates();
+        $load = new \ReflectionMethod($certificates, 'load_result');
+        $proven = new \ReflectionMethod($certificates, 'proven_template');
+        $resolve = static fn(int $id, string $template) => $proven->invoke($certificates, $load->invoke($certificates, $id), $template);
+        foreach (['overall_winner', 'age_group_winner', 'record_holder'] as $template) {
+            self::assertSame($template, $resolve(900, $template));
+            self::assertSame('finisher', $resolve(901, $template));
+        }
+        self::assertSame('finisher', $resolve(900, 'pr'));
+        self::assertNull($resolve(902, 'finisher'));
+        self::assertFalse($certificates->generate_certificate(902, 'finisher'));
+        self::assertSame('', $certificates->shortcode_download(['result_id' => 902]));
+    }
+
+    public function test_share_card_text_is_enlarged_without_a_font_file(): void {
+        if (!function_exists('imagecreatetruecolor')) {
+            self::markTestSkipped('gd is not available.');
+        }
+        require __DIR__ . '/../includes/class-certificates.php';
+        $image = imagecreatetruecolor(400, 100);
+        $white = imagecolorallocate($image, 255, 255, 255);
+        (new \ReflectionMethod(Certificates::class, 'draw_centered_text'))
+            ->invoke(new Certificates(), $image, 'HHHH', '/missing.ttf', 48, $white, 200, 90);
+
+        $lit = [];
+        for ($y = 0; $y < 100; $y++) {
+            for ($x = 0; $x < 400; $x++) {
+                if (imagecolorat($image, $x, $y) !== 0) {
+                    $lit[] = $y;
+                    break;
+                }
+            }
+        }
+        self::assertGreaterThan(30, max($lit) - min($lit));
+    }
+
     public function test_invalid_ajax_result_ids_are_rejected_before_querying(): void {
         require __DIR__ . '/../includes/class-certificates.php';
         $certificates = new Certificates();

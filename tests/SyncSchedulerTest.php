@@ -13,6 +13,23 @@ namespace {
             return $GLOBALS['pausatf_test_options'][$name] ?? $default;
         }
     }
+    if (!function_exists('update_option')) {
+        function update_option($name, $value, $autoload = null) {
+            $GLOBALS['pausatf_test_options'][$name] = $value;
+            return true;
+        }
+    }
+    if (!function_exists('wp_next_scheduled')) {
+        function wp_next_scheduled($hook, $args = []) {
+            return false;
+        }
+    }
+    if (!function_exists('wp_schedule_single_event')) {
+        function wp_schedule_single_event($timestamp, $hook, $args = []) {
+            $GLOBALS['sync_scheduled'][] = [$hook, $args];
+            return true;
+        }
+    }
     if (!function_exists('wp_date')) {
         function wp_date($format, $timestamp = null, $timezone = null) {
             return date($format, $timestamp ?? time());
@@ -143,6 +160,55 @@ namespace PAUSATF\Results\Tests {
             self::assertStringContainsString('Could not read completed imports', stream_get_contents($log));
             ini_restore('error_log');
             fclose($log);
+        }
+
+        public function test_a_run_is_bounded_and_failed_pages_wait_before_a_retry(): void {
+            $log = tmpfile();
+            ini_set('error_log', stream_get_meta_data($log)['uri']);
+            $GLOBALS['wpdb'] = new class {
+                public string $prefix = 'wp_';
+                public int $insert_id = 1;
+                public string $last_error = '';
+                public object $dbh;
+                public function __construct() { $this->dbh = $this; }
+                public function execute_query($sql, $values) { return str_contains($sql, 'IS_FREE_LOCK') ? $this : false; }
+                public function fetch_assoc() { return ['available' => 1]; }
+                public function prepare($sql, ...$values) { return $sql; }
+                public function esc_like($value) { return $value; }
+                public function get_var($sql) { return 1; }
+                public function get_col($sql) { return []; }
+                public function insert($table, $row) { return 1; }
+                public function update($table, $row, $where) { return 1; }
+            };
+            $links = implode('', array_map(static fn($n) => "<a href=\"race{$n}.html\">r</a>", range(1, 27)));
+            $GLOBALS['sync_listing'] = ['response' => ['code' => 200], 'body' => $links];
+
+            SyncScheduler::instance()->run_batch_import(2005);
+            self::assertCount(26, $GLOBALS['pausatf_test_http']);
+            self::assertSame([['pausatf_batch_import', [2005]]], $GLOBALS['sync_scheduled']);
+
+            $GLOBALS['pausatf_test_http'] = $GLOBALS['sync_scheduled'] = [];
+            SyncScheduler::instance()->run_batch_import(2005);
+            self::assertSame(
+                [PAUSATF_LEGACY_SOURCE_URL . '2005/', PAUSATF_LEGACY_SOURCE_URL . '2005/race26.html', PAUSATF_LEGACY_SOURCE_URL . '2005/race27.html'],
+                array_column($GLOBALS['pausatf_test_http'], 'url')
+            );
+            self::assertSame([], $GLOBALS['sync_scheduled']);
+            ini_restore('error_log');
+        }
+
+        public function test_queuing_a_year_again_clears_only_its_backoff(): void {
+            $GLOBALS['pausatf_test_options']['pausatf_results_sync_failures'] = [
+                PAUSATF_LEGACY_SOURCE_URL . '2005/a.html' => ['retry_after' => PHP_INT_MAX],
+                PAUSATF_LEGACY_SOURCE_URL . '2006/b.html' => ['retry_after' => PHP_INT_MAX],
+            ];
+
+            SyncScheduler::forget_failures(2005);
+
+            self::assertSame(
+                [PAUSATF_LEGACY_SOURCE_URL . '2006/b.html'],
+                array_keys($GLOBALS['pausatf_test_options']['pausatf_results_sync_failures'])
+            );
         }
 
         public function test_sync_and_batch_listing_requests_verify_certificates(): void {

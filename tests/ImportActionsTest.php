@@ -2004,6 +2004,7 @@ namespace PAUSATF\Results\Tests {
         }
 
         public function test_regenerating_rankings_fires_once_per_event(): void {
+            $GLOBALS['pausatf_test_options']['pausatf_results_rankings_schema'] = 1;
             (new RankingSystem())->regenerate_all(2026);
 
             self::assertSame(

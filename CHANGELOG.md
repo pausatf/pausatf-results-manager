@@ -7,6 +7,45 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 ### Changed
 
 - Unified all eight WordPress admin screens (`Overview`, `Import`, `Corrections`, `Settings`, `RDF/SPARQL`, `Archive Review`, `Race Director Portal`, and `Webhooks`) under a shared Jetpack UI masthead (`PAUSATF\Results\JetpackShell`), capability-scoped horizontal navigation tabs, live feature-status chips, `#f6f7f7` canvas surfaces, and instant client-side feature filtering, plus hardened the SPARQL admin query preview renderer to construct DOM nodes without HTML string interpolation.
+- Unverified Grand Prix standings are marked provisional in the shortcode and carry `verified` in GraphQL.
+- `performance_tracker`, `runsignup_integration`, `timing_systems` and `ultrasignup_import` are off by default, and the settings screen asks for Strava keys only unless `pausatf_results_integration_settings` adds a provider.
+- The Race Director Portal no longer asks whether an event is USATF sanctioned.
+- PHP 8.5 is now the minimum, the version Ubuntu 26.04 LTS ships. CI, container images and static analysis use it.
+- Grand Prix follows published 2026 practice where the rule texts are silent: MUT Mixed teams are scored and count in Overall (team sheets through `pausatf_results_gp_mut_team`); a cross country B team may be one runner short and takes scorers plus two displacers; runners on neither cross country team no longer take places. Recalculate MUT and cross country series.
+- Grand Prix: complete cross country B teams take a team place and score 0; the road Short and Long series share one team table; new series require a rule set; series can store a scheduled race count (GP schema 3).
+
+### Fixed
+
+- Grand Prix and cross country team scoring no longer count DNF, DNS or DQ rows.
+- RM no longer replaces PAUSATF Site's `pausatf_discipline` and `pausatf_series` registrations.
+- `[pausatf_results]` is left to PAUSATF Site when it has registered it. RM's results tables are available as `[pausatf_event_results]`.
+- Grand Prix standings and rankings use public events only, follow status and password changes and result deletion, and are replaced in one transaction.
+- Age-graded rankings match the event as a whole token, so a 15K no longer counts as a 5K.
+- Rankings use the Grand Prix athlete identity instead of the printed name.
+- The Strava OAuth callback is registered when the integration loads, so authorizing now completes.
+- The settings record scan covers every public event instead of treating the year as an event ID, and no longer reads a 15K as a 5K.
+- Scheduled and batch imports process a bounded number of pages and back off pages that fail.
+- `event.created` fires when an event is first published, including imports, and paused webhooks receive no queued or retried deliveries.
+- Deactivation removes queued import and webhook jobs.
+- RDF and SPARQL include event distance and athlete club from the keys the plugin writes.
+- Share card text is readable without font files, and certificates are described as printable HTML unless mPDF is installed.
+- Stored standings and rankings are corrected after a permanent event deletion or a replacement import, and ranking generation upgrades its table first.
+- USATF rules data now follows the 2026 rule book: record wind readings apply outdoors to the Rule 262.4(a) events, road courses must not be short, cross country distances and declared or scoring runners (Rules 15.5, 15.6, 341.1), men's masters hurdle heights, youth Junior Olympic age rules, road record distances, and masters championship eligibility from 25. The unused 0.24 second hand-time conversion and the outdated event standards table are removed.
+- Club cross country has its own distances, taken from the USATF club championship event pages: open women 6 km, masters men 10 km from age 40 and 8 km from age 60.
+- Wind measurement periods follow Rule 163.10 for the 80 m hurdles, the 200 m events and the horizontal jumps as well as the 100 m and sprint hurdles.
+
+### Security
+
+- Certificate templates are chosen from the stored result. The personal record template is removed.
+- The SPARQL endpoint limits query size, complexity, run time, data loaded and request rate.
+- GraphQL caps page and request sizes and request rate, and answers for records, rankings and Grand Prix only while the feature is on.
+- Uninstall blanks webhook secrets, removes the schema options, both sides of athlete claims and the race director role and capability.
+
+### Added
+
+- `wp pausatf-results grand-prix create`, `add-event` and `calculate`. Standings without a year show the latest season that has the series.
+- Grand Prix team-only events, and MUT duration races ranked by distance covered (CSV column `distance covered m`).
+- Written checks of the Grand Prix and USATF rule data against their sources in `docs/domain-checks/`, each pinned by a test.
 
 ## 2.5.2 - 2026-12-21
 

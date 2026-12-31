@@ -19,26 +19,32 @@ Reload after saving to load the selected features. Webhooks and Grand Prix insta
 | `age_graded_rankings` | Off | ranking system | Age-graded rankings. Needs an imported factor table. See [age-grading.md](age-grading.md). |
 | `athlete_dashboard` | On | | `[pausatf_athlete_dashboard]`. |
 | `athlete_claim` | On | | Users claim athlete profiles; an administrator reviews the claim. |
-| `certificates` | On | | Finisher certificates and share cards. Needs the PHP `gd` extension. |
+| `certificates` | On | | Finisher certificates and share cards. Certificates download as printable HTML unless the site provides mPDF, which the plugin does not ship. Share cards need the PHP `gd` extension and use its built-in font, enlarged, unless `assets/fonts/` holds Open Sans. |
 | `grand_prix` | On | | Grand Prix series and standings. See [grand-prix.md](grand-prix.md). |
-| `performance_tracker` | On | | Personal records and performance trends. |
+| `performance_tracker` | Off | | Personal records and performance trends. |
 | `club_manager` | On | | Club profiles, rosters and cross country team standings per race. Team standings read the `sex` column, so results with no stored sex are not scored. |
 | `race_director_portal` | On | | Race directors create events and upload results (CSV, HTML or Hy-Tek files) from `[pausatf_rd_portal]`. |
 | `csv_importer` | On | | CSV import with flexible column mapping. |
 | `data_exporter` | On | | Results export as CSV or PDF. |
 | `hytek_importer` | On | | Hy-Tek Meet Manager files. |
-| `runsignup_integration` | On | | RunSignUp race and result import. |
+| `runsignup_integration` | Off | | RunSignUp race and result import. |
 | `athlinks_integration` | Off | | Athlinks athlete history. |
 | `usatf_verification` | Off | | USATF membership number lookup. |
-| `timing_systems` | On | | ChronoTrack, MYLAPS, and Webscorer clients. RaceTab is a placeholder. |
+| `timing_systems` | Off | | ChronoTrack, MYLAPS, and Webscorer clients. RaceTab is a placeholder. |
 | `strava_sync` | Off | | Strava and Garmin activity links. |
-| `ultrasignup_import` | On | | UltraSignup static race results. |
+| `ultrasignup_import` | Off | | UltraSignup static race results. |
 | `rest_api` | On | | The public `pausatf/v1` results routes. |
 | `graphql_api` | Off | | The `/pausatf-graphql` endpoint. |
 | `webhooks` | Off | | Signed outbound notifications with retry. |
 | `rdf_support` | Off | | RDF export and the SPARQL endpoint. |
 
-The integrations and the CSV and Hy-Tek importers are code classes. Apart from the Race Director Portal, which calls the CSV and Hy-Tek importers, and Strava's OAuth callback, they have no admin screen, command or route; a site calls them from its own code. Credentials for RunSignUp, Athlinks, USATF and Strava are entered on **Settings > Integrations**. The timing system and Garmin keys are options with no form field.
+The integrations and the CSV and Hy-Tek importers are code classes. Apart from the Race Director Portal, which calls the CSV and Hy-Tek importers, and Strava's OAuth callback, they have no admin screen, command or route; a site calls them from its own code. **Settings > Integrations** asks only for Strava credentials. A site whose code calls RunSignUp, Athlinks or USATF verification shows their fields with the `pausatf_results_integration_settings` filter:
+
+```php
+add_filter('pausatf_results_integration_settings', static fn(array $ids) => [...$ids, 'runsignup_integration']);
+```
+
+ The timing system and Garmin keys are options with no form field.
 
 ## Admin screens
 
@@ -63,7 +69,7 @@ Settings tabs:
 - **Tools.** Bulk operations and maintenance:
   - [Create Missing Athlete Profiles](reference.md#bulk-athlete-profiles) counts distinct public events. It skips ambiguous names and never reassigns a result.
   - [Review import sources](reference.md#review-import-sources) compares historical PAUSATF pages with published results. It leaves the results and the import log intact.
-  - Scan All Results for Potential Records, which queues pending records for review. It uses each result's stored sex and skips results with no M or F category (see [classification-and-records.md](classification-and-records.md)).
+  - Scan All Results for Potential Records, which lists up to 25 potential records from published events and saves nothing. It uses each result's stored sex and skips results with no M or F category (see [classification-and-records.md](classification-and-records.md)).
   - Regenerate All Rankings rebuilds every event, sex and division for the current year.
   - Repair Database Tables re-runs the table installers for enabled features.
   - **Clear Results Manager caches** deletes RM's own database transient rows (`pausatf_usatf_*` and `pausatf_cert_gen_*`) and invalidates RM event summaries. It expires summaries by deleting a single site key. Other groups and sites keep their cached data. Membership lookups and certificate rate limits in a persistent object cache expire separately. The tool preserves PAUSATF Site transients.

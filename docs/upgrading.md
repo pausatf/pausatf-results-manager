@@ -4,6 +4,8 @@ This page covers the changes merged since version 2.4.0 and what an operator mus
 
 ## What runs on upgrade
 
+The plugin now requires PHP 8.5. Check the server's PHP version first; WordPress refuses to update or activate it on anything older.
+
 Review **Settings > General** and queued `pausatf_batch_import` events before upgrading. Earlier versions could miss both import callbacks. Existing queued work can now run. The first administrator dashboard visit checks the recurring job against the saved switch and interval and clears redundant jobs. Confirm the next run on **Import**. [Background import rules](reference.md#cron) describe which pages need manual review.
 
 Schema changes run on `admin_init`, so they happen the first time any logged-in user loads a wp-admin page after the files change (including `admin-ajax.php` and `admin-post.php` requests). They are additive: `dbDelta()` adds columns and tables, and one obsolete index is dropped. No row is deleted, rewritten or re-scored.
@@ -11,7 +13,7 @@ Schema changes run on `admin_init`, so they happen the first time any logged-in 
 | Revision option | Value after upgrade | What it adds |
 | --- | --- | --- |
 | `pausatf_results_schema` | `1` | `pausatf_results.sex_listed varchar(20)`. Set by `Plugin::maybe_upgrade()`. |
-| `pausatf_results_gp_schema` | `2` | Series columns `ruleset varchar(32)` and `series_part varchar(10)`. Event columns `team_multiplier`, `is_championship` and `distance_m`. Standings columns `athlete_key`, `entry_type`, `standing_type` and `verified`, and `gender` now allows `X`. Drops the unique index `series_athlete` on the standings table (the index only; rows stay). Set by `GrandPrix::maybe_upgrade()`, and only while the Grand Prix feature is on. |
+| `pausatf_results_gp_schema` | `3` | Series columns `ruleset varchar(32)`, `series_part varchar(10)` and `scheduled_races`. Event columns `team_multiplier`, `is_championship`, `distance_m`, `team_only` and `is_duration`. Standings columns `athlete_key`, `entry_type`, `standing_type` and `verified`, and `gender` now allows `X`. Drops the unique index `series_athlete` on the standings table (the index only; rows stay). Set by `GrandPrix::maybe_upgrade()`, and only while the Grand Prix feature is on. |
 | `pausatf_results_version` | `2.4.0` | Installed version, written by the same upgrade. |
 
 `Plugin::maybe_upgrade()` also runs when the version option is older than the plugin version, and checks the schema option independently of the plugin version. The upgrade is safe to run twice.
@@ -20,13 +22,25 @@ To confirm it ran:
 
 ```sh
 wp option get pausatf_results_schema        # expect 1
-wp option get pausatf_results_gp_schema     # expect 2 when Grand Prix is enabled
+wp option get pausatf_results_gp_schema     # expect 3 when Grand Prix is enabled
 wp db query "SHOW COLUMNS FROM $(wp db prefix)pausatf_results LIKE 'sex_listed'"
 ```
 
 The upgrade does not run from WP-CLI alone, because WP-CLI does not fire `admin_init`. Either load a wp-admin page, or deactivate and reactivate the plugin: activation runs the same installers and sets the schema options. Reactivation also reschedules the sync event and flushes rewrite rules. Webhooks and Grand Prix install missing tables on the next administrator request. For other table-owning features enabled later (`records_database`, `ranking_system`), use **Settings > Tools > Repair Database Tables**. Repair uses the same core table definitions as activation. If an earlier repair recreated a missing table while the schema option stayed at 1, run the repair again. It checks `sex` and `sex_listed` on `pausatf_results` and `event_id`, `parser` and `updated_at` on `pausatf_imports` before reporting success. Repairing columns cannot recover missing result rows.
 
 ## Changes that alter what you see
+
+### Integrations nothing calls
+
+`performance_tracker`, `runsignup_integration`, `timing_systems` and `ultrasignup_import` are now off by default: the plugin itself never runs them. A site whose own code uses one of these classes, and has never saved **Settings > Features**, must enable it there. **Settings > Integrations** asks only for Strava keys unless the `pausatf_results_integration_settings` filter adds a provider. Saved keys are kept.
+
+### One ranking row per athlete
+
+Rankings merge rows under the same athlete identity as Grand Prix, so different spellings take one place and two athletes who share a name but have different profiles take two. With the ranking system enabled, the first wp-admin request adds `pausatf_rankings.athlete_key`, replaces the unique index on the printed name and sets `pausatf_results_rankings_schema` to `1`. No row is deleted. Regenerate rankings to apply the merge. Athlete history and the leaderboard still group by printed name.
+
+### Unpublished events in standings and rankings
+
+Grand Prix standings and rankings now read only published, password-free events. Stored rows from before this change are not rewritten on upgrade: recalculate each series and use **Regenerate All Rankings** once. Seasons other than the current one can be rebuilt with `GrandPrix::calculate_standings()` and `RankingSystem::regenerate_all($year)`.
 
 ### Import history
 
@@ -65,6 +79,10 @@ Earlier rankings were computed from placeholder factors. They carry no edition a
 
 Series with an empty `ruleset` score as before. Setting `ruleset` to `pa_road_2026`, `pa_xc_2026` or `pa_mut_2026` switches that series to the 2026 rules and the next recompute replaces the series' standing rows, including their `entry_type` and `standing_type`. Back up `pausatf_grand_prix_standings` first if you need the old rows. A `ruleset` column that is empty on every existing series is the expected state after the upgrade. See [grand-prix.md](grand-prix.md).
 
+On the next recompute, rule-set series change as follows: complete cross country B teams take a team place; the road Short and Long series of a season store one combined team table; and `series_part` distance checks apply to road series only. New series require a rule set (`--ruleset`). Set `scheduled_races` (`--races`) on series created before this release if PA's season is longer than the events linked so far; RM has no command to edit it, so set the column directly. Events already linked to a series keep `team_only` and `is_duration` at 0; set those columns directly too. Stored standings do not change until recalculated: run `wp pausatf-results grand-prix calculate` for each series.
+
+The next recompute also scores MUT Mixed teams, which count in Overall (supply team sheets with `pausatf_results_gp_mut_team`), lets a cross country B team be one runner short, gives a B team two displacers, and takes places away from runners on neither cross country team.
+
 After a completed import, `pausatf_results_imported` triggers a standings update for the series that include the event.
 
 ## Sanctions Manager retired
@@ -84,6 +102,7 @@ RM holds no membership, club or birth-date data. For Grand Prix standings to exc
 | `pausatf_results_gp_birth_date` | A `Y-m-d` date for the athlete key | Decade carry-over uses the earlier-race rule |
 | `pausatf_results_gp_team_division` | A division code, for road drop-downs | Road teams use the runner's own age division |
 | `pausatf_results_xc_team_division` | A division code, for XC drop-downs | XC teams use the runner's own age division |
+| `pausatf_results_gp_mut_team` | `MEN`, `WOMEN` or `MIXED` from the club's MUT team sheet | MUT teams are formed from finishing times or distances |
 
 An illustration of the shape; the lookup function is yours to write:
 
@@ -118,6 +137,6 @@ A [Results Manager reset](modules.md#delete-all-data) requires an idle MySQL con
 
 ## Uninstalling
 
-Deleting the plugin removes its options, including every stored API key and secret, and the per-user Strava and Garmin tokens. It leaves every table, the schema options (`pausatf_results_schema`, `pausatf_results_gp_schema`, `pausatf_results_version`), the imported age-grading table (`pausatf_results_age_grading_table`) and the roles' capabilities. Drop the tables by hand for a full removal.
+Deleting the plugin removes its options, including every stored API key and secret and the schema options, the per-user Strava and Garmin tokens, athlete claims on both the user and the profile, the `race_director` role and the Administrator role's `pausatf_race_director` capability. It keeps every table, blanking the webhook signing secrets and pausing those webhooks: register them again after a reinstall. Drop the tables by hand for a full removal.
 
 Rolling back to an earlier plugin version leaves the new columns and tables in place and does not re-create the dropped Grand Prix index. This has not been tested against the earlier code.

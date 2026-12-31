@@ -6,12 +6,10 @@ parameters:
         - public
         - pausatf-results.php
     excludePaths:
-        - vendor
-        - node_modules
-        - tests
-        # PHP 8.4 Property Hooks not yet supported by PHPStan parser
-        - includes/models/class-athlete-result.php
-    phpVersion: 80400
+        - vendor (?)
+        - node_modules (?)
+        - tests (?)
+    phpVersion: 80500
     treatPhpDocTypesAsCertain: false
     reportUnmatchedIgnoredErrors: false
     ignoreErrors:

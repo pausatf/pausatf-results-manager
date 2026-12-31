@@ -55,7 +55,9 @@ class Webhooks {
     public function __construct() {
         // Register hooks for events
         add_action('pausatf_results_imported', [$this, 'on_results_imported'], 10, 2);
-        add_action('save_post_pausatf_event', [$this, 'on_event_saved'], 10, 3);
+        // Not save_post: it cannot tell a draft being published from an edit, and imports
+        // always publish a draft.
+        add_action('wp_after_insert_post', [$this, 'on_event_saved'], 10, 4);
         add_action('pausatf_new_record', [$this, 'on_new_record'], 10, 2);
         add_action('pausatf_record_approved', [$this, 'on_record_approved'], 10, 3);
         add_action('pausatf_athlete_claimed', [$this, 'on_athlete_claimed'], 10, 2);
@@ -369,13 +371,23 @@ class Webhooks {
         global $wpdb;
 
         $log = $wpdb->get_row($wpdb->prepare(
-            "SELECT l.*, w.url, w.secret FROM {$this->log_table} l
+            "SELECT l.*, w.url, w.secret, w.is_active FROM {$this->log_table} l
              INNER JOIN {$this->table} w ON l.webhook_id = w.id
              WHERE l.id = %d",
             $log_id
         ), ARRAY_A);
 
         if (!$log) {
+            return false;
+        }
+
+        // Deliveries queued or waiting to retry must stop when a webhook is paused.
+        // Uninstall blanks secrets, so a row without one must not send an unsigned payload.
+        if (empty($log['is_active']) || $log['secret'] === '') {
+            $wpdb->update($this->log_table, [
+                'status' => 'failed',
+                'response_body' => 'Webhook is paused.',
+            ], ['id' => $log_id]);
             return false;
         }
 
@@ -465,12 +477,12 @@ class Webhooks {
         ]);
     }
 
-    public function on_event_saved(int $post_id, \WP_Post $post, bool $update): void {
-        if ($post->post_status !== 'publish') {
+    public function on_event_saved(int $post_id, \WP_Post $post, bool $update, ?\WP_Post $before): void {
+        if ($post->post_type !== 'pausatf_event' || $post->post_status !== 'publish') {
             return;
         }
 
-        $event = $update ? 'event.updated' : 'event.created';
+        $event = $before?->post_status === 'publish' ? 'event.updated' : 'event.created';
 
         $this->trigger($event, [
             'event_id' => $post_id,

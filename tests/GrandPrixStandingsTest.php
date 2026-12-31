@@ -30,6 +30,9 @@ final class StandingsWpdbDouble {
     public function get_results(string $sql, $output = null): array {
         return str_contains($sql, 'grand_prix_events') ? $this->events : $this->results;
     }
+    public function query(string $sql): int {
+        return 0;
+    }
     public function delete(string $table, array $where): int {
         return 0;
     }
@@ -141,6 +144,11 @@ class GrandPrixStandingsTest extends TestCase {
 
     public function test_road_series_part_rejects_events_of_the_wrong_length(): void {
         $grand_prix = new \PAUSATF\Results\GrandPrix();
+        // Only the road rule set splits Short and Long series.
+        $this->db->series['ruleset'] = 'pa_xc_2026';
+        self::assertTrue($grand_prix->add_event_to_series(7, 5, ['series_part' => 'short', 'distance_m' => 15000]));
+        $this->db->series['ruleset'] = 'pa_road_2026';
+        self::assertTrue($grand_prix->add_event_to_series(7, 6, ['series_part' => 'short', 'distance_m' => 15000, 'team_only' => true]));
         self::assertFalse($grand_prix->add_event_to_series(7, 3, ['series_part' => 'short', 'distance_m' => 15000]));
         self::assertTrue($grand_prix->add_event_to_series(7, 3, ['series_part' => 'long', 'distance_m' => 15000, 'championship' => true]));
         self::assertSame(1, end($this->db->inserted)['is_championship']);
@@ -211,6 +219,20 @@ class GrandPrixStandingsTest extends TestCase {
 
         foreach (['Races total: 2', 'Minimum races: 0', 'Dropped races: 1', 'Women translated OPEN', 'Place', 'Runner name', 'Starts', 'Score'] as $text) {
             self::assertStringContainsString($text, $html);
+        }
+    }
+
+    public function test_unverified_standings_are_marked_provisional(): void {
+        $this->db->series += ['name' => 'Spring Series', 'season_year' => 2026, 'description' => ''];
+        $this->db->results = [$this->row('Lee Kim', 'F', 1, 1)];
+        $this->standings();
+        self::assertSame(0, $this->db->inserted[0]['verified']);
+
+        $row = $this->db->inserted[0];
+        foreach ([0 => true, 1 => false] as $verified => $provisional) {
+            $this->db->results = [['verified' => $verified] + $row];
+            $html = (new \PAUSATF\Results\GrandPrix())->shortcode_standings(['series' => '7']);
+            self::assertSame($provisional, str_contains($html, '(provisional)'));
         }
     }
 

@@ -388,6 +388,21 @@ final class PublicResultsTest extends TestCase {
         self::assertNull($data['event']);
     }
 
+    public function test_graphql_clamps_page_sizes_and_refuses_disabled_features(): void {
+        require_once __DIR__ . '/fixtures/download-doubles.php';
+        require_once __DIR__ . '/../includes/class-feature-manager.php';
+        require_once __DIR__ . '/../includes/class-graphql-api.php';
+        $graphql = new \PAUSATF\Results\GraphQLAPI();
+        $execute = new \ReflectionMethod($graphql, 'execute_query');
+
+        $data = $execute->invoke($graphql, '{ results(limit: "-1", offset: "-5") { id } }', [])['data'];
+        self::assertSame([1, 2, 3, 4, 5], array_column($data['results'], 'id'));
+
+        $response = $execute->invoke($graphql, '{ grandPrix(slug: "road") { id } }', []);
+        self::assertNull($response['data']['grandPrix']);
+        self::assertCount(1, $response['errors']);
+    }
+
     public function test_short_or_blank_names_do_not_list_every_athlete(): void {
         foreach ([[], ['q' => '   '], ['q' => 'é'], ['club' => ' A '],
             ['q' => "\u{00A0}\u{3000}"], ['club' => "\u{FEFF}A"]] as $params) {

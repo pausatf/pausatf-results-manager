@@ -13,6 +13,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-grand-prix-scoring.php';
+
 /**
  * Certificate and social card generator
  */
@@ -25,7 +27,6 @@ class Certificates {
         'age_group_winner' => 'Age Group Winner',
         'overall_winner' => 'Overall Winner',
         'record_holder' => 'Record Certificate',
-        'pr' => 'Personal Record',
     ];
 
     public function register_hooks(): void {
@@ -56,10 +57,9 @@ class Certificates {
             return false;
         }
 
-        // Unknown templates fall back to the default; the value also keys the
-        // cache filename, so restrict it to the known set.
-        if (!isset(self::TEMPLATES[$template])) {
-            $template = 'finisher';
+        $template = $this->proven_template($result, $template);
+        if ($template === null) {
+            return false;
         }
 
         $version = $this->row_version($result);
@@ -79,6 +79,35 @@ class Certificates {
 
         // Convert to PDF using available library
         return $this->html_to_pdf($html, $filename);
+    }
+
+    /**
+     * The request only names a template; the stored result decides whether it applies.
+     * Anything it does not prove falls back to the finisher certificate, and a result that
+     * is not a finish has none. The value also keys the cache filename.
+     *
+     * @param array<string, mixed> $result
+     */
+    private function proven_template(array $result, string $template): ?string {
+        if (!GrandPrixScoring::is_finisher($result)) {
+            return null;
+        }
+        $proven = match ($template) {
+            'overall_winner' => (int) ($result['place'] ?? 0) === 1,
+            'age_group_winner' => (int) ($result['division_place'] ?? 0) === 1 && (string) ($result['division'] ?? '') !== '',
+            'record_holder' => $this->holds_record((int) $result['id']),
+            default => false,
+        };
+        return $proven ? $template : 'finisher';
+    }
+
+    /** A verified association record set by this performance. */
+    private function holds_record(int $result_id): bool {
+        global $wpdb;
+        return (bool) $wpdb->get_var($wpdb->prepare(
+            "SELECT 1 FROM {$wpdb->prefix}pausatf_records WHERE source_result_id = %d AND verified = 1 LIMIT 1",
+            $result_id
+        ));
     }
 
     /**
@@ -401,8 +430,7 @@ class Certificates {
      */
     private function draw_centered_text($image, string $text, string $font, int $size, $color, int $x, int $y): void {
         if (!file_exists($font)) {
-            // Fallback to built-in font
-            imagestring($image, 5, $x - (strlen($text) * 4), $y, $text, $color);
+            $this->draw_builtin_text($image, $text, $size, $color, $x, $y);
             return;
         }
 
@@ -411,6 +439,31 @@ class Certificates {
         $text_x = $x - ($text_width / 2);
 
         imagettftext($image, $size, 0, (int) $text_x, $y, $color, $font, $text);
+    }
+
+    /**
+     * No TrueType fonts ship with the plugin, and GD's built-in font is 15 pixels high, so
+     * it is drawn once and enlarged toward the requested size, within the card's width.
+     *
+     * @param \GdImage $image
+     * @param int $color
+     */
+    private function draw_builtin_text($image, string $text, int $size, $color, int $x, int $y): void {
+        $width = max(1, imagefontwidth(5) * strlen($text));
+        $height = max(1, imagefontheight(5));
+        $scale = max(1, min((int) round($size / 10), intdiv((int) (imagesx($image) * 0.9), $width)));
+
+        $line = imagecreatetruecolor($width, $height);
+        imagealphablending($line, false);
+        imagesavealpha($line, true);
+        imagefill($line, 0, 0, (int) imagecolorallocatealpha($line, 0, 0, 0, 127));
+        $rgb = imagecolorsforindex($image, $color);
+        imagestring($line, 5, 0, 0, $text, (int) imagecolorallocate($line, $rgb['red'], $rgb['green'], $rgb['blue']));
+
+        // TrueType positions by baseline; match it so the layout holds.
+        imagealphablending($image, true);
+        imagecopyresized($image, $line, $x - intdiv($width * $scale, 2), $y - $height * $scale, 0, 0,
+            $width * $scale, $height * $scale, $width, $height);
     }
 
     /**
@@ -713,11 +766,9 @@ class Certificates {
     public function ajax_generate_certificate(): void {
         $result_id = self::result_id($_GET['result_id'] ?? 0);
         $template = is_string($_GET['template'] ?? null) ? sanitize_key($_GET['template']) : 'finisher';
-        if (!isset(self::TEMPLATES[$template])) {
-            $template = 'finisher';
-        }
         $result = $result_id ? $this->load_result($result_id) : null;
-        if (!$result) {
+        $template = $result ? $this->proven_template($result, $template) : null;
+        if (!$result || $template === null) {
             wp_die(esc_html__('Not found.', 'pausatf-results'), '', ['response' => 404]);
         }
         $version = $this->row_version($result);
@@ -775,7 +826,7 @@ class Certificates {
 
         $result_id = self::result_id($atts['result_id']);
         $result = $result_id ? $this->load_result($result_id) : null;
-        if (!$result) {
+        if (!$result || !GrandPrixScoring::is_finisher($result)) {
             return '';
         }
 

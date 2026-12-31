@@ -22,7 +22,7 @@ It is built for the PAUSATF site and runs next to PAUSATF Site, which owns event
 ## Requirements
 
 - WordPress 6.0 or newer (CI runs 7.2)
-- PHP 8.4 or newer
+- PHP 8.5 or newer
 - MySQL 8.0 or newer (rankings use window functions; CI runs 8.4)
 
 ## Install
@@ -40,8 +40,8 @@ Import a results page from **PAUSATF Results > Import**: enter a URL from `https
 Shortcodes:
 
 ```text
-[pausatf_results event_id="123"]
-[pausatf_results year="2024" division="Open"]
+[pausatf_event_results event_id="123"]
+[pausatf_event_results year="2024" division="Open"]
 [pausatf_athlete name="John Smith"]
 [pausatf_leaderboard division="Masters 40+" year="2024"]
 [pausatf_search]
@@ -79,6 +79,7 @@ Details and the steps to take are in [upgrading.md](docs/upgrading.md).
 | [docs/modules.md](docs/modules.md) | Features, admin screens, importers, parsers |
 | [docs/classification-and-records.md](docs/classification-and-records.md) | Classifications, divisions, sex, placement time, records, with rule cites |
 | [docs/grand-prix.md](docs/grand-prix.md) | Road, cross country and MUT standings, hooks, open questions |
+| [docs/domain-checks/](docs/domain-checks/) | Rule data checked against PA and USATF sources, with open questions |
 | [docs/age-grading.md](docs/age-grading.md) | Factor table format, import, why rankings stay off |
 | [docs/athlete-identity.md](docs/athlete-identity.md) | How a printed name becomes an identity key |
 | [docs/sanctions-retirement.md](docs/sanctions-retirement.md) | Exporting or removing old sanction data |

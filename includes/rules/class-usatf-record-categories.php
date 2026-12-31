@@ -13,6 +13,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-usatf-competition-rules.php';
+
 /**
  * USATF Record Categories - defines what records can be set
  */
@@ -27,6 +29,16 @@ class USATFRecordCategories {
         'meet' => 'Meet Record',
         'facility' => 'Facility Record',
         'club' => 'Club Record',
+    ];
+
+    /** Rule 261.1 (p. 153): the six categories of national records. */
+    public const NATIONAL_CATEGORIES = [
+        'american' => 'American',
+        'american_u20' => 'American U20',
+        'american_masters' => 'American Masters',
+        'all_comers' => 'All-Comers',
+        'masters_all_comers' => 'Masters All-Comers',
+        'american_youth' => 'American Youth Athletics',
     ];
 
     /**
@@ -95,12 +107,16 @@ class USATFRecordCategories {
     ];
 
     /**
-     * Road running events
+     * Road events: every distance and time in Rule 267 (p. 164), plus distances
+     * RM already kept for association records. The time events measure distance.
      */
     public const ROAD_EVENTS = [
+        'Road Mile' => ['distance' => 1, 'unit' => 'mi'],
+        '4 Miles' => ['distance' => 4, 'unit' => 'mi'],
         '5K' => ['distance' => 5, 'unit' => 'km'],
         '8K' => ['distance' => 8, 'unit' => 'km'],
         '10K' => ['distance' => 10, 'unit' => 'km'],
+        '12K' => ['distance' => 12, 'unit' => 'km'],
         '15K' => ['distance' => 15, 'unit' => 'km'],
         '10 Miles' => ['distance' => 10, 'unit' => 'mi'],
         '20K' => ['distance' => 20, 'unit' => 'km'],
@@ -109,9 +125,15 @@ class USATFRecordCategories {
         '30K' => ['distance' => 30, 'unit' => 'km'],
         'Marathon' => ['distance' => 42.195, 'unit' => 'km'],
         '50K' => ['distance' => 50, 'unit' => 'km'],
-        '100K' => ['distance' => 100, 'unit' => 'km'],
         '50 Miles' => ['distance' => 50, 'unit' => 'mi'],
+        '100K' => ['distance' => 100, 'unit' => 'km'],
         '100 Miles' => ['distance' => 100, 'unit' => 'mi'],
+        '200K' => ['distance' => 200, 'unit' => 'km'],
+        '1000 Miles' => ['distance' => 1000, 'unit' => 'mi'],
+        '12 Hours' => ['distance' => 12, 'unit' => 'h', 'higher_better' => true],
+        '24 Hours' => ['distance' => 24, 'unit' => 'h', 'higher_better' => true],
+        '48 Hours' => ['distance' => 48, 'unit' => 'h', 'higher_better' => true],
+        '144 Hours' => ['distance' => 144, 'unit' => 'h', 'higher_better' => true],
     ];
 
     /**
@@ -212,15 +234,12 @@ class USATFRecordCategories {
     }
 
     /**
-     * Check if event requires wind reading for records
+     * Whether a record needs a wind reading: Rule 262.4(a) (p. 155) covers outdoor races up
+     * to and including 200 m and 200 m hurdles, long jump and triple jump.
      */
-    public static function requires_wind_reading(string $event): bool {
-        $wind_affected = [
-            '100m', '200m', '100m Hurdles', '110m Hurdles',
-            'Long Jump', 'Triple Jump',
-        ];
-
-        return in_array($event, $wind_affected);
+    public static function requires_wind_reading(string $event, string $venue_type = 'outdoor'): bool {
+        return $venue_type === 'outdoor'
+            && isset(USATFCompetitionRules::get_wind_rules($event, (int) gmdate('Y'))['max_legal']);
     }
 
     /**
@@ -336,8 +355,16 @@ class USATFRecordCategories {
     /**
      * Get hurdle specifications by age/gender
      */
-    public static function get_hurdle_specs(string $event, int $age, string $gender): ?array {
+    public static function get_hurdle_specs(string $event, int $age, string $gender, bool $masters_competition = false): ?array {
         $gender = strtoupper($gender);
+
+        // Rule 332.2(i) (p. 194-195): in masters competition men 25 to 49 use these heights.
+        if ($masters_competition && $gender === 'M' && $age >= 25 && $age <= 49) {
+            $height = ['60m Hurdles' => 0.991, '110m Hurdles' => 0.991, '400m Hurdles' => 0.914][$event] ?? null;
+            if ($height !== null) {
+                return ['height' => $height];
+            }
+        }
 
         // Heights in meters
         $specs = [

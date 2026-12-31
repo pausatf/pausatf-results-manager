@@ -166,7 +166,10 @@ class AdminSettings {
         ];
         $enabled = FeatureManager::get_all_states();
         $groups = [];
-        foreach (['runsignup_integration', 'athlinks_integration', 'usatf_verification', 'strava_sync'] as $id) {
+        // Only Strava runs by itself. The others wait for site code to call them, and a site
+        // that does adds them here to get their key fields.
+        $providers = (array) apply_filters('pausatf_results_integration_settings', ['strava_sync']);
+        foreach (array_intersect(['runsignup_integration', 'athlinks_integration', 'usatf_verification', 'strava_sync'], $providers) as $id) {
             $feature = FeatureManager::get_feature($id);
             if ($feature && !empty($enabled[$id])) {
                 $groups[$id] = [
@@ -402,17 +405,35 @@ class AdminSettings {
 
         if (class_exists('PAUSATF\\Results\\RecordsDatabase')) {
             $records_db = new \PAUSATF\Results\RecordsDatabase();
-            $records = $records_db->scan_for_records((int) date('Y'));
-            wp_send_json_success([
-                'message' => sprintf(
-                    /* translators: %d is the number of potential new records found. */
-                    __('Found %d potential new records. Review them in the Records section.', 'pausatf-results'),
-                    count($records)
-                ),
-            ]);
+            $records = $records_db->scan_all_for_records();
+            wp_send_json_success(['message' => self::records_scan_message($records)]);
         } else {
             wp_send_json_error(__('RecordsDatabase class not found.', 'pausatf-results'));
         }
+    }
+
+    /**
+     * The scan saves nothing and there is no review screen, so the message carries the finds.
+     *
+     * @param list<array<string, mixed>> $records
+     */
+    private static function records_scan_message(array $records): string {
+        $message = sprintf(
+            /* translators: %d is the number of potential new records found. */
+            __('Found %d potential records. Nothing was saved.', 'pausatf-results'),
+            count($records)
+        );
+        foreach (array_slice($records, 0, 25) as $record) {
+            $message .= sprintf(
+                ' %s %s: %s, %s (%s).',
+                $record['event_distance'],
+                $record['check']['division_code'],
+                $record['result']['athlete_name'],
+                $record['result']['time_display'],
+                $record['competition']
+            );
+        }
+        return $message;
     }
 
     /**
@@ -533,7 +554,7 @@ class AdminSettings {
     ];
 
     /** Transients RM sets (USATF membership lookups, certificate rate limits). PAUSATF Site also uses pausatf_ transients. */
-    public const TRANSIENT_PREFIXES = ['pausatf_usatf_', 'pausatf_cert_gen_'];
+    public const TRANSIENT_PREFIXES = ['pausatf_usatf_', 'pausatf_cert_gen_', 'pausatf_rate_'];
 
     public static function ajax_delete_all(): void {
         self::verify_nonce();

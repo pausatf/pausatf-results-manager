@@ -1,12 +1,12 @@
 <?php
 /**
- * Athlete Result Model - PHP 8.4 Modern Implementation
+ * Athlete Result Model
  *
  * Represents a single race result with Property Hooks and Asymmetric Visibility.
  *
  * @package PAUSATF\Results\Models
  * @since 3.0.0
- * @requires PHP 8.4
+ * @requires PHP 8.5
  */
 
 declare(strict_types=1);

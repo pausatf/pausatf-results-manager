@@ -76,6 +76,9 @@ if ($action === 'pausatf_batch_import') {
         $message_type = 'info';
     } elseif (wp_schedule_single_event(time(), 'pausatf_batch_import', [$year])
         && wp_get_scheduled_event('pausatf_batch_import', [$year])) {
+        if (class_exists(\PAUSATF\Results\SyncScheduler::class)) {
+            \PAUSATF\Results\SyncScheduler::forget_failures($year);
+        }
         /* translators: %d: Competition year. */
         $message = sprintf(__('Batch import queued for year %d. Check import history for progress.', 'pausatf-results'), $year);
         $message_type = 'info';

@@ -81,7 +81,6 @@ class FeatureManager {
                 'includes/rules/class-usatf-record-categories.php',
                 'includes/rules/class-usatf-competition-rules.php',
                 'includes/rules/class-usatf-championship-rules.php',
-                'includes/rules/class-usatf-event-standards.php',
             ],
         ]);
 
@@ -145,7 +144,7 @@ class FeatureManager {
 
         self::register_feature('certificates', [
             'name' => __('Certificates & Social Sharing', 'pausatf-results'),
-            'description' => __('Generate PDF certificates and social media share cards for results.', 'pausatf-results'),
+            'description' => __('Printable certificates (PDF when mPDF is installed, otherwise HTML) and social media share cards.', 'pausatf-results'),
             'category' => 'athlete',
             'default' => true,
             'toggleable' => true,
@@ -171,7 +170,7 @@ class FeatureManager {
             'name' => __('Performance Tracker', 'pausatf-results'),
             'description' => __('Track athlete performance trends and personal records over time.', 'pausatf-results'),
             'category' => 'analytics',
-            'default' => true,
+            'default' => false,
             'toggleable' => true,
             'icon' => 'dashicons-chart-area',
             'files' => ['includes/class-performance-tracker.php'],
@@ -236,7 +235,7 @@ class FeatureManager {
             'name' => __('RunSignUp Integration', 'pausatf-results'),
             'description' => __('Sync events and results from RunSignUp race management platform.', 'pausatf-results'),
             'category' => 'integration',
-            'default' => true,
+            'default' => false,
             'toggleable' => true,
             'icon' => 'dashicons-migrate',
             'files' => ['includes/integrations/class-runsignup-integration.php'],
@@ -269,7 +268,7 @@ class FeatureManager {
             'name' => __('Timing Systems Import', 'pausatf-results'),
             'description' => __('Import results from ChronoTrack, MYLAPS and Webscorer.', 'pausatf-results'),
             'category' => 'integration',
-            'default' => true,
+            'default' => false,
             'toggleable' => true,
             'icon' => 'dashicons-performance',
             'files' => ['includes/integrations/class-timing-systems.php'],
@@ -290,7 +289,7 @@ class FeatureManager {
             'name' => __('UltraSignup Import', 'pausatf-results'),
             'description' => __('Import ultra and trail race results from UltraSignup.', 'pausatf-results'),
             'category' => 'integration',
-            'default' => true,
+            'default' => false,
             'toggleable' => true,
             'icon' => 'dashicons-palmtree',
             'files' => ['includes/integrations/class-ultrasignup-import.php'],

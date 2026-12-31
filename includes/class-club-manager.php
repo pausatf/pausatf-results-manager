@@ -11,6 +11,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-grand-prix-scoring.php';
+
 /**
  * Manages club profiles, rosters, and team standings
  */
@@ -270,7 +272,7 @@ class ClubManager {
         $table = $wpdb->prefix . 'pausatf_results';
 
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT id, athlete_id, athlete_name, place, sex, athlete_age, division, club
+            "SELECT id, athlete_id, athlete_name, place, sex, athlete_age, division, club, time_display
              FROM {$table}
              WHERE event_id = %d AND place IS NOT NULL AND place > 0
              ORDER BY place ASC",
@@ -282,7 +284,7 @@ class ClubManager {
         foreach ($rows ?: [] as $row) {
             $sex = $row['sex'] ?? null;
             $division = XCTeamScoring::team_division($row);
-            if (($sex !== 'M' && $sex !== 'F') || $division === null) {
+            if (($sex !== 'M' && $sex !== 'F') || $division === null || !GrandPrixScoring::is_finisher($row)) {
                 continue;
             }
             $check = GPEligibility::check($row);
@@ -312,6 +314,7 @@ class ClubManager {
                         'total_score' => $team['score'],
                         'team_points' => $team['points'],
                         'complete' => $team['complete'],
+                        'b_team' => $team['b_team'],
                         'finishers' => count($team['scorers']),
                         'best_finish' => (int) ($scorers[0]['place'] ?? 0),
                         'top_runners' => implode(', ', array_column($scorers, 'athlete_name')),

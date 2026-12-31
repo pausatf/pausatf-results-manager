@@ -26,26 +26,39 @@ class USATFCompetitionRules {
      */
     public const ROAD_RECORD_MAX_DROP_PER_KM = 1.0;
     public const ROAD_RECORD_MAX_SEPARATION = 0.5;
-    // The same limit as a whole percentage; PHP 8.4 does not allow casts in constant expressions.
+    // The same limit as a whole percentage.
     public const ROAD_RECORD_MAX_SEPARATION_PERCENT = 50;
 
     /**
-     * Wind rules per USATF Rule 184
+     * Record wind limit, Rule 262.4(a) (p. 155): a reading over 2.0 m/s is not accepted, so
+     * exactly 2.0 is. Outdoors only. Combined events use the average wind (262.4(b)).
      */
     private const WIND_RULES = [
         'max_legal_speed' => 2.0, // m/s for records
         'affected_events' => [
+            '60m' => ['max_wind' => 2.0],
             '100m' => ['max_wind' => 2.0],
             '200m' => ['max_wind' => 2.0],
+            '60m Hurdles' => ['max_wind' => 2.0],
+            '80m Hurdles' => ['max_wind' => 2.0],
             '100m Hurdles' => ['max_wind' => 2.0],
             '110m Hurdles' => ['max_wind' => 2.0],
+            '200m Hurdles' => ['max_wind' => 2.0],
             'Long Jump' => ['max_wind' => 2.0],
             'Triple Jump' => ['max_wind' => 2.0],
         ],
+        // Rule 163.10 (p. 70-71), in seconds. Sprints and hurdles count from the flash of the
+        // starting device; the 200 m events from when the first runner enters the straight;
+        // the jumps from the 40 m (long) or 35 m (triple) mark on the runway.
         'measurement_period' => [
-            '100m' => 10, // seconds from gun
+            '100m' => 10,
+            '80m Hurdles' => 10,
             '100m Hurdles' => 13,
             '110m Hurdles' => 13,
+            '200m' => 10,
+            '200m Hurdles' => 10,
+            'Long Jump' => 5,
+            'Triple Jump' => 5,
         ],
     ];
 
@@ -54,24 +67,24 @@ class USATFCompetitionRules {
      */
     private const TIMING_RULES = [
         'fully_automatic' => [
-            'required_for' => ['records', 'championships'],
+            // Rule 263.5 (p. 157): records up to 880 yards need it; longer ones allow hand times.
+            'required_for' => ['records_up_to_880_yards', 'championships'],
             'precision' => 0.001, // seconds (thousandths)
             'rounding' => 'up_to_hundredth',
         ],
         'hand_timing' => [
-            'allowed_for' => ['club_meets', 'small_meets'],
+            'allowed_for' => ['club_meets', 'small_meets', 'records_beyond_880_yards'],
             'precision' => 0.1, // seconds (tenths)
-            'conversion_to_fat' => 0.24, // add for 100m-400m comparison
         ],
-        // 2026 USATF Competition Rules, Rule 165.16 (p. 72-76): the Games Committee states
-        // gun, net or a combination in the entry materials. RM uses gun time when nothing
-        // is stated; that fallback is RM's choice, not a rule.
-        // Record claims use gun time except Masters records (265.8). See PlacementTime.
+        // 2026 USATF Competition Rules, Rule 165.16 (p. 76): the Games Committee states
+        // gun, net or a combination in the entry materials for masters LDR championships and
+        // non-championship road races. RM uses gun time when nothing is stated; that fallback
+        // is RM's choice, not a rule. Record claims submit gun time except under 265.8.
         'road_racing' => [
             'placement_basis' => ['gun', 'net', 'combination'],
             'default_basis' => 'gun',
             'records' => 'gun_time_except_masters',
-            'precision' => 1, // seconds, rounded up (165.11(c))
+            'precision' => 1, // seconds, rounded up (165.7(a))
         ],
     ];
 
@@ -132,22 +145,6 @@ class USATFCompetitionRules {
     }
 
     /**
-     * Convert hand time to FAT equivalent
-     */
-    public static function hand_to_fat(float $hand_time, string $event): float {
-        $conversion = self::TIMING_RULES['hand_timing']['conversion_to_fat'];
-
-        // Only applies to sprints (100m-400m)
-        $sprint_events = ['100m', '200m', '400m', '100m Hurdles', '110m Hurdles', '400m Hurdles'];
-
-        if (in_array($event, $sprint_events)) {
-            return $hand_time + $conversion;
-        }
-
-        return $hand_time;
-    }
-
-    /**
      * Get false start rules for year
      */
     public static function get_false_start_rules(int $year): array {
@@ -173,7 +170,10 @@ class USATFCompetitionRules {
         return [
             'course_measurement' => [
                 'method' => 'calibrated_bicycle',
-                'tolerance' => 0.001, // 0.1% short allowed, must not be long
+                // Rule 240.3(a) (p. 143): 1/1000 of the distance is added when measuring,
+                // and a course must never be short of the stated distance.
+                'added_length' => 0.001,
+                'may_be_short' => false,
             ],
             'record_eligibility' => [
                 'point_to_point' => true,

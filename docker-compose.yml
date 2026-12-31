@@ -1,7 +1,7 @@
 services:
   # WordPress with our plugin for E2E testing
   wordpress:
-    image: wordpress:${WP_VERSION:-7.2}-php8.4-apache
+    image: ${WP_IMAGE:-wordpress:7.2-php8.5-apache@sha256:3c32072a5633d6bb7ecaa3ed81f55c340c591523ea72622e53a1c8ab9b4f0f07}
     depends_on:
       db:
         condition: service_healthy
@@ -52,7 +52,7 @@ services:
 
   # WordPress CLI for setup and testing commands
   wp-cli:
-    image: wordpress:cli-php8.4
+    image: wordpress:cli-php8.5@sha256:dad6b68666e92fc17b28ea4ac87f5385f60c9a5904e79c8f5340e1051145755f
     # Match www-data in the Debian-based wordpress image (33); the Alpine CLI
     # image defaults to 82 and cannot write wp-config.php in the shared volume.
     user: "33:33"

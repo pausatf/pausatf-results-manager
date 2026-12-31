@@ -37,6 +37,7 @@ class CSVImporter {
         'sex' => ['sex', 'gender', 'm/f', 'mf'],
         'pace' => ['pace', 'avg pace', 'min/mile', 'min/mi'],
         'points' => ['points', 'pts', 'score'],
+        'distance_covered_m' => ['distance covered m', 'distance covered meters', 'distance covered metres'],
     ];
 
     /** @return array{success:false,error:string,imported:int,errors:list<string>,event_id:int} */
@@ -428,6 +429,11 @@ class CSVImporter {
                     throw $this->invalid_row($number);
                 }
                 $result[$field] = (int) $value;
+            } elseif ($field === 'distance_covered_m') {
+                if (!preg_match('/^(?:\d{1,7}|\d{1,3}(?:,\d{3})+)$/D', $value) || (int) str_replace(',', '', $value) < 1) {
+                    throw $this->invalid_row($number);
+                }
+                $result[$field] = (int) str_replace(',', '', $value);
             } elseif ($field === 'points') {
                 if (!preg_match('/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/D', $value)) {
                     throw $this->invalid_row($number);

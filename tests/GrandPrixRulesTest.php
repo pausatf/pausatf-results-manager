@@ -93,6 +93,17 @@ class GrandPrixRulesTest extends TestCase {
         }
     }
 
+    public function test_non_finishers_score_nothing_as_individuals_or_team_runners(): void {
+        $results = [self::row(1, 'P1', 25, 1, ['club' => 'Trail Club', 'time_seconds' => 1000])];
+        // Unplaced rows without a time, and a numbered DNF as fixed-width pages print it.
+        $results[] = self::row(1, 'Stopped', 25, 0, ['club' => 'Trail Club', 'time_seconds' => null]);
+        $results[] = self::row(1, 'Numbered', 25, 2, ['club' => 'Trail Club', 'time_display' => 'DNF']);
+        foreach ([GrandPrixRules::ROAD, GrandPrixRules::XC] as $ruleset) {
+            $rows = GrandPrixStandings::compute(GrandPrixRules::get($ruleset), self::events(1), $results, 2026);
+            self::assertSame(['P1'], array_values(array_unique(array_column($rows, 'name'))));
+        }
+    }
+
     public function test_scoring_value_multiplies_points_and_unknown_membership_is_unverified(): void {
         $rows = GrandPrixStandings::compute(GrandPrixRules::get(GrandPrixRules::ROAD),
             self::events(1, [1 => ['multiplier' => 1.5]]), [self::row(1, 'P1', 25, 1)], 2026);

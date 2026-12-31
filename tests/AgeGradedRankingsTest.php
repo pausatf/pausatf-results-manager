@@ -29,6 +29,7 @@ class AgeGradedRankingsTest extends TestCase {
 
     protected function setUp(): void {
         AgeGrading::clear_cache();
+        $GLOBALS['pausatf_test_options']['pausatf_results_rankings_schema'] = 1;
         $this->previous_wpdb = $GLOBALS['wpdb'] ?? null;
         $GLOBALS['wpdb'] = new class {
             public string $prefix = 'wp_';

@@ -17,6 +17,9 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-public-results.php';
+require_once __DIR__ . '/rules/class-usatf-record-categories.php';
+
 /**
  * Records Database - Manages association records
  */
@@ -257,7 +260,7 @@ class RecordsDatabase {
         $division_code = $division['code'];
 
         // Check wind for wind-affected events
-        if (USATFRecordCategories::requires_wind_reading($event)) {
+        if (USATFRecordCategories::requires_wind_reading($event, $venue_type)) {
             if ($wind === null) {
                 return ['is_record' => false, 'reason' => 'Wind reading required'];
             }
@@ -296,11 +299,11 @@ class RecordsDatabase {
             return true;
         }
 
-        // Field events (higher is better)
+        // Field events and timed road events (higher is better)
         $field_events = ['High Jump', 'Pole Vault', 'Long Jump', 'Triple Jump',
                          'Shot Put', 'Discus', 'Hammer', 'Javelin', 'Weight Throw'];
 
-        if (in_array($event, $field_events)) {
+        if (in_array($event, $field_events) || !empty(USATFRecordCategories::ROAD_EVENTS[$event]['higher_better'])) {
             return $new > $current;
         }
 
@@ -581,6 +584,36 @@ class RecordsDatabase {
     }
 
     /**
+     * Potential records across every public event: the best qualifying performance for each
+     * event, division, sex and venue. Nothing is stored.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function scan_all_for_records(): array {
+        global $wpdb;
+        $event_ids = $wpdb->get_col(
+            "SELECT DISTINCT r.event_id FROM {$wpdb->prefix}pausatf_results r " . PublicResults::event_join()
+        );
+
+        $best = [];
+        foreach ($event_ids as $event_id) {
+            foreach ($this->scan_for_records((int) $event_id) as $candidate) {
+                $check = $candidate['check'];
+                $key = implode('|', [$check['event'], $check['division_code'], self::infer_gender($candidate['result']), $candidate['venue_type']]);
+                if (!isset($best[$key]) || $this->is_better_performance(
+                    $check['event'],
+                    (float) $check['new_performance'],
+                    (float) $best[$key]['check']['new_performance']
+                )) {
+                    $best[$key] = $candidate;
+                }
+            }
+        }
+
+        return array_values($best);
+    }
+
+    /**
      * Determine venue type from event types
      */
     private function determine_venue_type(array $event_types): string {
@@ -630,11 +663,12 @@ class RecordsDatabase {
     private function get_event_distance(int $event_id): ?string {
         $title = strtolower(get_the_title($event_id));
 
-        // Common distance patterns
+        // Whole tokens only, so "15K" is not "5K" and a 4x100m relay is not the 100m.
         $patterns = [
-            '5k' => '5K',
-            '10k' => '10K',
-            'half marathon' => 'Half Marathon',
+            '5 ?km?' => '5K',
+            '10 ?km?' => '10K',
+            '15 ?km?' => '15K',
+            'half[ -]?marathon' => 'Half Marathon',
             'marathon' => 'Marathon',
             '100m' => '100m',
             '200m' => '200m',
@@ -647,7 +681,7 @@ class RecordsDatabase {
         ];
 
         foreach ($patterns as $pattern => $distance) {
-            if (strpos($title, $pattern) !== false) {
+            if (preg_match('/(?<![a-z0-9.,])' . $pattern . '(?![a-z0-9])/', $title) === 1) {
                 return $distance;
             }
         }

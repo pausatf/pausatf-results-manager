@@ -10,7 +10,7 @@ Every interface Results Manager (RM) exposes, as of version 2.5.2 (see [CHANGELO
 | Post type `pausatf_athlete` | RM | Slug `athletes`; supports title, thumbnail and custom fields. |
 | Post type `pausatf_club` | PAUSATF Membership | Club profiles read published directory entries. The standalone `ClubManager::register_post_type()` method skips registration when another plugin owns the type. |
 | Post type `pausatf_claim` | Athlete Self-Claim feature | Private, shown under the **PAUSATF Results** menu. |
-| Taxonomies | RM | `pausatf_event_type`, `pausatf_season`, `pausatf_discipline` and `pausatf_series` on events; `pausatf_division` on events and athletes; `pausatf_region` only with explicit standalone club registration. |
+| Taxonomies | RM, except where noted | `pausatf_event_type`, `pausatf_season`, `pausatf_discipline` and `pausatf_series` on events (PAUSATF Site owns the last two when it has registered them, and RM only attaches its events); `pausatf_division` on events and athletes; `pausatf_region` only with explicit standalone club registration. |
 
 ### Event meta
 
@@ -61,13 +61,15 @@ Core tables are created on activation and upgraded on `admin_init` (see [upgradi
 | `pausatf_auto_create_athletes`, `pausatf_min_events_for_athlete` | The first flag is retained for compatibility. Results Manager creates missing profiles through Tools. The bulk minimum is 1 to 20 events and defaults to 3. |
 | `pausatf_results_version` | Installed plugin version, used to trigger the schema upgrade. |
 | `pausatf_results_schema` | Results schema revision (1 adds `sex_listed`). |
-| `pausatf_results_gp_schema` | Grand Prix schema revision (2 adds `ruleset` and drops the name key). |
+| `pausatf_results_gp_schema` | Grand Prix schema revision (2 adds `ruleset` and drops the name key; 3 adds `scheduled_races`, `team_only` and `is_duration`). |
 | `pausatf_results_age_grading_table` | The imported age-grading table. Not autoloaded. |
+| `pausatf_results_rankings_schema` | Rankings schema revision (1 adds `athlete_key`). |
+| `pausatf_results_sync_failures` | Retry times for pages that failed to import. Not autoloaded. |
 | `pausatf_results_event_type_owner` | `pausatf-site` or `pausatf-results`. |
 | Integration credentials | `pausatf_runsignup_api_key` and `_api_secret`, `pausatf_athlinks_api_key`, `pausatf_usatf_api_key` and `_api_secret`, `pausatf_strava_client_id` and `_client_secret`, `pausatf_garmin_consumer_key` and `_consumer_secret`, `pausatf_chronotrack_api_key`, `pausatf_mylaps_api_key`, `pausatf_webscorer_api_key`, `pausatf_racetab_api_key`. Uninstall deletes all of them. |
 | `pausatf_sanctions_notification_email` | Retired. Uninstall deletes it. |
 
-Uninstall removes the options listed in `uninstall.php` and the user meta holding Strava and Garmin tokens, and leaves every table and the schema options. See [upgrading.md](upgrading.md#uninstalling).
+Uninstall removes the options listed in `uninstall.php`, user tokens, athlete claims and the race director role and capability. It keeps every table and blanks webhook secrets. See [upgrading.md](upgrading.md#uninstalling).
 
 ## Capabilities
 
@@ -202,7 +204,7 @@ If an import fails, inspect `error` and the returned `event_id` when present. Th
 
 ### Athlinks history
 
-Enable `athlinks_integration` and enter the API key under **Settings > Integrations**. The integration uses the existing v1 client. Confirm access and response fields with the provider before enabling scheduled imports. Call it from trusted code that checks permission to manage the athlete and publish results.
+Enable `athlinks_integration`, add it to the `pausatf_results_integration_settings` filter ([modules](modules.md)) and enter the API key under **Settings > Integrations**. The integration uses the existing v1 client. Confirm access and response fields with the provider before enabling scheduled imports. Call it from trusted code that checks permission to manage the athlete and publish results.
 
 1. Match a published `pausatf_athlete` to the correct profile. `link_athlete($athlete_id, $athlinks_id)` verifies the profile ID before saving. A profile already linked to another athlete requires review.
 2. Call `sync_athlete_results($athlete_id, $athlinks_id)`. The client checks pages of 100 before importing, with a limit of 100,000 results. Overlapping pages, contradictory totals and invalid times stop the sync. The competition day follows the supplied race date. The event's placement setting selects gun or chip time. An explicit nonfinish carries no scoring time.
@@ -213,7 +215,7 @@ Only one history can write at a time. The importer scans legacy Athlinks records
 
 ### RunSignup imports
 
-Use `RunSignUpIntegration` from a trusted job or from code that checks who can create and publish events. Enable `runsignup_integration` and configure the key and secret in **Settings > Integrations**. Existing keys use the legacy format. For a [v2 API key](https://runsignup.com/API/ApiKeys), set the PHP constant `PAUSATF_RUNSIGNUP_V2` to `true`. Load any secrets from the site's secret store.
+Use `RunSignUpIntegration` from a trusted job or from code that checks who can create and publish events. Enable `runsignup_integration`, add it to the `pausatf_results_integration_settings` filter ([modules](modules.md)) and configure the key and secret in **Settings > Integrations**. Existing keys use the legacy format. For a [v2 API key](https://runsignup.com/API/ApiKeys), set the PHP constant `PAUSATF_RUNSIGNUP_V2` to `true`. Load any secrets from the site's secret store.
 
 RunSignup has [announced a caller registration requirement](https://runsignup.com/API/ChangeLog) for January 1, 2027 or later. Supply the caller token and password together through `PAUSATF_RUNSIGNUP_API_REG` and `PAUSATF_RUNSIGNUP_API_REG_SECRET`. Caller registration is separate from race access. Check [access to historical results](https://runsignup.com/API/race/:race_id/results/get-results/GET) before importing races over a year old.
 
@@ -261,9 +263,9 @@ Pass a literal directory path to `ResultsImporter::import_from_directory()`. The
 
 | Endpoint | Feature | Notes |
 | --- | --- | --- |
-| `/pausatf-graphql` (rewrite rule) | GraphQL API (off by default) | Reads the query and variables from a JSON request body. Sends `Access-Control-Allow-Origin: *`. Queries: `events`, `event`, `athletes`, `athlete`, `results`, `records`, `rankings` and `grandPrix`. No mutations. The endpoint applies no authentication. |
+| `/pausatf-graphql` (rewrite rule) | GraphQL API (off by default) | Reads the query and variables from a JSON request body. Sends `Access-Control-Allow-Origin: *`. Queries: `events`, `event`, `athletes`, `athlete`, `results`, `records`, `rankings` and `grandPrix`. No mutations. The endpoint applies no authentication. Page sizes are capped (events and athletes 100, rankings 200, results, records and standings 500) and request bodies at 16 KB. Anonymous callers get 60 requests a minute per address. `records`, `rankings` and `grandPrix` return null with an error while their feature is off. |
 | `/rdf/events`, `/rdf/athletes`, `/rdf/results`, each with `/{id}`, plus `/rdf/ontology` and `/rdf/void` | RDF and Linked Data (off by default) | Content-negotiated RDF. |
-| `/sparql` | RDF and Linked Data | SELECT, CONSTRUCT, ASK and DESCRIBE, with a 10,000 row limit. |
+| `/sparql` | RDF and Linked Data | SELECT, CONSTRUCT, ASK and DESCRIBE, with a 10,000 row limit. A query fails, rather than returning part of an answer, when it is over 4 KB, has more than 20 triple patterns, matches more than 20,000 intermediate bindings or runs over 10 seconds, or when more than 20,000 results or 2,000 events or athletes are public. Anonymous callers get 30 requests a minute per address. |
 | `admin-post.php?action=pausatf_archive_context` | Bundled archive | Administrator form handler. |
 
 The front-controller paths `/pausatf-graphql`, `/rdf/...` and `/sparql` allow requests from any origin and do not send `Access-Control-Allow-Credentials`. GraphQL also allows the `Authorization` request header, but does not authenticate it. RDF and SPARQL expose published, password-free event and athlete data and public result fields. GraphQL exposes the documented read-only fields; its event, athlete and result resolvers apply public visibility checks. Keep account-specific and private data out of these responses. GraphQL has no mutations. The corresponding REST routes under `/wp-json/pausatf/v1/` use WordPress REST CORS handling.
@@ -296,7 +298,8 @@ Run `php tests/performance/live-event-counts.php` with PDO SQLite to compare 100
 
 | Shortcode | Attributes (defaults) | Source |
 | --- | --- | --- |
-| `[pausatf_results]` | `event_id`, `year`, `type`, `division`, `limit` (100) | Core |
+| `[pausatf_event_results]` | `event_id`, `year`, `type`, `division`, `limit` (100) | Core |
+| `[pausatf_results]` | Same as `[pausatf_event_results]` | Alias, registered only when no other plugin has the tag. With PAUSATF Site's Results Library active the tag is the site's, so use `[pausatf_event_results]` for RM's tables. |
 | `[pausatf_athlete]` | `id`, `name`, `per_page` | Core. History shows 50 results per page by default, up to 500. |
 | `[pausatf_leaderboard]` | `division`, `year`, `limit` (25) | Core |
 | `[pausatf_search]` | none | Core. The GET form accepts `athlete_search` (including single-character names), `club_search` and `athlete_page`. It shows 20 results per page and keeps the WordPress post page separate from the search page. Enter up to 255 characters for the athlete and 100 for the club. A club-only search requires at least two characters. With REST and JavaScript enabled, typing at least two characters offers name suggestions filtered by the current club. |
@@ -304,10 +307,10 @@ Run `php tests/performance/live-event-counts.php` with PDO SQLite to compare 100
 | `[pausatf_upcoming]`, `[pausatf_recent_results]` | `limit` (5), `type` | Core |
 | `[pausatf_club_profile]` | `id`, `name` | Requires Club Manager. Use a published club ID or its exact title. Shows the ten most active athletes by number of public events. Groups by printed name and athlete ID. Where two directory titles differ only by case or accents under the database collation, only an exact spelling links results to either club. Other clubs retain the existing collation match. |
 | `[pausatf_embed]` | `event_id`, `type` (`results`), `width` (100%), `height` (400), `theme` (`light`) | Core |
-| `[pausatf_grand_prix]` | `series`, `year`, `division`, `gender`, `type`, `limit` | Grand Prix |
+| `[pausatf_grand_prix]` | `series`, `year` (latest season with that series), `division`, `gender`, `type`, `limit` | Grand Prix |
 | `[pausatf_athlete_dashboard]` | none | Athlete Dashboard |
 | `[pausatf_my_results]`, `[pausatf_claim_form]` | none | Athlete Self-Claim |
-| `[pausatf_certificate_download]` | `result_id`, `template` (`finisher`), `text` | Certificates |
+| `[pausatf_certificate_download]` | `result_id`, `template` (`finisher`), `text` | Certificates. `overall_winner` needs overall place 1, `age_group_winner` division place 1, and `record_holder` a verified record linked to the result. Any other request gets the finisher certificate. Results that are not finishes have none. |
 | `[pausatf_share_result]` | `result_id` | Certificates |
 | `[pausatf_rd_portal]` | none | Race Director Portal |
 | `[pausatf_archive_release]` | `id` | Bundled archive |
@@ -319,14 +322,17 @@ Run `php tests/performance/live-event-counts.php` with PDO SQLite to compare 100
 | --- | --- |
 | `wp pausatf-results age-grading import <file>` | Validate and store an age-grading table. See [age-grading.md](age-grading.md). |
 | `wp pausatf-results age-grading status` | Show the loaded edition. |
+| `wp pausatf-results grand-prix create\|add-event\|calculate` | Set up and score a Grand Prix season. Needs the Grand Prix feature. See [grand-prix.md](grand-prix.md). |
 | `wp pausatf-results archive install\|stage\|inspect\|review\|publish\|withdraw` | The bundled archive workflow. Needs `--user=<admin>`. Not registered while PAUSATF Site's Archive is active. See [archive-context.md](archive-context.md). |
 | `wp --require=tools/import-2026-calendar-events.php pausatf import-2026-calendars` | Imports the 2026 MUT and XC schedule sources as published events through `CanonicalEventService`. The command lives in `tools/import-2026-calendar-events.php`, which the plugin does not load itself. |
 
-RM has no CLI command for Grand Prix, sanctions export or rankings. The sanctions export uses plain `wp db` commands; see [sanctions-retirement.md](sanctions-retirement.md).
+RM has no CLI command for sanctions export or rankings. The sanctions export uses plain `wp db` commands; see [sanctions-retirement.md](sanctions-retirement.md).
 
 ## Cron
 
 Set the interval in **Settings > General**. **Import** shows the next run in the site time zone. WP-Cron needs traffic or a system scheduler to run due events. Activation checks the saved switch and interval. Deactivation removes the recurring job. An administrator opening a dashboard page also reconciles old schedules after an upgrade. If a change fails, an earlier job can remain active. Check WP-Cron and save General settings again. Turning sync off also prevents the callback from fetching results.
+
+One run tries at most 25 new pages and stops starting pages after two minutes. A batch import schedules itself again while pages remain. A page that fails waits 6 hours, doubling after each further failure up to 30 days; the times are kept in the `pausatf_results_sync_failures` option. To retry sooner, delete that option or import the page from **Import**.
 
 A batch request is independent of the recurring switch. Check the import log before retrying a year. Both jobs require a successful directory listing and skip completed URLs. One job at a time can import a given year. If the year is busy, check the server log and queue the batch again after the other job finishes. A failed fetch or parse can be retried. A matching source, event identifier or title and date requires review. Compare the source and current results before [replacing an event](#fixed-width-html-results). A background job checks for an empty draft before writing and checks visibility again before publishing.
 
@@ -368,6 +374,7 @@ Settings tools, which require `manage_options` and the `pausatf_ajax` nonce: `pa
 | `pausatf_results_gp_birth_date` | `null`, athlete key, result row | `Y-m-d` birth date for decade carry-over. |
 | `pausatf_results_gp_team_division` | division, result row | Road team division. |
 | `pausatf_results_xc_team_division` | division, result row | XC team division. |
+| `pausatf_results_gp_mut_team` | `null`, result row | MUT team sheet: `MEN`, `WOMEN` or `MIXED`. |
 | `pausatf_results_placement_time` | stored basis, event ID | `gun`, `net` or `combination` for an event. |
 | `pausatf_results_placement_time_combination` | `gun`, provider fields | `gun` or `net` for one result. |
 | `pausatf_results_age_rules` | rules array | Open, masters and youth age rules per discipline. |
@@ -401,4 +408,4 @@ The canonical event import (`POST /events/import` and the calendar command) uses
 | --- | --- | --- |
 | `pausatf_result_imported` (event ID, count) | Grand Prix | Recomputes every series containing the event. RM fires the plural `pausatf_results_imported` instead; this one is for site code that wants a recompute. |
 
-Webhooks do send `event.created` and `event.updated` (on `save_post_pausatf_event`) and `record.created` (on `pausatf_new_record`). `record.approved` is sent on `pausatf_record_approved`. There is no `result.updated` event: RM has no flow that edits a stored result row, and a re-import replaces the event's rows and sends `result.created`. Webhook payloads are signed with HMAC-SHA256 in the `X-PAUSATF-Signature` header (`sha256=<hex>`), with `X-PAUSATF-Event` and `X-PAUSATF-Delivery` headers.
+Webhooks do send `event.created` (when an event is first published, including imports) and `event.updated` (on later saves of a published event) and `record.created` (on `pausatf_new_record`). `record.approved` is sent on `pausatf_record_approved`. There is no `result.updated` event: RM has no flow that edits a stored result row, and a re-import replaces the event's rows and sends `result.created`. Webhook payloads are signed with HMAC-SHA256 in the `X-PAUSATF-Signature` header (`sha256=<hex>`), with `X-PAUSATF-Event` and `X-PAUSATF-Delivery` headers. A queued or retrying delivery to a paused webhook is marked failed and not sent.

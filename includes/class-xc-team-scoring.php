@@ -10,7 +10,10 @@
  * - C/D: the number of scorers, the two displacers, and the shorter teams ranked after
  *   full ones depend on the division.
  * - E: low total wins; a tie goes to the team whose last scorer placed better.
- * - G: B-team runners (8th-12th, 7th-11th or 6th-10th on a team) displace but score nothing.
+ * - G: B-team runners displace but score nothing. The rule text gives them 8th-12th,
+ *   7th-11th or 6th-10th on the team. Published 2026 results differ: a B team is formed and
+ *   counted like an A team (scorers plus two displacers, short where an A team may be), and
+ *   runners on neither team take no place. Published practice is followed.
  *
  * Section 2 gives the per-race team points (15 down to 1.5 for 10th).
  *
@@ -43,26 +46,22 @@ final class XCTeamScoring {
         'F' => ['OPEN' => 5, '40' => 3, '50' => 3, '60' => 3, '70' => 3, '80' => 3],
     ];
 
-    /** Section 3 G: how many runners past the A team can displace as a B team. */
-    private const B_TEAM_SIZE = 5;
-
     /**
      * Scoring rules for a team division, or null when PA scores no team there.
      *
      * @param string $division OPEN, 40, 50, 60, 70 or 80
-     * @return array{scorers: int, a_team: int, short_min: int|null, b_team_last: int}|null
+     * @return array{scorers: int, a_team: int, short_min: int|null}|null a_team is the size of
+     *         a team with its displacers, A or B.
      */
     public static function division_rules(string $sex, string $division): ?array {
         $scorers = self::SCORERS[$sex][strtoupper($division)] ?? null;
         if ($scorers === null) {
             return null;
         }
-        $a_team = $scorers + 2;
         return [
             'scorers' => $scorers,
-            'a_team' => $a_team,
+            'a_team' => $scorers + 2,
             'short_min' => ($scorers === 5 || $scorers === 4) ? $scorers - 1 : null,
-            'b_team_last' => $a_team + self::B_TEAM_SIZE,
         ];
     }
 
@@ -75,8 +74,8 @@ final class XCTeamScoring {
      *
      * @param list<array{id: int|string, place: int, team: ?string, eligible: bool}> $finishers
      *        Every finisher in the division, with their finishing order in it.
-     * @param array{scorers: int, a_team: int, short_min: int|null, b_team_last: int} $rules
-     * @return list<array{team: string, place: int, score: int, scorers: list<int|string>, displacers: list<int|string>, complete: bool, points: float}>
+     * @param array{scorers: int, a_team: int, short_min: int|null} $rules
+     * @return list<array{team: string, place: int, score: int, scorers: list<int|string>, displacers: list<int|string>, complete: bool, b_team: bool, points: float}>
      */
     public static function score(array $finishers, array $rules): array {
         usort($finishers, static fn(array $a, array $b): int => $a['place'] <=> $b['place']);
@@ -90,17 +89,20 @@ final class XCTeamScoring {
             }
         }
 
-        // C/D: drop teams below the minimum; keep the A team and B-team displacers only.
+        // C/D/G: each squad is club key, runners, whether it is a B team. A club below the
+        // minimum has no team. Its next runners form a B team on the same minimum (LDR 20.1,
+        // section 3 G). Runners on neither take no place, as in published 2026 results.
         $min = $rules['short_min'] ?? $rules['scorers'];
+        $squads = [];
         $counted = [];
-        $a_teams = [];
         foreach ($by_team as $team => $runners) {
-            if (count($runners) < $min) {
-                continue;
-            }
-            $a_teams[$team] = array_slice($runners, 0, $rules['a_team']);
-            foreach (array_slice($runners, 0, $rules['b_team_last']) as $runner) {
-                $counted[] = $runner + ['team_key' => $team];
+            foreach ([false, true] as $b_team) {
+                $squad = array_slice($runners, $b_team ? $rules['a_team'] : 0, $rules['a_team']);
+                if (count($squad) < $min) {
+                    break;
+                }
+                $squads[] = [$team, $squad, $b_team];
+                array_push($counted, ...$squad);
             }
         }
         usort($counted, static fn(array $a, array $b): int => $a['place'] <=> $b['place']);
@@ -118,7 +120,7 @@ final class XCTeamScoring {
         }
 
         $teams = [];
-        foreach ($a_teams as $team => $runners) {
+        foreach ($squads as [$team, $runners, $b_team]) {
             $complete = count($runners) >= $rules['scorers'];
             $scoring = array_slice($runners, 0, $complete ? $rules['scorers'] : $min);
             $places = array_map(static fn(array $r): int => $team_place[(string) $r['id']], $scoring);
@@ -130,6 +132,7 @@ final class XCTeamScoring {
                 'scorers' => array_column($scoring, 'id'),
                 'displacers' => array_column(array_slice($runners, count($scoring), 2), 'id'),
                 'complete' => $complete,
+                'b_team' => $b_team,
                 'points' => 0.0,
             ];
         }
@@ -143,7 +146,7 @@ final class XCTeamScoring {
             $tied = $previous !== null && [$previous['complete'], $previous['score'], $previous['last_scorer']]
                 === [$team['complete'], $team['score'], $team['last_scorer']];
             $team['place'] = $tied ? $previous['place'] : $i + 1;
-            $team['points'] = self::team_points($team['place']);
+            $team['points'] = $team['b_team'] ? 0.0 : self::team_points($team['place']);
         }
         unset($team);
 

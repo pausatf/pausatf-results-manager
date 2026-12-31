@@ -10,7 +10,7 @@ tests/e2e/scripts/run-docker.sh
 
 The launcher needs Bash, OpenSSL, Docker and Compose with `up --wait`. Each invocation generates credentials, a unique project name, private volumes and loopback ports selected by Docker. WordPress, MySQL 8.4 and Selenium communicate on an internal network. The script waits for health checks and sets up WordPress through WP-CLI. It removes the project's containers, volumes, network and local runner image on exit. Shared images and other projects stay in place.
 
-The runner uses PHP 8.4 and `www-data` (UID 33). It reads live tests through a read-only mount. Use a disposable checkout with files readable and directories traversable by the container users. For restrictive local permissions, make a fresh checkout with a standard umask of `022` instead of changing the original tree. Keep the two tracked `.gitignore` files so Docker can mount writable directories on a fresh checkout. Codeception builds actors in an anonymous volume and saves reports in the project's `test_results` volume. The launcher rebuilds the image and removes these volumes. Export any needed reports before recreating an older project's root-owned volume.
+The runner uses PHP 8.5 and `www-data` (UID 33). It reads live tests through a read-only mount. Use a disposable checkout with files readable and directories traversable by the container users. For restrictive local permissions, make a fresh checkout with a standard umask of `022` instead of changing the original tree. Keep the two tracked `.gitignore` files so Docker can mount writable directories on a fresh checkout. Codeception builds actors in an anonymous volume and saves reports in the project's `test_results` volume. The launcher rebuilds the image and removes these volumes. Export any needed reports before recreating an older project's root-owned volume.
 
 ## Recovery check
 
@@ -168,8 +168,8 @@ class MyApiCest
 
 ## CI and debugging
 
-The [E2E workflow](../../.github/workflows/e2e-tests.yml) runs the native API, acceptance and database recovery checks for pushes and pull requests to `main`. Those runs use PHP 8.4, WordPress 7.2, ChromeDriver and a MySQL 8.4 service. A manual dispatch accepts a WordPress `X.Y` or `X.Y.Z` version for the native job. Its default is 7.2; the Compose job runs only when the selected version is 7.2. Use a manual dispatch with 6.0 to check the declared minimum WordPress version without adding another job to normal CI. The native job retains Codeception output and server logs. The Compose job retains WordPress and Selenium service logs.
+The [E2E workflow](../../.github/workflows/e2e-tests.yml) runs the native API, acceptance and database recovery checks for pushes and pull requests to `main`. Those runs use PHP 8.5, WordPress 7.2, ChromeDriver and a MySQL 8.4 service. A manual dispatch accepts a WordPress `X.Y` or `X.Y.Z` version for the native job. Its default is 7.2; the Compose job runs only when the selected version is 7.2. Use a manual dispatch with 6.0 to check the declared minimum WordPress version without adding another job to normal CI. The native job retains Codeception output and server logs. The Compose job retains WordPress and Selenium service logs.
 
-The Compose image can also be selected with `WP_VERSION`. Its `6` alias uses the current WordPress 6.x image on PHP 8.4; Docker Hub does not publish an exact `6.0-php8.4-apache` image, so use the native workflow input to test WordPress 6.0.
+The Compose WordPress image is pinned by digest. Set `WP_IMAGE` to another PHP 8.5 image reference to try a different one. Use the native workflow input to test WordPress 6.0.
 
 For a local failure, read the first failing command and the service status printed before cleanup. Run the affected suite by name to reproduce it on a fresh project. Local Codeception writes screenshots and reports to `tests/e2e/tests/_output/`. The isolated launcher removes its test volume after the run.

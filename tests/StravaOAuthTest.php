@@ -20,9 +20,8 @@ final class StravaOAuthTest extends TestCase
 
     public function testCallbackIsOnlyRegisteredForAuthenticatedRequests(): void
     {
-        $sync = new StravaSync();
-
-        self::assertInstanceOf(StravaSync::class, $sync);
+        // Loading the file is all an admin-ajax request does before the action fires.
+        self::assertTrue(class_exists(StravaSync::class));
         self::assertArrayHasKey('wp_ajax_pausatf_strava_callback', $GLOBALS['pausatf_test_hooks']);
         self::assertArrayNotHasKey('wp_ajax_nopriv_pausatf_strava_callback', $GLOBALS['pausatf_test_hooks']);
     }

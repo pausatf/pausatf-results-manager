@@ -11,7 +11,7 @@
  * Domain Path: /languages
  * Requires at least: 6.0
  * Tested up to: 7.2
- * Requires PHP: 8.4
+ * Requires PHP: 8.5
  */
 
 namespace PAUSATF\Results;
@@ -117,6 +117,9 @@ final class Plugin {
 
     public function deactivate(): void {
         wp_clear_scheduled_hook('pausatf_results_sync');
+        // These carry arguments, so only unscheduling the whole hook removes them.
+        wp_unschedule_hook('pausatf_batch_import');
+        wp_unschedule_hook('pausatf_deliver_webhook');
         require_once PAUSATF_RESULTS_DIR . 'includes/class-sanctions-retirement.php';
         wp_clear_scheduled_hook(SanctionsRetirement::CRON_HOOK);
         flush_rewrite_rules();
@@ -275,17 +278,27 @@ final class Plugin {
             'rewrite' => ['slug' => 'division'],
         ]);
 
-        register_taxonomy('pausatf_discipline', 'pausatf_event', [
-            'labels' => ['name' => __('Disciplines', 'pausatf-results'), 'singular_name' => __('Discipline', 'pausatf-results')],
-            'hierarchical' => true, 'public' => true, 'show_in_rest' => true,
-            'rewrite' => ['slug' => 'discipline'],
-        ]);
-
-        register_taxonomy('pausatf_series', 'pausatf_event', [
-            'labels' => ['name' => __('Event Series', 'pausatf-results'), 'singular_name' => __('Event Series', 'pausatf-results')],
-            'hierarchical' => false, 'public' => true, 'show_in_rest' => true,
-            'rewrite' => ['slug' => 'event-series'],
-        ]);
+        // PAUSATF Site owns these two and registers them on init priority 7. Registering
+        // again would replace its capabilities, rewrite slugs and object types.
+        $shared = [
+            'pausatf_discipline' => [
+                'labels' => ['name' => __('Disciplines', 'pausatf-results'), 'singular_name' => __('Discipline', 'pausatf-results')],
+                'hierarchical' => true, 'public' => true, 'show_in_rest' => true,
+                'rewrite' => ['slug' => 'discipline'],
+            ],
+            'pausatf_series' => [
+                'labels' => ['name' => __('Event Series', 'pausatf-results'), 'singular_name' => __('Event Series', 'pausatf-results')],
+                'hierarchical' => false, 'public' => true, 'show_in_rest' => true,
+                'rewrite' => ['slug' => 'event-series'],
+            ],
+        ];
+        foreach ($shared as $taxonomy => $args) {
+            if (taxonomy_exists($taxonomy)) {
+                register_taxonomy_for_object_type($taxonomy, 'pausatf_event');
+            } else {
+                register_taxonomy($taxonomy, 'pausatf_event', $args);
+            }
+        }
     }
 
     /** @internal Activation, in-place upgrades and Tools repairs must create the same columns. */
@@ -413,7 +426,6 @@ final class Plugin {
             require_once PAUSATF_RESULTS_DIR . 'includes/rules/class-usatf-record-categories.php';
             require_once PAUSATF_RESULTS_DIR . 'includes/rules/class-usatf-competition-rules.php';
             require_once PAUSATF_RESULTS_DIR . 'includes/rules/class-usatf-championship-rules.php';
-            require_once PAUSATF_RESULTS_DIR . 'includes/rules/class-usatf-event-standards.php';
         }
 
         // Load core classes (always required)
@@ -460,6 +472,11 @@ final class Plugin {
 
         if (FeatureManager::is_enabled('ranking_system')) {
             require_once PAUSATF_RESULTS_DIR . 'includes/class-ranking-system.php';
+            add_action('wp_after_insert_post', [RankingSystem::class, 'on_event_saved'], 10, 4);
+            add_action('after_delete_post', [RankingSystem::class, 'on_event_deleted'], 10, 2);
+            add_action('admin_init', static function (): void {
+                RankingSystem::maybe_upgrade();
+            });
             add_action('pausatf_results_age_grading_imported', static function (): void {
                 RankingSystem::create_table();
             });

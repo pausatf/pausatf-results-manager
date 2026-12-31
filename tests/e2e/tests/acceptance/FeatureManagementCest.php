@@ -27,12 +27,12 @@ class FeatureManagementCest
     {
         $I->amOnPage('/wp-admin/admin.php?page=pausatf-results-settings&tab=integrations');
         $I->see('Integrations', 'nav a[aria-current="page"]');
-        $I->seeElement('label[for="runsignup_api_key"]');
-        $I->seeElement('#runsignup_api_key[type="password"][aria-describedby~="pausatf-integration-help"]');
-        $I->seeInField('#runsignup_api_secret', '');
-        $I->click('label[for="runsignup_api_key"]');
+        $I->seeElement('label[for="strava_client_id"]');
+        $I->seeElement('#strava_client_id[type="password"][aria-describedby~="pausatf-integration-help"]');
+        $I->seeInField('#strava_client_secret', '');
+        $I->click('label[for="strava_client_id"]');
         $I->waitForJS(<<<'JS'
-            const field = document.getElementById('runsignup_api_key');
+            const field = document.getElementById('strava_client_id');
             const section = field.closest('.pausatf-integration');
             section.style.maxWidth = '320px';
             return document.activeElement === field && section.scrollWidth <= section.clientWidth;

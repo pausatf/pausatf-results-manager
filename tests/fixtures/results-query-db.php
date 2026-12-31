@@ -8,6 +8,7 @@ final class PublicResultsWpdb {
     public string $last_error = '';
     public object $dbh;
     public string $last_query = '';
+    public int $insert_id = 0;
     public string $prefix = 'wp_';
     public string $posts = 'wp_posts';
     public string $postmeta = 'wp_postmeta';
@@ -60,6 +61,28 @@ final class PublicResultsWpdb {
             return $this->db->query("SELECT name FROM pragma_table_info('wp_pausatf_imports') WHERE name='event_id'")->fetchColumn();
         }
         return $this->db->query($sql)->fetchColumn();
+    }
+
+    public function query(string $sql): int|false {
+        return $this->db->exec($sql === 'START TRANSACTION' ? 'BEGIN' : $sql);
+    }
+
+    public function insert(string $table, array $data): int|false {
+        $statement = $this->db->prepare("INSERT INTO {$table} (" . implode(',', array_keys($data))
+            . ') VALUES (' . implode(',', array_fill(0, count($data), '?')) . ')');
+        if (!$statement->execute(array_values($data))) {
+            return false;
+        }
+        $this->insert_id = (int) $this->db->lastInsertId();
+        return 1;
+    }
+
+    public function delete(string $table, array $where): int|false {
+        $clauses = [];
+        foreach ($where as $column => $value) {
+            $clauses[] = $value === null ? "{$column} IS NULL" : "{$column} = " . $this->db->quote((string) $value);
+        }
+        return $this->db->exec("DELETE FROM {$table} WHERE " . implode(' AND ', $clauses));
     }
 
     public function get_row(string $sql, $mode = 'OBJECT'): array|object|null {
