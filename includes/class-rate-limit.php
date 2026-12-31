@@ -15,7 +15,9 @@ final class RateLimit {
     /** Whether this address may make another request in the current window. */
     public static function allow(string $bucket, int $limit, int $window = 60): bool {
         $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
-        $key = 'pausatf_rate_' . $bucket . '_' . hash('sha256', $ip);
+        // The window number is part of the key: rewriting a transient restarts its expiry, so
+        // steady traffic would otherwise never get a fresh count.
+        $key = 'pausatf_rate_' . $bucket . '_' . intdiv(time(), $window) . '_' . hash('sha256', $ip);
 
         // Atomic with a persistent object cache, so concurrent requests cannot pass the cap.
         if (wp_using_ext_object_cache()) {

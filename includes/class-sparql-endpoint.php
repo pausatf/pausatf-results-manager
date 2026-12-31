@@ -978,6 +978,12 @@ class SPARQLEndpoint {
                 } else {
                     $new_bindings[] = $binding;
                 }
+
+                // join_pattern() caps one join; the optional results add up across bindings.
+                if (count($new_bindings) > self::MAX_BINDINGS) {
+                    throw new \RuntimeException('Query matches too much. Narrow its patterns.');
+                }
+                $this->check_deadline();
             }
 
             $bindings = $new_bindings;
