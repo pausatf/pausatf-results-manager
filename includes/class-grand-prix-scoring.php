@@ -65,6 +65,20 @@ final class GrandPrixScoring {
     }
 
     /**
+     * Whether a stored result is a finish. A DNF, DNS or DQ row has neither a place nor a
+     * time or mark, or keeps its printed number with the marker in place of the time.
+     *
+     * @param array<string, mixed> $row
+     */
+    public static function is_finisher(array $row): bool {
+        $mark = trim((string) ($row['time_display'] ?? ''));
+        if (preg_match('/^(DNF|DNS|DNQ|DQ|DSQ|SCR)\b/i', $mark) === 1) {
+            return false;
+        }
+        return $mark !== '' || (int) ($row['place'] ?? 0) > 0 || (int) ($row['time_seconds'] ?? 0) > 0;
+    }
+
+    /**
      * Resolve sex for standings: the recorded sex wins; otherwise only an explicit
      * division prefix or word decides. Open divisions exist for both sexes, so an
      * unlabelled Open result is 'X' (unknown), never assumed male.

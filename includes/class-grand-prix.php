@@ -337,6 +337,9 @@ class GrandPrix {
         // Group results by athlete
         $athletes = [];
         foreach ($results as $result) {
+            if (!GrandPrixScoring::is_finisher($result)) {
+                continue;
+            }
             $gender = GrandPrixScoring::resolve_gender($result['sex'] ?? null, $result['division'] ?? null);
             // Same person across events by the site archive's identity, not by printed name.
             $identity = AthleteIdentity::resolve((string) $result['athlete_name'], isset($result['athlete_id']) ? (int) $result['athlete_id'] : null);

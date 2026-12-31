@@ -117,7 +117,7 @@ final class GrandPrixStandings {
         foreach ($results as $row) {
             $event_id = (int) ($row['event_id'] ?? 0);
             $sex = GrandPrixScoring::resolve_gender($row['sex'] ?? null, $row['division'] ?? null);
-            if (!isset($by_event[$event_id]) || ($sex !== 'M' && $sex !== 'F')) {
+            if (!isset($by_event[$event_id]) || ($sex !== 'M' && $sex !== 'F') || !GrandPrixScoring::is_finisher($row)) {
                 continue;
             }
             $identity = AthleteIdentity::resolve((string) ($row['athlete_name'] ?? ''), isset($row['athlete_id']) ? (int) $row['athlete_id'] : null);

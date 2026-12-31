@@ -8,6 +8,10 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 
 - Unified all eight WordPress admin screens (`Overview`, `Import`, `Corrections`, `Settings`, `RDF/SPARQL`, `Archive Review`, `Race Director Portal`, and `Webhooks`) under a shared Jetpack UI masthead (`PAUSATF\Results\JetpackShell`), capability-scoped horizontal navigation tabs, live feature-status chips, `#f6f7f7` canvas surfaces, and instant client-side feature filtering, plus hardened the SPARQL admin query preview renderer to construct DOM nodes without HTML string interpolation.
 
+### Fixed
+
+- Grand Prix and cross country team scoring no longer count DNF, DNS or DQ rows.
+
 ## 2.5.2 - 2026-12-21
 
 ### Added

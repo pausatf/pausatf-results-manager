@@ -83,8 +83,9 @@ Pass these to `add_event_to_series($series_id, $event_id, $options)`:
 
 ### Who scores
 
-An individual result scores only when it passes all of these:
+An individual result scores only when it passes all of these. The same finisher test applies to teams and to legacy series.
 
+- The row is a finish: it has a place, time or mark, and its printed time is not DNF, DNS, DNQ, DQ, DSQ or SCR.
 - Sex is M or F. A result with no scoring category is left out (see [classification-and-records.md](classification-and-records.md#sex-as-listed)).
 - The athlete is not known to be a non-member. `GPEligibility::member()` asks the `pausatf_results_gp_member_status` filter. A false removes the result. A true or an unknown (null) keeps it, and only a true makes the row verified.
 - The age is 16 or older (`GrandPrixRules::MIN_AGE`). Younger runners are left out, as LDR 10 and the XC rules allow them to run unattached but not to score.
