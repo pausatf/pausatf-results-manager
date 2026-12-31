@@ -61,4 +61,22 @@ class DomainUsatfRecordsTest extends TestCase {
     public function test_gun_time_is_the_fallback(): void {
         self::assertSame('gun', (new \ReflectionClassConstant(USATFCompetitionRules::class, 'TIMING_RULES'))->getValue()['road_racing']['default_basis']);
     }
+
+    public function test_a_wind_over_the_limit_is_not_a_record(): void {
+        require_once __DIR__ . '/../includes/class-records-database.php';
+        $records = (new \ReflectionClass(\PAUSATF\Results\RecordsDatabase::class))->newInstanceWithoutConstructor();
+        (new \ReflectionProperty(\PAUSATF\Results\RecordsDatabase::class, 'rules'))
+            ->setValue($records, new \PAUSATF\Results\Rules\USATFRulesEngine());
+
+        $check = $records->check_record('100m', 11.0, 'M', 25, 'outdoor', 2.1);
+
+        self::assertFalse($check['is_record']);
+        self::assertSame('Wind-assisted (> 2.0 m/s)', $check['reason']);
+    }
+
+    public function test_an_event_stating_no_basis_places_by_gun_time(): void {
+        require_once __DIR__ . '/../includes/class-placement-time.php';
+
+        self::assertSame(\PAUSATF\Results\PlacementTime::GUN, \PAUSATF\Results\PlacementTime::basis(0));
+    }
 }

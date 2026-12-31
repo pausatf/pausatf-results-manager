@@ -68,12 +68,13 @@ class DomainGrandPrixCrossCountryTest extends TestCase {
     }
 
     public function test_a_score_tie_goes_to_the_better_last_scorer(): void {
-        $teams = [1 => 'A', 2 => 'B', 3 => 'B', 4 => 'A', 5 => 'A', 6 => 'B'];
+        $teams = [1 => 'A', 2 => 'B', 3 => 'A', 4 => 'B', 5 => 'C', 6 => 'B', 7 => 'C', 8 => 'A', 9 => 'C'];
 
         $scored = XCTeamScoring::score(self::race($teams), XCTeamScoring::division_rules('M', '60'));
 
-        // Both score 10 and 11 at most; B's last scorer is sixth, A's fifth.
-        self::assertSame(['A', 'B'], array_column($scored, 'team'));
+        // A and B both score 12; B's last scorer is sixth, A's eighth.
+        self::assertSame(['B', 'A', 'C'], array_column($scored, 'team'));
+        self::assertSame([12, 12], array_slice(array_column($scored, 'score'), 0, 2));
     }
 
     public function test_the_older_divisions_score_three(): void {

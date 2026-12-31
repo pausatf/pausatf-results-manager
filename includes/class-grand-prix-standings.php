@@ -155,7 +155,7 @@ final class GrandPrixStandings {
                 $distance_known = !isset($missing[$event_id]);
                 $order = $distance_known ? -(float) $distance : (float) $place;
                 if (!$distance_known && $place <= 0) {
-                    continue; // Neither a distance nor a printed place to rank by.
+                    continue; // Without every distance, only a printed place can rank a runner.
                 }
                 // Team totals need every distance in the race.
                 $team_time = $distance_known ? -$distance : null;

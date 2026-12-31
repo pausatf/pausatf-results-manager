@@ -141,6 +141,9 @@ class DomainGrandPrixRoadTest extends TestCase {
 
         self::assertSame(10.0, $total(GrandPrixStandings::compute($rules, $events, $results, 2026)));
         self::assertSame(20.0, $total(GrandPrixStandings::compute($rules, $events, $results, 2026, 12)));
+        // A count below the linked races must not drop more of them.
+        $events[] = self::event(3);
+        self::assertSame(20.0, $total(GrandPrixStandings::compute($rules, $events, array_merge($results, self::race(3)), 2026, 2)));
     }
 
     public function test_a_team_only_event_scores_teams_and_no_individuals(): void {
