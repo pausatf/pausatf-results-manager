@@ -17,17 +17,17 @@ Checked against the sources below, all read on 2026-12-30.
 | Team points | `GrandPrixRules::road_team_points` | 10 down to 2, then 1 from 10th | LDR 12.1 | MATCH |
 | Scorers beyond 25K | `GrandPrixRules::road_team_size` | 3 | LDR 12.2(a) | MATCH |
 | Scorers, Open and Men's 40 | same | 5; 4-runner teams after | LDR 12.2(a)(i) | MATCH |
-| Scorers, Men's 50 | same | 4; 3-runner teams after | LDR 12.2(a)(ii) | MATCH |
-| Scorers, other divisions | same | 3 | LDR 12.2(a)(iii) | MATCH |
+| Scorers, Men's 50 | same | 4; 3-runner teams after | LDR 12.2(a)(ii) says "50+" | OPEN: does it cover 60 and over |
+| Scorers, other divisions | same | 3, including men 60 and over | LDR 12.2(a)(iii) | MATCH for the rest; men 60 and over follow the XC groups |
 | Team ranking | `GrandPrixStandings::time_teams` | cumulative time | LDR 12.2(a) | MATCH |
 | B team takes a place, scores 0 | same | yes | LDR 20.1 | MATCH |
-| B team one runner short | same | counted in 5 and 4 divisions | not stated | OPEN: the rules do not say |
+| B team one runner short | same | ranked after full teams in 5 and 4 divisions | not stated | OPEN: the rules do not say |
 | Team races counted | `GrandPrixStandings::select` | scheduled or linked events, minus one | LDR 12.3 | MATCH |
 | Team table scope | `GrandPrix::road_team_rows` | one table over Short and Long | LDR 12.3; published 2026 team standings | MATCH |
 | Individual races counted | `GrandPrixRules::get()` | all | LDR 15.2; published 2026 standings sum all | MATCH |
 | Divisions | `GrandPrixRules::get` | Open 16-39, 40, 50, 60, 70, 80 | LDR 10 | MATCH |
 | Minimum age | `GrandPrixRules::MIN_AGE` | 16 | LDR 10 | MATCH |
-| Decade carry-over | `GrandPrixStandings::divisions` | younger division for rest of year | LDR 10 | MATCH, except the condition that the race includes the division is not checked |
+| Decade carry-over | `GrandPrixStandings::divisions` | younger division for rest of year | LDR 10 | MATCH, except: the race including the division is not checked, and without a birth date a runner first seen after the birthday is not carried |
 | Age-plus standings | `GrandPrixRules::get()` | yes | LDR 10 | MATCH |
 | Short and Long split | `GrandPrixRules::road_series_part` | to 10K; 12K to marathon | PA road racing page | MATCH |
 | Team-only race | `GrandPrixStandings::compute` | teams score, individuals do not | 2027 schedule lists one "Team Scoring: Only" | MATCH |
@@ -44,6 +44,7 @@ Checked against the sources below, all read on 2026-12-30.
 ## Open questions
 
 - Does a road B team that is one runner short take a place?
+- Do the Men's 50+ team sizes apply to men 60 and over?
 - LDR 12.1 gives 10 to 1 team points for road, cross country and MUT, but XC section 2 and MUT rule 4 give other tables. Practice follows XC 2.
 - LDR 13.2(e) values championships at 1.5; 2026 practice used 1.0.
 - LDR 13.2(g)-(h) rates MUT races differently from MUT rules 5-6.

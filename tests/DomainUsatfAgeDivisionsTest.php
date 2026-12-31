@@ -70,4 +70,12 @@ class DomainUsatfAgeDivisionsTest extends TestCase {
         self::assertSame(29, USATFAgeDivisions::get_masters_meet_division(29, 'M')['max_age']);
         self::assertSame(100, USATFAgeDivisions::get_masters_meet_division(104, 'F')['min_age']);
     }
+
+    public function test_youth_band_names_are_the_former_usatf_names(): void {
+        $names = [];
+        foreach ([8, 10, 12, 14, 16, 18] as $age) {
+            $names[] = USATFAgeDivisions::get_youth_division_for_birth_year(2026 - $age, 2026, 'M')['name'];
+        }
+        self::assertSame(['Sub-Bantam', 'Bantam', 'Midget', 'Youth', 'Intermediate', 'Young'], $names);
+    }
 }

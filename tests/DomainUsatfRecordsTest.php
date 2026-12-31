@@ -57,4 +57,8 @@ class DomainUsatfRecordsTest extends TestCase {
         self::assertTrue(USATFCompetitionRules::road_course_meets_record_limits(10000, 5000, 10.0));
         self::assertFalse(USATFCompetitionRules::road_course_meets_record_limits(10000, 5001, 0.0));
     }
+
+    public function test_gun_time_is_the_fallback(): void {
+        self::assertSame('gun', (new \ReflectionClassConstant(USATFCompetitionRules::class, 'TIMING_RULES'))->getValue()['road_racing']['default_basis']);
+    }
 }

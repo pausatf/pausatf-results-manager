@@ -23,7 +23,7 @@ Checked against the sources below, all read on 2026-12-30.
 | Tie on score | same | better last scorer | XC 3.E | MATCH |
 | Races counted | `GrandPrixRules::get` | championship plus best five | XC 4 | MATCH |
 | Divisions and minimum age | same | Open from 16, then decades | LDR 10 | MATCH |
-| Carry-over and age-plus | same | yes | LDR 10 | MATCH |
+| Carry-over and age-plus | same | yes | LDR 10 | MATCH; without a birth date a runner first seen after the birthday is not carried |
 
 ## Not modelled
 

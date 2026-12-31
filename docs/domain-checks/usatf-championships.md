@@ -14,14 +14,14 @@ Checked against the sources below, all read on 2026-12-30.
 | Cross country, open men and women | `USATFChampionshipRules::XC_RULES` | 10 km | Rules 15.5-15.6, p. 25 | MATCH |
 | Cross country, U20 | same | 8 km men, 6 km women | Rules 15.5-15.6, p. 25 | MATCH |
 | Cross country, masters | same | 8 km men, 6 km women | event pages only | OPEN: not read in the book |
-| Club cross country distances | same as national | same values | book distinction not read | OPEN: event pages differ for masters |
+| Club cross country distances | same as national | same values | book distinction not read | OPEN: the club event page differs, with open women 6 km and masters men 10 km (40+) and 8 km (60+) |
 | Open declared and scoring | `USATFChampionshipRules::XC_RULES` | 8 and 5 | Rule 15.6, p. 25 | MATCH |
 | U20 declared and scoring | same | 6 and 4 | Rule 15.6, p. 25 | MATCH |
 | Masters men 40 and 50 | same | 5 of 9 | Rule 341.1, p. 200 | MATCH |
 | Masters men 60 and women | same | 3 of 5 | Rule 341.1, p. 200 | MATCH |
 | Tie-break | same | last scoring member | Rule 7.9(b), p. 15 | MATCH |
 | Track team points | `USATFChampionshipRules::TRACK_TEAM_POINTS` | 5, 3, 2, 1 | Rule 7.3, p. 14 | MATCH |
-| Road team scorers | `USATFChampionshipRules::ROAD_RULES` | men 5 (3 at 30 km, marathon, 1 h), women 3 | Rules 16 and 20, p. 26-27 | MATCH for most championships; the book says mostly |
+| Road team scorers | `USATFChampionshipRules::ROAD_RULES` | men 5 (3 at 30 km, marathon, 1 h), women 3 | Rules 16 and 20, p. 26-27: "mostly" these | OPEN: per-championship exceptions not listed |
 | Masters road team | same | 3 | Rule 341.1, p. 200 | MATCH |
 | Masters age | `USATFChampionshipRules::MASTERS_RULES` | program 35, championships from 25 | Rule 330.2, p. 190 | MATCH |
 

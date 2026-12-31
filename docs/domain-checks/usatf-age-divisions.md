@@ -10,7 +10,7 @@ Checked against the sources below, all read on 2026-12-30.
 
 | Modelled fact | Code | Value in code | Value in source | Verdict |
 | --- | --- | --- | --- | --- |
-| Open minimum | `USATFAgeDivisions::AGE_RULES` | 14 track and race walk; 16 cross country and long distance | Rule 141.1(a), p. 48 | MATCH |
+| Open minimum | `USATFAgeDivisions::AGE_RULES` | 14 track and race walk; 16 cross country and long distance | Rule 141.1(a), p. 48 | OPEN: confirmed in an earlier review, not reread 2026-12-30 |
 | U20 | `USATFAgeDivisions::is_u20` | at least 14, not turning 20 that year | Rule 141.1(b), p. 48 | MATCH |
 | Masters start | `USATFAgeDivisions::AGE_RULES` | 35 track and race walk, 40 long distance | Rule 141.1(d), p. 48 | MATCH |
 | Over half marathon or 1 hour | `USATFAgeDivisions::minimum_age_for_event` | 16 | Rule 141.3(a), p. 48 | MATCH |
@@ -22,7 +22,7 @@ Checked against the sources below, all read on 2026-12-30.
 | Masters meet groups | `USATFAgeDivisions::MASTERS_DIVISIONS` | five-year groups from 25-29 | Rule 320.2, p. 189 | MATCH |
 | Masters age date, track | `USATFAgeDivisions::AGE_RULES` | first day of meet | Rules 141.1(d), p. 48, and 320.4, p. 189 | MATCH |
 | Masters age date, road | `USATFAgeDivisions::AGE_RULES` | race day | Rule 341.4, p. 200 | MATCH |
-| Masters hurdle heights, men 25-49 | `USATFRecordCategories::get_hurdle_specs` | 0.991 m (60, 110), 0.914 m (400) | Rule 332.2(i), p. 194-195 | MATCH |
+| Masters hurdle heights, men 25-49 | `USATFRecordCategories::get_hurdle_specs` with `$masters_competition` | 0.991 m (60, 110), 0.914 m (400) | Rule 332.2(i), p. 194-195 | MATCH; nothing in RM calls it yet |
 
 ## Not modelled
 

@@ -73,7 +73,7 @@ Pass these to `add_event_to_series($series_id, $event_id, $options)`:
 | `team_multiplier` | `team_multiplier` | The team scoring value when it differs (LDR 13.2(d)). It defaults to `multiplier`. |
 | `championship` | `is_championship` | Marks the XC championship race, which always counts (XC 4). |
 | `distance_m` | `distance_m` | Race distance in meters. Road team sizes change above 25K (LDR 12.2(a)). |
-| `team_only` | `team_only` | Teams score and individuals do not, as for a relay listed as team scoring only. |
+| `team_only` | `team_only` | Teams score and individuals do not, as for a relay listed as team scoring only. Link a road relay to one of the two series and count it in that series' `--races` only. |
 | `duration` | `is_duration` | MUT fixed-time race, ranked by distance covered (rule 7). |
 | `order`, `required` | `event_order`, `is_required` | Display order and a flag stored for sites; scoring does not read them. |
 
@@ -115,7 +115,7 @@ A team result scores only when the runner's club is not blank or unattached (`un
 - **Cross country.** `XCTeamScoring` applies XC section 3. After removing non-scoring runners, a runner's points are their place in the division. Five scorers and two displacers for Open and Men's 40s, and for Women's Open; four scorers and two displacers for Men's 50s; three scorers and two displacers elsewhere. Teams one short in the five-runner divisions and in Men's 50s rank after full teams. Low total wins; a tie goes to the team whose last scorer placed better. The next five runners can form a B team. A complete one is ranked with the A teams, takes a team place and scores 0 points (LDR 20.1, XC 3.G); a short one is not counted. `pausatf_results_xc_team_division` moves a runner to a younger team division (XC 3.J: only for runners in that team's race, which RM cannot tell from heats).
 - **MUT.** Teams are Men and Women regardless of age, ranked by the time of their top three. An Overall row per club sums its team divisions, with `gender` `X` and division `OVERALL`. Mixed teams are not scored.
 
-**Duration races (MUT rule 7).** Import the distance as a `distance covered m` column (whole metres) through CSV. When every finisher of the race has one, places and top-three teams follow distance. Otherwise the printed places are used and the rows are unverified.
+**Duration races (MUT rule 7).** Import the distance as a `distance covered m` column (whole metres) through CSV. When every finisher of the race has one, places and top-three teams follow distance. Otherwise individuals follow the printed places (a runner with neither is left out), the rows are unverified and no team is scored. The rule 7 distance minima are not applied: every ranked runner gets the event factor.
 
 ### Stored rows
 
@@ -152,6 +152,7 @@ This table is historical: it predates the 2026 rules, and no new series can use 
 - Membership and PA-club verification: they need a membership data source. Unverified rows are labelled provisional. Residency (LDR 4.1 and 4.2) and the 90-day rule for changing clubs (LDR 4.4) are not checked, and residency for teams (LDR 12.2(d)) is suspended by the PA Board.
 - Drop-downs from team score sheets (LDR 18.2 and 18.3): they need the scorer's sheets as input, so a road team RM scores may differ from one PA's scorer accepted.
 - Distance and prize factors: entered by hand as the event multiplier.
+- MUT duration minima (rule 7: 42.5 km in 6 hours, 50 km in 12, 100 km in 24) for earning the distance factor.
 - MUT Mixed teams (see the open questions) and the MUT petition to stay in a younger division (rule 8).
 - Relay leg results: a relay is entered as team results, and relay members scoring on one team only (LDR 12.2(e)) and one team per athlete per event (LDR 19.3) are not checked.
 - Minimum race counts for awards (MUT rules 9 and 10), prize money, entry discounts and the no-double-dipping rule for age+ prizes.

@@ -180,4 +180,50 @@ class DomainGrandPrixRoadTest extends TestCase {
         self::assertSame(['scorers' => 5, 'short_min' => 4], GrandPrixRules::road_team_size('M', '40', 25000));
         self::assertSame(['scorers' => 3, 'short_min' => null], GrandPrixRules::road_team_size('F', '40', 10000));
     }
+
+    public function test_a_b_team_takes_a_place_and_scores_nothing(): void {
+        $results = self::race(1);
+        for ($i = 6; $i <= 10; $i++) {
+            $results[] = self::runner(1, "A{$i}", $i);
+        }
+        foreach ($results as &$row) {
+            // Club B finishes behind both of club A's squads.
+            if ($row['club'] === 'Club B') {
+                $row['time_seconds'] += 100;
+            }
+        }
+        unset($row);
+
+        $teams = [];
+        foreach (GrandPrixStandings::compute(GrandPrixRules::get(GrandPrixRules::ROAD), [self::event(1)], $results, 2026) as $row) {
+            if ($row['entry_type'] === 'team') {
+                $teams[$row['name']] = $row['total_points'];
+            }
+        }
+
+        self::assertSame(['Club A' => 10.0, 'Club B' => 8.0], $teams);
+    }
+
+    public function test_a_relay_linked_to_both_series_is_one_race(): void {
+        global $wpdb;
+        $wpdb = new SiblingSeriesWpdb();
+        foreach ([1 => 'short', 2 => 'long'] as $id => $part) {
+            $wpdb->series[$id] = ['id' => $id, 'ruleset' => GrandPrixRules::ROAD, 'series_part' => $part, 'season_year' => 2026,
+                'place_points' => '[]', 'bonus_points' => '{}', 'divisions' => '[]', 'scheduled_races' => 2];
+        }
+        $relay = self::event(3, ['team_only' => 1]);
+        $wpdb->events = [1 => [self::event(1), $relay], 2 => [self::event(2), $relay]];
+        $wpdb->results = array_merge(self::race(1), self::race(2), self::race(3));
+
+        (new GrandPrix())->calculate_standings(1);
+
+        foreach ($wpdb->inserted as $row) {
+            if ($row['entry_type'] === 'team' && $row['athlete_name'] === 'Club A') {
+                // Three races of three scheduled: the lowest is dropped.
+                self::assertSame(20.0, $row['total_points']);
+                return;
+            }
+        }
+        self::fail('No team row.');
+    }
 }

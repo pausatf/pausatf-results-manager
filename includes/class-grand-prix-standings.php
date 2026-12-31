@@ -61,11 +61,12 @@ final class GrandPrixStandings {
         $rows = [];
         foreach (self::individual_races($rules, $entries, $by_event, $season_year) as $group) {
             $rows[] = self::total('individual', $group,
-                self::select($group['races'], (string) $rules['selection']['type'], $rules, $by_event, $scheduled ?? $individual_events));
+                // A scheduled count below the linked races is a mistake that must not drop more of them.
+                self::select($group['races'], (string) $rules['selection']['type'], $rules, $by_event, max((int) $scheduled, $individual_events)));
         }
         foreach (self::team_races($rules, $entries, $by_event) as $group) {
             $rows[] = self::total('team', $group,
-                self::select($group['races'], (string) $rules['team']['season'], $rules, $by_event, $scheduled ?? count($by_event)));
+                self::select($group['races'], (string) $rules['team']['season'], $rules, $by_event, max((int) $scheduled, count($by_event))));
         }
 
         // MUT rule 2: the Overall team division is the sum of the other team divisions.
@@ -152,8 +153,12 @@ final class GrandPrixStandings {
                 // any distance missing keeps the printed places and is left unverified.
                 $distance = GrandPrixScoring::distance_covered($row);
                 $distance_known = !isset($missing[$event_id]);
-                $order = $distance_known ? -(float) $distance : ($place > 0 ? (float) $place : INF);
-                $team_time = $distance === null ? null : -$distance;
+                $order = $distance_known ? -(float) $distance : (float) $place;
+                if (!$distance_known && $place <= 0) {
+                    continue; // Neither a distance nor a printed place to rank by.
+                }
+                // Team totals need every distance in the race.
+                $team_time = $distance_known ? -$distance : null;
             }
             $entries[] = [
                 'row' => $row,

@@ -17,7 +17,8 @@ Checked against the sources below, all read on 2026-12-30.
 | Wind measurement periods | `USATFCompetitionRules::WIND_RULES` | 10 s and 13 s | not read | OPEN: Rules 163.10-163.14 not opened |
 | Road course length | `USATFCompetitionRules::get_road_certification_rules` | add 1/1000; never short | Rule 240.3(a), p. 143 | MATCH |
 | Road record drop and separation | `USATFCompetitionRules::road_course_meets_record_limits` | 1 m per km; 50% | Rule 265.4(a)-(b), p. 159 | MATCH |
-| Road time rounding | `USATFCompetitionRules::TIMING_RULES` | up to the next whole second | Rule 165.7(a), p. 73 | MATCH |
+| Road time rounding | `USATFCompetitionRules::TIMING_RULES` | up to the next whole second | Rule 165.7(a), p. 73 | MATCH, except the road mile |
+| Road mile rounding | not implemented | whole second | Rule 165.11(c), p. 75: up to 0.01 | NOT IN SOURCE as code: results store whole seconds |
 | Time basis | `USATFCompetitionRules::TIMING_RULES` | gun, net or combination; records gun time except masters | Rules 165.16, p. 76, and 265.8, p. 159 | MATCH |
 | Default when nothing is stated | `PlacementTime::basis` | gun | no rule sets one | NOT IN SOURCE: RM's choice |
 | National record categories | `USATFRecordCategories::NATIONAL_CATEGORIES` | six | Rule 261.1, p. 153 | MATCH |

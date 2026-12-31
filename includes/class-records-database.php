@@ -558,6 +558,8 @@ class RecordsDatabase {
             // Get the specific event (distance) from event post
             $event_distance = $this->get_event_distance($event_id);
             if (!$event_distance) continue;
+            // Timed events rank by distance covered, which result rows do not hold as a time.
+            if (!empty(USATFRecordCategories::ROAD_EVENTS[$event_distance]['higher_better'])) continue;
 
             $check = $this->check_record(
                 $event_distance,

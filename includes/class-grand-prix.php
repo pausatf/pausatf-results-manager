@@ -303,6 +303,7 @@ class GrandPrix {
             $settings['championship'] = !empty($options['championship']);
             $settings['team_only'] = !empty($options['team-only']);
             $settings['duration'] = !empty($options['duration']);
+            self::maybe_upgrade();
             if (!self::instance()->add_event_to_series((int) ($args[0] ?? 0), (int) ($args[1] ?? 0), $settings)) {
                 \WP_CLI::error('The event was not added. Check both IDs and, for a road Short or Long series, the distance.');
             }
@@ -310,6 +311,7 @@ class GrandPrix {
         });
         \WP_CLI::add_command('pausatf-results grand-prix calculate', static function (array $args): void {
             $series_id = (int) ($args[0] ?? 0);
+            self::maybe_upgrade();
             if (self::instance()->get_series($series_id) === null) {
                 \WP_CLI::error('Series not found.');
             }
@@ -407,12 +409,12 @@ class GrandPrix {
         if (($series['ruleset'] ?? null) !== GrandPrixRules::ROAD || empty($series['series_part'])) {
             return [];
         }
-        return array_map('intval', $wpdb->get_col($wpdb->prepare(
+        return array_values(array_map('intval', $wpdb->get_col($wpdb->prepare(
             "SELECT id FROM {$this->series_table}
              WHERE ruleset = %s AND season_year = %d AND series_part IN ('short', 'long') ORDER BY id",
             GrandPrixRules::ROAD,
             (int) $series['season_year']
-        )));
+        ))));
     }
 
     /**
@@ -444,17 +446,20 @@ class GrandPrix {
         $events = [];
         $scheduled = 0;
         $any_scheduled = false;
+        $links = 0;
         foreach ($series_ids as $id) {
             $linked = $this->get_series_events($id);
             $count = (int) ($this->get_series($id)['scheduled_races'] ?? 0);
             $any_scheduled = $any_scheduled || $count > 0;
             $scheduled += $count > 0 ? $count : count($linked);
+            $links += count($linked);
             foreach ($linked as $event) {
                 $events[(int) $event['event_id']] ??= $event;
             }
         }
         $rows = GrandPrixStandings::compute($rules, array_values($events), $this->series_results(array_keys($events)),
-            $season_year, $any_scheduled ? $scheduled : null);
+            // A race linked to both series, such as a relay, is one race.
+            $season_year, $any_scheduled ? $scheduled - ($links - count($events)) : null);
         return array_values(array_filter($rows, static fn(array $row): bool => $row['entry_type'] === 'team'));
     }
 

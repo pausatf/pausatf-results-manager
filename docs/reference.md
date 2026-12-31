@@ -61,7 +61,7 @@ Core tables are created on activation and upgraded on `admin_init` (see [upgradi
 | `pausatf_auto_create_athletes`, `pausatf_min_events_for_athlete` | The first flag is retained for compatibility. Results Manager creates missing profiles through Tools. The bulk minimum is 1 to 20 events and defaults to 3. |
 | `pausatf_results_version` | Installed plugin version, used to trigger the schema upgrade. |
 | `pausatf_results_schema` | Results schema revision (1 adds `sex_listed`). |
-| `pausatf_results_gp_schema` | Grand Prix schema revision (2 adds `ruleset` and drops the name key). |
+| `pausatf_results_gp_schema` | Grand Prix schema revision (2 adds `ruleset` and drops the name key; 3 adds `scheduled_races`, `team_only` and `is_duration`). |
 | `pausatf_results_age_grading_table` | The imported age-grading table. Not autoloaded. |
 | `pausatf_results_rankings_schema` | Rankings schema revision (1 adds `athlete_key`). |
 | `pausatf_results_sync_failures` | Retry times for pages that failed to import. Not autoloaded. |

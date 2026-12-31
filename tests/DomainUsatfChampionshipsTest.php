@@ -49,4 +49,9 @@ class DomainUsatfChampionshipsTest extends TestCase {
         $distances = USATFChampionshipRules::get_rules('club_xc', 2026)['distances'];
         self::assertSame([8000, 6000], [$distances['masters_men'], $distances['masters_women']]);
     }
+
+    public function test_cross_country_tie_break_and_masters_program_age(): void {
+        self::assertSame('last_scorer_place', USATFChampionshipRules::get_team_scoring_rules('cross_country', 2026)['tiebreaker']);
+        self::assertSame(35, (new \ReflectionClassConstant(USATFChampionshipRules::class, 'MASTERS_RULES'))->getValue()['age_minimum']);
+    }
 }

@@ -66,4 +66,19 @@ class DomainGrandPrixCrossCountryTest extends TestCase {
             self::assertSame([$a_team, $b_last], [$size['a_team'], $size['b_team_last']]);
         }
     }
+
+    public function test_a_score_tie_goes_to_the_better_last_scorer(): void {
+        $teams = [1 => 'A', 2 => 'B', 3 => 'B', 4 => 'A', 5 => 'A', 6 => 'B'];
+
+        $scored = XCTeamScoring::score(self::race($teams), XCTeamScoring::division_rules('M', '60'));
+
+        // Both score 10 and 11 at most; B's last scorer is sixth, A's fifth.
+        self::assertSame(['A', 'B'], array_column($scored, 'team'));
+    }
+
+    public function test_the_older_divisions_score_three(): void {
+        foreach ([['F', '50'], ['F', '60'], ['F', '70'], ['F', '80'], ['M', '70'], ['M', '80']] as [$sex, $division]) {
+            self::assertSame(3, XCTeamScoring::division_rules($sex, $division)['scorers'], $sex . $division);
+        }
+    }
 }

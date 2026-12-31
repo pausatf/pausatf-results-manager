@@ -80,4 +80,17 @@ class DomainGrandPrixMutTest extends TestCase {
         self::assertArrayNotHasKey('MIXED', $teams);
         self::assertSame(60.0, $teams['OVERALL']['Club M']);
     }
+
+    public function test_a_missing_distance_scores_no_team_and_no_unplaced_runner(): void {
+        $results = [];
+        foreach ([['A', 1, 160000], ['B', 2, 150000], ['C', 3, 140000], ['D', 0, null]] as [$name, $place, $metres]) {
+            $results[] = ['club' => 'Club'] + self::runner($name, $place, $metres);
+        }
+
+        self::assertSame(['A' => 40.0, 'B' => 31.0, 'C' => 24.0], self::points($results));
+        $event = ['event_id' => 1, 'multiplier' => 1.0, 'event_date' => '2026-05-01', 'is_duration' => 1];
+        $rows = GrandPrixStandings::compute(GrandPrixRules::get(GrandPrixRules::MUT), [$event], $results, 2026);
+        self::assertNotContains('team', array_column($rows, 'entry_type'));
+        self::assertFalse(GrandPrixRules::get(GrandPrixRules::MUT)['carry_over']);
+    }
 }
