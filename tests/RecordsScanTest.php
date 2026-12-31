@@ -40,7 +40,7 @@ final class RecordsScanTest extends TestCase {
         $records = (new \ReflectionClass(RecordsDatabase::class))->newInstanceWithoutConstructor();
         $distance = new \ReflectionMethod($records, 'get_event_distance');
         foreach ([
-            'Autumn 5K' => '5K', 'Autumn 5 K Run' => '5K', 'Presidio 15K' => '15K', 'Valley 10K' => '10K',
+            'Autumn 5K' => '5K', 'Autumn 5 K Run' => '5K', 'Bay 5 km' => '5K', 'Delta 10km Road' => '10K', 'Presidio 15K' => '15K', 'Valley 10K' => '10K',
             'Redwoods Half Marathon' => 'Half Marathon', 'Capital Marathon' => 'Marathon',
             'Open 1500m' => '1500m', 'Relay 4x100m' => null, 'Trail 25K' => null, 'Ridge 11 Mile' => null,
         ] as $title => $expected) {

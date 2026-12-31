@@ -664,9 +664,9 @@ class RecordsDatabase {
 
         // Whole tokens only, so "15K" is not "5K" and a 4x100m relay is not the 100m.
         $patterns = [
-            '5 ?k' => '5K',
-            '10 ?k' => '10K',
-            '15 ?k' => '15K',
+            '5 ?km?' => '5K',
+            '10 ?km?' => '10K',
+            '15 ?km?' => '15K',
             'half[ -]?marathon' => 'Half Marathon',
             'marathon' => 'Marathon',
             '100m' => '100m',
