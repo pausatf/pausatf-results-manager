@@ -85,6 +85,8 @@ class Certificates {
      * The request only names a template; the stored result decides whether it applies.
      * Anything it does not prove falls back to the finisher certificate, and a result that
      * is not a finish has none. The value also keys the cache filename.
+     *
+     * @param array<string, mixed> $result
      */
     private function proven_template(array $result, string $template): ?string {
         if (!GrandPrixScoring::is_finisher($result)) {
@@ -442,6 +444,9 @@ class Certificates {
     /**
      * No TrueType fonts ship with the plugin, and GD's built-in font is 15 pixels high, so
      * it is drawn once and enlarged toward the requested size, within the card's width.
+     *
+     * @param \GdImage $image
+     * @param int $color
      */
     private function draw_builtin_text($image, string $text, int $size, $color, int $x, int $y): void {
         $width = max(1, imagefontwidth(5) * strlen($text));
@@ -451,9 +456,9 @@ class Certificates {
         $line = imagecreatetruecolor($width, $height);
         imagealphablending($line, false);
         imagesavealpha($line, true);
-        imagefill($line, 0, 0, imagecolorallocatealpha($line, 0, 0, 0, 127));
+        imagefill($line, 0, 0, (int) imagecolorallocatealpha($line, 0, 0, 0, 127));
         $rgb = imagecolorsforindex($image, $color);
-        imagestring($line, 5, 0, 0, $text, imagecolorallocate($line, $rgb['red'], $rgb['green'], $rgb['blue']));
+        imagestring($line, 5, 0, 0, $text, (int) imagecolorallocate($line, $rgb['red'], $rgb['green'], $rgb['blue']));
 
         // TrueType positions by baseline; match it so the layout holds.
         imagealphablending($image, true);

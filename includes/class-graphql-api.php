@@ -173,7 +173,11 @@ class GraphQLAPI {
         return $args;
     }
 
-    /** The requested page size within 1..$max; anything below 1 means the default. */
+    /**
+     * The requested page size within 1..$max; anything below 1 means the default.
+     *
+     * @param array<string, mixed> $args
+     */
     private static function limit(array $args, int $default, int $max): int {
         $limit = (int) ($args['limit'] ?? $default);
         return min($limit < 1 ? $default : $limit, $max);
