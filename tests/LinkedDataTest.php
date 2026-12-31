@@ -235,6 +235,22 @@ final class LinkedDataTest extends TestCase {
         self::assertSame('0', $data['results']['bindings'][0]['div']['value']);
     }
 
+    public function test_sparql_refuses_queries_beyond_its_limits(): void {
+        $endpoint = new SPARQLEndpoint();
+        $name = '?r pausatf:athleteName ?name .';
+        foreach ([
+            'SELECT ?name WHERE { ' . str_repeat($name, 21) . ' }',
+            'SELECT ?name WHERE { ' . $name . str_repeat(' ', 4100) . '}',
+        ] as $query) {
+            self::assertArrayHasKey('error', $endpoint->execute_query($query), $query);
+        }
+
+        $db = $GLOBALS['wpdb']->db;
+        $db->exec("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x < 20001)
+            INSERT INTO wp_pausatf_results (event_id, athlete_name) SELECT 1, 'Finisher ' || x FROM n");
+        self::assertStringContainsString('too large', $endpoint->execute_query('SELECT ?name WHERE { ' . $name . ' }')['error']);
+    }
+
     public function test_sparql_rechecks_publication_on_repeated_query(): void {
         $sparql = new SPARQLEndpoint();
         $query = 'SELECT ?name WHERE { ?result pausatf:athleteName ?name . }';

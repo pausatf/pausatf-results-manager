@@ -14,6 +14,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-rate-limit.php';
+
 /**
  * SPARQL Endpoint class
  */
@@ -55,7 +57,18 @@ class SPARQLEndpoint {
      *
      * @var int
      */
-    private int $timeout = 30;
+    private int $timeout = 10;
+
+    // Evaluation is a nested loop in PHP, so each input to it is bounded. A query over a
+    // limit fails: a partial answer would look complete.
+    private const MAX_QUERY_BYTES = 4096;
+    private const MAX_PATTERNS = 20;
+    private const MAX_BINDINGS = 20000;
+    private const MAX_POSTS = 2000;
+    private const MAX_RESULT_ROWS = 20000;
+    private const REQUESTS_PER_MINUTE = 30;
+
+    private float $deadline = 0.0;
 
     /**
      * Maximum results
@@ -143,6 +156,12 @@ class SPARQLEndpoint {
             return;
         }
 
+        if (!$this->request_allowed()) {
+            status_header(429);
+            $this->output_results(['error' => __('Too many requests. Try again in a minute.', 'pausatf-results')], 'json');
+            return;
+        }
+
         // Execute query
         $result = $this->execute_query($query);
 
@@ -194,6 +213,10 @@ class SPARQLEndpoint {
             return new \WP_REST_Response(['error' => __('Invalid query or format.', 'pausatf-results')], 400);
         }
 
+        if (!$this->request_allowed()) {
+            return new \WP_REST_Response(['error' => __('Too many requests. Try again in a minute.', 'pausatf-results')], 429);
+        }
+
         $result = $this->execute_query($query);
 
         if (isset($result['error'])) {
@@ -210,6 +233,10 @@ class SPARQLEndpoint {
         return $response;
     }
 
+    private function request_allowed(): bool {
+        return current_user_can('manage_options') || RateLimit::allow('sparql', self::REQUESTS_PER_MINUTE);
+    }
+
     /**
      * Execute SPARQL query
      *
@@ -218,12 +245,19 @@ class SPARQLEndpoint {
      */
     public function execute_query(string $query): array {
         try {
+            if (strlen($query) > self::MAX_QUERY_BYTES) {
+                return ['error' => 'Query is too long.'];
+            }
+
             // Parse query
             $parsed = $this->parse_query($query);
 
             if (isset($parsed['error'])) {
                 return $parsed;
             }
+
+            $this->check_complexity($parsed);
+            $this->deadline = microtime(true) + $this->timeout;
 
             // Load triples into memory
             $this->load_triples();
@@ -243,6 +277,23 @@ class SPARQLEndpoint {
             }
         } catch (\Exception $e) {
             return ['error' => $e->getMessage()];
+        }
+    }
+
+    /** @param array<string, mixed> $parsed */
+    private function check_complexity(array $parsed): void {
+        $patterns = count($parsed['template']['patterns'] ?? []);
+        foreach (array_merge([$parsed['where']], $parsed['where']['optional'] ?? []) as $group) {
+            $patterns += count($group['patterns'] ?? []);
+        }
+        if ($patterns > self::MAX_PATTERNS) {
+            throw new \RuntimeException('Query has too many triple patterns.');
+        }
+    }
+
+    private function check_deadline(): void {
+        if (microtime(true) > $this->deadline) {
+            throw new \RuntimeException('Query took too long.');
         }
     }
 
@@ -625,21 +676,23 @@ class SPARQLEndpoint {
 
         // Load events
         $events = PublicResults::linked_posts('pausatf_event');
+        $athletes = PublicResults::linked_posts('pausatf_athlete');
+        $results = $wpdb->get_results(PublicResults::linked_data_select() . ' ORDER BY r.id LIMIT ' . (self::MAX_RESULT_ROWS + 1));
+
+        if (count($events) > self::MAX_POSTS || count($athletes) > self::MAX_POSTS || count($results) > self::MAX_RESULT_ROWS) {
+            throw new \RuntimeException('The dataset is too large to query here. Use the RDF export or the REST API.');
+        }
 
         foreach ($events as $event) {
             $this->add_event_triples($event);
         }
 
         // Load athletes
-        $athletes = PublicResults::linked_posts('pausatf_athlete');
-
         foreach ($athletes as $athlete) {
             $this->add_athlete_triples($athlete);
         }
 
         // Load results
-        $results = $wpdb->get_results(PublicResults::linked_data_select() . ' ORDER BY r.id');
-
         foreach ($results as $result) {
             $this->add_result_triples($result);
         }
@@ -942,6 +995,7 @@ class SPARQLEndpoint {
         $new_bindings = [];
 
         foreach ($bindings as $binding) {
+            $this->check_deadline();
             // Substitute known values into pattern
             $s = $this->substitute_binding($pattern['subject'], $binding);
             $p = $this->substitute_binding($pattern['predicate'], $binding);
@@ -992,6 +1046,9 @@ class SPARQLEndpoint {
 
                 if ($match) {
                     $new_bindings[] = $new_binding;
+                    if (count($new_bindings) > self::MAX_BINDINGS) {
+                        throw new \RuntimeException('Query matches too much. Narrow its patterns.');
+                    }
                 }
             }
         }
@@ -1024,6 +1081,7 @@ class SPARQLEndpoint {
     private function apply_filters(array $bindings, array $filters): array {
         foreach ($filters as $filter) {
             $bindings = array_filter($bindings, function($binding) use ($filter) {
+                $this->check_deadline();
                 return $this->evaluate_filter($filter, $binding);
             });
         }

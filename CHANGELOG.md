@@ -21,6 +21,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 ### Security
 
 - Certificate templates are chosen from the stored result. The personal record template is removed.
+- The SPARQL endpoint limits query size, complexity, run time, data loaded and request rate.
 
 ### Added
 

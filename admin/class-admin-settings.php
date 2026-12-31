@@ -533,7 +533,7 @@ class AdminSettings {
     ];
 
     /** Transients RM sets (USATF membership lookups, certificate rate limits). PAUSATF Site also uses pausatf_ transients. */
-    public const TRANSIENT_PREFIXES = ['pausatf_usatf_', 'pausatf_cert_gen_'];
+    public const TRANSIENT_PREFIXES = ['pausatf_usatf_', 'pausatf_cert_gen_', 'pausatf_rate_'];
 
     public static function ajax_delete_all(): void {
         self::verify_nonce();
