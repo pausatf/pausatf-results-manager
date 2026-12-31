@@ -476,7 +476,8 @@ class RDFExporter {
         }
 
         // Distance/event specifics
-        $distance = get_post_meta($event->ID, '_event_distance', true);
+        $distance = get_post_meta($event->ID, '_pausatf_event_distance', true)
+            ?: get_post_meta($event->ID, '_event_distance', true);
         if ($distance) {
             $triples[] = [$uri, 'pausatf:distance', $this->literal($distance)];
         }
@@ -600,7 +601,8 @@ class RDFExporter {
         }
 
         // Club affiliation
-        $club = get_post_meta($athlete->ID, '_athlete_club', true);
+        $club = get_post_meta($athlete->ID, '_pausatf_club', true)
+            ?: get_post_meta($athlete->ID, '_athlete_club', true);
         if ($club) {
             $club_uri = $this->base_uri . 'clubs/' . sanitize_title($club);
             $triples[] = [$uri, 'schema:memberOf', $club_uri];

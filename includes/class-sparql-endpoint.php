@@ -721,7 +721,8 @@ class SPARQLEndpoint {
             $this->triples[] = [$uri, self::PREFIXES['pausatf'] . 'location', ['literal', $location]];
         }
 
-        $distance = get_post_meta($event->ID, '_event_distance', true);
+        $distance = get_post_meta($event->ID, '_pausatf_event_distance', true)
+            ?: get_post_meta($event->ID, '_event_distance', true);
         if ($distance) {
             $this->triples[] = [$uri, self::PREFIXES['pausatf'] . 'distance', ['literal', $distance]];
         }
@@ -756,7 +757,8 @@ class SPARQLEndpoint {
             $this->triples[] = [$uri, self::PREFIXES['schema'] . 'gender', ['literal', $gender]];
         }
 
-        $club = get_post_meta($athlete->ID, '_athlete_club', true);
+        $club = get_post_meta($athlete->ID, '_pausatf_club', true)
+            ?: get_post_meta($athlete->ID, '_athlete_club', true);
         if ($club) {
             $club_uri = $this->base_uri . 'clubs/' . sanitize_title($club);
             $this->triples[] = [$uri, self::PREFIXES['schema'] . 'memberOf', $club_uri];

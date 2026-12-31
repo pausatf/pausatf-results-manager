@@ -225,6 +225,18 @@ final class LinkedDataTest extends TestCase {
         }
     }
 
+    public function test_distance_and_club_come_from_the_keys_the_plugin_writes(): void {
+        $GLOBALS['linked_meta'][1]['_pausatf_event_distance'] = '10K';
+        $GLOBALS['linked_meta'][10]['_pausatf_club'] = 'Test Striders';
+        $rdf = new RDFExporter();
+        self::assertStringContainsString('pausatf:distance "10K"', $rdf->generate_event_rdf(1));
+        self::assertStringContainsString('Test Striders', $rdf->generate_athlete_rdf(10));
+        $data = (new SPARQLEndpoint())->execute_query(
+            'SELECT ?distance ?team WHERE { ?e pausatf:distance ?distance . ?a schema:memberOf ?t . ?t schema:name ?team . }'
+        );
+        self::assertSame(['10K', 'Test Striders'], array_column($data['results']['bindings'][0], 'value'));
+    }
+
     public function test_printed_zeroes_survive_linked_data_export(): void {
         $GLOBALS['wpdb']->db->exec("UPDATE wp_pausatf_results SET division = '0', bib = '0', points = 0 WHERE id = 1");
         $document = (new RDFExporter())->generate_result_rdf(1);

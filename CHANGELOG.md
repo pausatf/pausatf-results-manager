@@ -23,6 +23,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 - Scheduled and batch imports process a bounded number of pages and back off pages that fail.
 - `event.created` fires when an event is first published, including imports, and paused webhooks receive no queued or retried deliveries.
 - Deactivation removes queued import and webhook jobs.
+- RDF and SPARQL include event distance and athlete club from the keys the plugin writes.
 
 ### Security
 
