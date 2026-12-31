@@ -5,6 +5,7 @@ Checked against the sources below, all read on 2026-12-30.
 ## Sources
 
 - 2026 USATF Competition Rules (official flipbook; listed at https://www.usatf.org/governance/rule-books, which lists no 2027 edition). Page numbers are the printed footer numbers.
+- Readings: the rows read on 2026-12-30 were checked against the flipbook by a separate reader on 2026-12-31, who confirmed the rules, pages and quotes cited here.
 
 ## Checks
 

@@ -5,6 +5,7 @@ Checked against the sources below, all read on 2026-12-30.
 ## Sources
 
 - 2026 USATF Competition Rules (official flipbook; listed at https://www.usatf.org/governance/rule-books, which lists no 2027 edition). Page numbers are the printed footer numbers.
+- Readings: the rows read on 2026-12-30 were checked against the flipbook by a separate reader on 2026-12-31, who confirmed the rules, pages and quotes cited here.
 - Secondary, used where the book was not read: USATF event pages for the 2025-26 cross country championships, https://www.usatf.org/events/2025/2025-26-usatf-cross-country-championships/technical-instructions and the 2025-26 national club cross country championships, https://www.usatf.org/events/2025/2025-26-usatf-national-club-cross-country-champion/technical-instructions, and the 2026-27 club championships, https://www.usatf.org/events/2026/2026-27-usatf-club-cross-country-national-champion/competition-information
 
 ## Checks
@@ -30,6 +31,8 @@ Checked against the sources below, all read on 2026-12-30.
 - Qualifying standards: the outdated table was removed.
 - Championship road distances and schedule template are planning data, not rules.
 - Residency and membership proof for eligibility.
+- Team scoring at mountain, ultra and trail championships (Rule 21.4, p. 28: the top three score, the top five for open men under 30 km, in ten-year divisions). No such championship type exists here.
+- Youth cross country distances (Rule 304.2, p. 181).
 
 ## Open questions
 
