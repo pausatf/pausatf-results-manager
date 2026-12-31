@@ -447,7 +447,7 @@ JetpackShell::open_page(
                         </button>
                         <span class="spinner" style="float: none;"></span>
                         <p class="description">
-                            <?php esc_html_e('Scans all imported results to identify potential association records.', 'pausatf-results'); ?>
+                            <?php esc_html_e('Scans results of published events and lists up to 25 potential association records. Nothing is saved.', 'pausatf-results'); ?>
                         </p>
                     </td>
                 </tr>

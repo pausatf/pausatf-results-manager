@@ -966,6 +966,7 @@ check_import(get_option('pausatf_usatf_api_key') === false && get_option('pausat
     'Expected an empty provider fixture.');
 $enable_usatf = static fn() => ['usatf_verification' => true, 'runsignup_integration' => false];
 add_filter('pre_option_pausatf_features', $enable_usatf);
+add_filter('pausatf_results_integration_settings', static fn() => ['usatf_verification']);
 $administrator = get_current_user_id();
 try {
     $fields = AdminSettings::integration_groups()['usatf_verification']['fields'];

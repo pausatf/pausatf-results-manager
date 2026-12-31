@@ -21,6 +21,9 @@ final class IntegrationSettingsTest extends TestCase
     protected function setUp(): void
     {
         require_once __DIR__ . '/fixtures/integration-settings.php';
+        // As a site whose own code calls the other providers.
+        $GLOBALS['pausatf_test_filters']['pausatf_results_integration_settings'] = static fn() => array_keys(self::PROVIDERS);
+        $GLOBALS['pausatf_test_options']['pausatf_features'] = ['runsignup_integration' => true];
         foreach (self::PROVIDERS as $fields) {
             foreach ($fields as $field) {
                 $GLOBALS['pausatf_test_options']['pausatf_' . $field] = bin2hex(random_bytes(16));
@@ -91,6 +94,13 @@ final class IntegrationSettingsTest extends TestCase
             self::assertStringContainsString('Integration settings saved.', $response);
             self::assertTrue($expected === $GLOBALS['pausatf_test_options']);
         }
+    }
+
+    public function testOnlyProvidersThatRunByThemselvesAskForKeys(): void
+    {
+        unset($GLOBALS['pausatf_test_filters']['pausatf_results_integration_settings']);
+        $GLOBALS['pausatf_test_options']['pausatf_features'] = array_fill_keys(array_keys(self::PROVIDERS), true);
+        self::assertSame(['strava_sync'], array_keys(\PAUSATF\Results\Admin\AdminSettings::integration_groups()));
     }
 
     public function testAllProvidersShareOneValidationPass(): void
@@ -174,7 +184,7 @@ final class IntegrationSettingsTest extends TestCase
 
     public function testOverlappingSubmissionsCannotMixProviderValues(): void
     {
-        $GLOBALS['pausatf_test_options']['pausatf_features'] = ['usatf_verification' => true];
+        $GLOBALS['pausatf_test_options']['pausatf_features'] = ['runsignup_integration' => true, 'usatf_verification' => true];
         $originalKey = get_option('pausatf_usatf_api_key');
         $form = $this->form();
         $secret = bin2hex(random_bytes(8));
@@ -212,7 +222,7 @@ final class IntegrationSettingsTest extends TestCase
 
     public function testFailedProviderRestoresEarlierProviderChanges(): void
     {
-        $GLOBALS['pausatf_test_options']['pausatf_features'] = ['usatf_verification' => true];
+        $GLOBALS['pausatf_test_options']['pausatf_features'] = ['runsignup_integration' => true, 'usatf_verification' => true];
         $GLOBALS['settings_fail'] = 'pausatf_usatf_api_secret';
         $before = $GLOBALS['pausatf_test_options'];
         $response = render_integration_settings($this->form() + [

@@ -202,7 +202,7 @@ If an import fails, inspect `error` and the returned `event_id` when present. Th
 
 ### Athlinks history
 
-Enable `athlinks_integration` and enter the API key under **Settings > Integrations**. The integration uses the existing v1 client. Confirm access and response fields with the provider before enabling scheduled imports. Call it from trusted code that checks permission to manage the athlete and publish results.
+Enable `athlinks_integration`, add it to the `pausatf_results_integration_settings` filter ([modules](modules.md)) and enter the API key under **Settings > Integrations**. The integration uses the existing v1 client. Confirm access and response fields with the provider before enabling scheduled imports. Call it from trusted code that checks permission to manage the athlete and publish results.
 
 1. Match a published `pausatf_athlete` to the correct profile. `link_athlete($athlete_id, $athlinks_id)` verifies the profile ID before saving. A profile already linked to another athlete requires review.
 2. Call `sync_athlete_results($athlete_id, $athlinks_id)`. The client checks pages of 100 before importing, with a limit of 100,000 results. Overlapping pages, contradictory totals and invalid times stop the sync. The competition day follows the supplied race date. The event's placement setting selects gun or chip time. An explicit nonfinish carries no scoring time.
@@ -213,7 +213,7 @@ Only one history can write at a time. The importer scans legacy Athlinks records
 
 ### RunSignup imports
 
-Use `RunSignUpIntegration` from a trusted job or from code that checks who can create and publish events. Enable `runsignup_integration` and configure the key and secret in **Settings > Integrations**. Existing keys use the legacy format. For a [v2 API key](https://runsignup.com/API/ApiKeys), set the PHP constant `PAUSATF_RUNSIGNUP_V2` to `true`. Load any secrets from the site's secret store.
+Use `RunSignUpIntegration` from a trusted job or from code that checks who can create and publish events. Enable `runsignup_integration`, add it to the `pausatf_results_integration_settings` filter ([modules](modules.md)) and configure the key and secret in **Settings > Integrations**. Existing keys use the legacy format. For a [v2 API key](https://runsignup.com/API/ApiKeys), set the PHP constant `PAUSATF_RUNSIGNUP_V2` to `true`. Load any secrets from the site's secret store.
 
 RunSignup has [announced a caller registration requirement](https://runsignup.com/API/ChangeLog) for January 1, 2027 or later. Supply the caller token and password together through `PAUSATF_RUNSIGNUP_API_REG` and `PAUSATF_RUNSIGNUP_API_REG_SECRET`. Caller registration is separate from race access. Check [access to historical results](https://runsignup.com/API/race/:race_id/results/get-results/GET) before importing races over a year old.
 

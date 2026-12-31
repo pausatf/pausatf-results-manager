@@ -28,6 +28,10 @@ The upgrade does not run from WP-CLI alone, because WP-CLI does not fire `admin_
 
 ## Changes that alter what you see
 
+### Integrations nothing calls
+
+`performance_tracker`, `runsignup_integration`, `timing_systems` and `ultrasignup_import` are now off by default: the plugin itself never runs them. A site whose own code uses one of these classes, and has never saved **Settings > Features**, must enable it there. **Settings > Integrations** asks only for Strava keys unless the `pausatf_results_integration_settings` filter adds a provider. Saved keys are kept.
+
 ### One ranking row per athlete
 
 Rankings merge rows under the same athlete identity as Grand Prix, so different spellings take one place and two athletes who share a name but have different profiles take two. With the ranking system enabled, the first wp-admin request adds `pausatf_rankings.athlete_key`, replaces the unique index on the printed name and sets `pausatf_results_rankings_schema` to `1`. No row is deleted. Regenerate rankings to apply the merge. Athlete history and the leaderboard still group by printed name.

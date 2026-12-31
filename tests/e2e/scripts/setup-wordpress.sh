@@ -145,6 +145,7 @@ echo "Enabling all plugin features..."
 wp eval "
 \$features = array(
     'runsignup_integration' => true,
+    'strava_sync' => true,
     'club_manager' => true,
     'usatf_rules_engine' => true,
     'records_database' => true,
