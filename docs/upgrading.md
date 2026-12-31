@@ -28,6 +28,10 @@ The upgrade does not run from WP-CLI alone, because WP-CLI does not fire `admin_
 
 ## Changes that alter what you see
 
+### Unpublished events in standings and rankings
+
+Grand Prix standings and rankings now read only published, password-free events. Stored rows from before this change are not rewritten on upgrade: recalculate each series and use **Regenerate All Rankings** once. Seasons other than the current one can be rebuilt with `GrandPrix::calculate_standings()` and `RankingSystem::regenerate_all($year)`.
+
 ### Import history
 
 **Re-parse All Events** previously marked completed imports as pending. The upgrade preserves existing statuses, including rows already marked pending. Use [Review import sources](reference.md#review-import-sources) to check those rows against the original pages. Update any automation that expected `pausatf_reparse_all` to change the log. A check leaves the live event and its history intact.

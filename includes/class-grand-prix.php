@@ -19,6 +19,10 @@ require_once __DIR__ . '/class-grand-prix-scoring.php';
 
 require_once __DIR__ . '/class-grand-prix-standings.php';
 
+require_once __DIR__ . '/class-public-results.php';
+
+require_once __DIR__ . '/class-event-date.php';
+
 /**
  * Grand Prix series management
  */
@@ -54,6 +58,9 @@ class GrandPrix {
         add_action('pausatf_results_imported', [$this, 'update_standings_for_event'], 10, 2);
         add_action('pausatf_result_corrected', [$this, 'update_standings_for_event'], 10, 2);
         add_action('pausatf_result_imported', [$this, 'update_standings_for_event'], 10, 2);
+        add_action('pausatf_results_deleted', [$this, 'update_standings_for_event'], 10, 2);
+        // Also fires when a scheduled event publishes and when only the password changes.
+        add_action('wp_after_insert_post', [$this, 'on_event_saved'], 10, 4);
         add_action('admin_init', [self::class, 'maybe_upgrade']);
     }
 
@@ -280,7 +287,7 @@ class GrandPrix {
              FROM {$events_table} gpe
              INNER JOIN {$wpdb->posts} p ON gpe.event_id = p.ID
              " . EventDate::sql_join('p.ID', 'pm') . "
-             WHERE gpe.series_id = %d
+             WHERE gpe.series_id = %d AND " . PublicResults::PUBLIC_EVENT . "
              ORDER BY gpe.event_order, " . EventDate::sql_expr('pm'),
             $series_id
         ), ARRAY_A);
@@ -316,14 +323,15 @@ class GrandPrix {
         $event_multipliers = array_column($events, 'multiplier', 'event_id');
 
         if (empty($event_ids)) {
-            return 0;
+            // Every event may have been withdrawn since the last calculation.
+            return $this->replace_standings($series_id, []);
         }
 
         // Get all results for series events
         $placeholders = implode(',', array_fill(0, count($event_ids), '%d'));
         $sql = "SELECT r.*, p.post_title as event_name
                 FROM {$results_table} r
-                INNER JOIN {$wpdb->posts} p ON r.event_id = p.ID
+                " . PublicResults::event_join() . "
                 WHERE r.event_id IN ({$placeholders})
                 ORDER BY r.athlete_name, r.event_id";
 
@@ -331,7 +339,10 @@ class GrandPrix {
 
         $rules = GrandPrixRules::get((string) ($series['ruleset'] ?? ''));
         if ($rules !== null) {
-            return $this->store_rule_standings($series_id, GrandPrixStandings::compute($rules, $events, $results, (int) ($series['season_year'] ?? gmdate('Y'))));
+            return $this->replace_standings($series_id, array_map(
+                self::rule_row(...),
+                GrandPrixStandings::compute($rules, $events, $results, (int) ($series['season_year'] ?? gmdate('Y')))
+            ));
         }
 
         // Group results by athlete
@@ -396,12 +407,9 @@ class GrandPrix {
         // Break the reference: a later foreach over $athlete would otherwise overwrite the last athlete.
         unset($athlete);
 
-        // Clear existing standings
-        $wpdb->delete($this->standings_table, ['series_id' => $series_id]);
-
         // Insert new standings by division
         $divisions = $series['divisions'] ?? ['OPEN'];
-        $count = 0;
+        $rows = [];
 
         foreach ($divisions as $division) {
             // 'X' holds results whose sex is neither recorded nor printed in the division.
@@ -415,11 +423,7 @@ class GrandPrix {
                 $ranks = GrandPrixScoring::competition_ranks(array_column($division_athletes, 'total_points'));
 
                 foreach ($division_athletes as $index => $athlete) {
-                    $rank = $ranks[$index];
-                    $count++;
-
-                    $wpdb->insert($this->standings_table, [
-                        'series_id' => $series_id,
+                    $rows[] = [
                         'athlete_id' => $athlete['athlete_id'],
                         'athlete_name' => $athlete['name'],
                         'athlete_key' => $athlete['identity']['key'],
@@ -428,41 +432,57 @@ class GrandPrix {
                         'gender' => $gender,
                         'total_points' => $athlete['total_points'],
                         'races_completed' => $athlete['races_completed'],
-                        'rank_position' => $rank,
+                        'rank_position' => $ranks[$index],
                         'results_data' => json_encode($athlete['results']),
-                    ]);
+                    ];
                 }
             }
         }
 
-        return $count;
+        return $this->replace_standings($series_id, $rows);
     }
 
     /**
-     * Replace a series' standings with rows from GrandPrixStandings::compute().
+     * @param array<string, mixed> $row A GrandPrixStandings::compute() row.
+     * @return array<string, mixed>
+     */
+    private static function rule_row(array $row): array {
+        return [
+            'athlete_id' => $row['athlete_id'],
+            'athlete_name' => $row['name'],
+            'athlete_key' => $row['key'],
+            'entry_type' => $row['entry_type'],
+            'standing_type' => $row['standing_type'],
+            'verified' => $row['verified'] ? 1 : 0,
+            'division' => $row['division'],
+            'gender' => $row['gender'],
+            'total_points' => $row['total_points'],
+            'races_completed' => $row['races_completed'],
+            'rank_position' => $row['rank_position'],
+            'results_data' => json_encode($row['races']),
+        ];
+    }
+
+    /**
+     * Swap a series' stored standings in one transaction, so a failed write keeps the old ones.
      *
      * @param list<array<string, mixed>> $rows
+     * @return int Rows stored, 0 on failure.
      */
-    private function store_rule_standings(int $series_id, array $rows): int {
+    private function replace_standings(int $series_id, array $rows): int {
         global $wpdb;
-        $wpdb->delete($this->standings_table, ['series_id' => $series_id]);
-        foreach ($rows as $row) {
-            $wpdb->insert($this->standings_table, [
-                'series_id' => $series_id,
-                'athlete_id' => $row['athlete_id'],
-                'athlete_name' => $row['name'],
-                'athlete_key' => $row['key'],
-                'entry_type' => $row['entry_type'],
-                'standing_type' => $row['standing_type'],
-                'verified' => $row['verified'] ? 1 : 0,
-                'division' => $row['division'],
-                'gender' => $row['gender'],
-                'total_points' => $row['total_points'],
-                'races_completed' => $row['races_completed'],
-                'rank_position' => $row['rank_position'],
-                'results_data' => json_encode($row['races']),
-            ]);
+        $wpdb->query('START TRANSACTION');
+        if ($wpdb->delete($this->standings_table, ['series_id' => $series_id]) === false) {
+            $wpdb->query('ROLLBACK');
+            return 0;
         }
+        foreach ($rows as $row) {
+            if (!$wpdb->insert($this->standings_table, ['series_id' => $series_id] + $row)) {
+                $wpdb->query('ROLLBACK');
+                return 0;
+            }
+        }
+        $wpdb->query('COMMIT');
         return count($rows);
     }
 
@@ -536,6 +556,15 @@ class GrandPrix {
         foreach ($series_ids as $series_id) {
             $this->calculate_standings((int) $series_id);
         }
+    }
+
+    /** A withdrawn, protected or newly published event changes what its series may show. */
+    public function on_event_saved(int $post_id, \WP_Post $post, bool $update, ?\WP_Post $before): void {
+        if ($post->post_type !== 'pausatf_event'
+            || PublicResults::is_public($post) === ($before !== null && PublicResults::is_public($before))) {
+            return;
+        }
+        $this->update_standings_for_event($post_id, 0);
     }
 
     /**

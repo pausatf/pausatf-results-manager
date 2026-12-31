@@ -79,7 +79,7 @@ Pass these to `add_event_to_series($series_id, $event_id, $options)`:
 
 ## How standings are computed
 
-`GrandPrix::calculate_standings($series_id)` loads the series' events and every result row for them, runs `GrandPrixStandings::compute()` and replaces all stored rows for the series. `compute()` has no database access.
+`GrandPrix::calculate_standings($series_id)` loads the series' published, password-free events and every result row for them, runs `GrandPrixStandings::compute()` and replaces all stored rows for the series. `compute()` has no database access.
 
 ### Who scores
 
@@ -135,7 +135,7 @@ The result row is the `pausatf_results` row: `athlete_name`, `athlete_id`, `athl
 
 ## Recomputing
 
-Every RM importer fires `pausatf_results_imported` (event ID, result count) once per event after it stores that event's results: the Import screen, the scheduled sync and batch import, `POST /pausatf/v1/import`, the canonical event import, CSV, Hy-Tek, RunSignUp, Athlinks, the timing systems and UltraSignUp. `GrandPrix` listens for it and recomputes every series containing the event, so standings follow imports without site code. It also listens for `pausatf_result_imported` with the same arguments, which RM never fires, so a site can trigger a recompute for an event itself; or call `calculate_standings()` as in the example above. Recomputing deletes and rewrites the series' standing rows.
+Every RM importer fires `pausatf_results_imported` (event ID, result count) once per event after it stores that event's results: the Import screen, the scheduled sync and batch import, `POST /pausatf/v1/import`, the canonical event import, CSV, Hy-Tek, RunSignUp, Athlinks, the timing systems and UltraSignUp. `GrandPrix` listens for it and recomputes every series containing the event, so standings follow imports without site code. It also listens for `pausatf_result_imported` with the same arguments, which RM never fires, so a site can trigger a recompute for an event itself; or call `calculate_standings()` as in the example above. RM also recomputes when results are deleted and when a series event becomes public or stops being public (draft, private, trash or a password). Recomputing replaces the series' standing rows in one transaction.
 
 ## Display
 

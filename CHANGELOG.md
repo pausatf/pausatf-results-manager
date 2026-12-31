@@ -13,6 +13,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 - Grand Prix and cross country team scoring no longer count DNF, DNS or DQ rows.
 - RM no longer replaces PAUSATF Site's `pausatf_discipline` and `pausatf_series` registrations.
 - `[pausatf_results]` is left to PAUSATF Site when it has registered it. RM's results tables are available as `[pausatf_event_results]`.
+- Grand Prix standings and rankings use public events only, follow status and password changes and result deletion, and are replaced in one transaction.
 
 ### Security
 

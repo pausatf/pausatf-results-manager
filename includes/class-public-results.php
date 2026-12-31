@@ -13,7 +13,8 @@ final class PublicResults {
     /** Finishing order. Legacy zero-place and NULL rows, such as DNF, come last. */
     public const PLACE_ORDER = 'r.place IS NULL OR r.place <= 0, r.place, r.id';
 
-    private const PUBLIC_EVENT = "p.post_type = 'pausatf_event' AND p.post_status = 'publish' AND LENGTH(p.post_password) = 0";
+    /** Use alias p for the event post. */
+    public const PUBLIC_EVENT = "p.post_type = 'pausatf_event' AND p.post_status = 'publish' AND LENGTH(p.post_password) = 0";
 
     // Older installations may not have sex or sex_listed until the next admin visit.
     private const FIELDS = [
@@ -42,7 +43,7 @@ final class PublicResults {
         return is_object($post) && self::is_public($post, $type) ? $post : null;
     }
 
-    private static function is_public(object $post, string $type): bool {
+    public static function is_public(object $post, string $type = 'pausatf_event'): bool {
         return $post->post_type === $type && $post->post_status === 'publish' && $post->post_password === '';
     }
 

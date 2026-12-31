@@ -62,6 +62,24 @@ final class PublicResultsWpdb {
         return $this->db->query($sql)->fetchColumn();
     }
 
+    public function query(string $sql): int|false {
+        return $this->db->exec($sql === 'START TRANSACTION' ? 'BEGIN' : $sql);
+    }
+
+    public function insert(string $table, array $data): int|false {
+        $statement = $this->db->prepare("INSERT INTO {$table} (" . implode(',', array_keys($data))
+            . ') VALUES (' . implode(',', array_fill(0, count($data), '?')) . ')');
+        return $statement->execute(array_values($data)) ? 1 : false;
+    }
+
+    public function delete(string $table, array $where): int|false {
+        $clauses = [];
+        foreach ($where as $column => $value) {
+            $clauses[] = $value === null ? "{$column} IS NULL" : "{$column} = " . $this->db->quote((string) $value);
+        }
+        return $this->db->exec("DELETE FROM {$table} WHERE " . implode(' AND ', $clauses));
+    }
+
     public function get_row(string $sql, $mode = 'OBJECT'): array|object|null {
         return $this->get_results($sql, $mode)[0] ?? null;
     }

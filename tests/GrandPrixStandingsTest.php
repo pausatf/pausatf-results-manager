@@ -30,6 +30,9 @@ final class StandingsWpdbDouble {
     public function get_results(string $sql, $output = null): array {
         return str_contains($sql, 'grand_prix_events') ? $this->events : $this->results;
     }
+    public function query(string $sql): int {
+        return 0;
+    }
     public function delete(string $table, array $where): int {
         return 0;
     }

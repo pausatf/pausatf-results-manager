@@ -17,6 +17,7 @@ if (!defined('ABSPATH')) {
 }
 
 require_once __DIR__ . '/class-grand-prix-scoring.php';
+require_once __DIR__ . '/class-public-results.php';
 
 /**
  * Ranking system for athletes
@@ -113,10 +114,10 @@ class RankingSystem {
         // One row per athlete: the row holding the best time, so the event, date and result id
         // belong to that performance (MIN() with non-aggregated columns returned an arbitrary row).
         [$event_pattern, $event_exclude] = self::event_title_filter($event);
-        $where = ["r.time_seconds IS NOT NULL", "r.time_seconds > 0", "e.post_title REGEXP %s"];
+        $where = ["r.time_seconds IS NOT NULL", "r.time_seconds > 0", "p.post_title REGEXP %s"];
         $params = [$event_pattern];
         if ($event_exclude !== null) {
-            $where[] = "e.post_title NOT REGEXP %s";
+            $where[] = "p.post_title NOT REGEXP %s";
             $params[] = $event_exclude;
         }
         if ($gender === 'M' || $gender === 'F') {
@@ -136,12 +137,12 @@ class RankingSystem {
         $sql = "SELECT athlete_name, athlete_id, best_time, time_display, result_id, event_name, event_date, race_count
                 FROM (
                     SELECT r.athlete_name, r.athlete_id, r.time_seconds AS best_time, r.time_display, r.id AS result_id,
-                           e.post_title AS event_name, " . EventDate::sql_expr('pm') . " AS event_date,
+                           p.post_title AS event_name, " . EventDate::sql_expr('pm') . " AS event_date,
                            ROW_NUMBER() OVER (PARTITION BY r.athlete_name ORDER BY r.time_seconds, " . EventDate::sql_expr('pm') . ", r.id) AS best_row,
                            COUNT(*) OVER (PARTITION BY r.athlete_name) AS race_count
                     FROM {$this->results_table} r
-                    INNER JOIN {$wpdb->posts} e ON r.event_id = e.ID
-                    " . EventDate::sql_join('e.ID', 'pm') . "
+                    " . PublicResults::event_join() . "
+                    " . EventDate::sql_join('p.ID', 'pm') . "
                     WHERE " . implode(' AND ', $where) . "
                 ) ranked
                 WHERE best_row = 1
@@ -252,13 +253,13 @@ class RankingSystem {
                     r.*,
                     " . EventDate::sql_expr('pm') . " as event_date
                 FROM {$this->results_table} r
-                INNER JOIN {$wpdb->posts} e ON r.event_id = e.ID
-                " . EventDate::sql_join('e.ID', 'pm') . "
+                " . PublicResults::event_join() . "
+                " . EventDate::sql_join('p.ID', 'pm') . "
                 WHERE r.time_seconds IS NOT NULL
                   AND r.time_seconds > 0
                   AND r.athlete_age >= %d
                   AND r.sex = %s
-                  AND (e.post_title LIKE %s OR e.post_title LIKE %s)";
+                  AND (p.post_title LIKE %s OR p.post_title LIKE %s)";
 
         $params = [AgeGrading::MIN_AGE, $gender, '%' . $event . '%', '%' . str_replace('K', ' K', $event) . '%'];
 
@@ -302,12 +303,11 @@ class RankingSystem {
         // Clear existing
         $delete_where = [
             'ranking_type' => $ranking_type,
+            // All-time rows have no season, and must not take the seasonal ones with them.
+            'season_year' => $season,
             'event' => $event,
             'gender' => $gender,
         ];
-        if ($season) {
-            $delete_where['season_year'] = $season;
-        }
         $wpdb->delete($this->rankings_table, $delete_where);
 
         // Insert ranked
@@ -339,6 +339,41 @@ class RankingSystem {
         }
 
         return $rank;
+    }
+
+    /**
+     * Rankings are stored snapshots, so an event that stops being public has to be taken
+     * out of the lists it appears in.
+     */
+    public static function on_event_saved(int $post_id, \WP_Post $post, bool $update, ?\WP_Post $before): void {
+        if ($post->post_type === 'pausatf_event' && $before !== null
+            && PublicResults::is_public($before) && !PublicResults::is_public($post)) {
+            (new self())->remove_event($post_id);
+        }
+    }
+
+    public function remove_event(int $event_id): void {
+        global $wpdb;
+        $in_event = "best_result_id IN (SELECT id FROM {$this->results_table} WHERE event_id = %d)";
+        $lists = $wpdb->get_results($wpdb->prepare(
+            "SELECT DISTINCT ranking_type, season_year, event, venue_type, gender, division_code
+             FROM {$this->rankings_table} WHERE {$in_event}
+             ORDER BY season_year",
+            $event_id
+        ), ARRAY_A);
+        if (!$lists) {
+            return;
+        }
+        // Remove first: a list that cannot be rebuilt must not keep the withdrawn result.
+        $wpdb->query($wpdb->prepare("DELETE FROM {$this->rankings_table} WHERE {$in_event}", $event_id));
+        foreach ($lists as $list) {
+            $season = $list['season_year'] === null ? null : (int) $list['season_year'];
+            if ($list['ranking_type'] === 'age_graded') {
+                $this->generate_age_graded_rankings($list['event'], $list['gender'], $season);
+            } else {
+                $this->generate_rankings($list['event'], $list['gender'], $list['division_code'], $season, $list['venue_type']);
+            }
+        }
     }
 
     /**
