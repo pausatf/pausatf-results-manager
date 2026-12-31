@@ -6,7 +6,7 @@
  *
  * @package PAUSATF\Results\Models
  * @since 3.0.0
- * @requires PHP 8.4
+ * @requires PHP 8.5
  */
 
 declare(strict_types=1);

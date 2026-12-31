@@ -8,7 +8,7 @@ WordPress plugin to import, manage, and display PA-USATF legacy competition resu
 
 | Component | Details |
 |-----------|---------|
-| PHP | >= 8.4 |
+| PHP | >= 8.5 |
 | WordPress | 6.0+ |
 | Testing | PHPUnit 13, Codeception 5 (E2E) |
 | Linting | PHPCS with WPCS 3.1, PHPStan (WordPress extension) |

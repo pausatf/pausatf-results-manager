@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- PHP 8.4 or newer and Composer. The code uses PHP 8.4 syntax (property hooks in `includes/models/class-athlete-result.php`).
+- PHP 8.5 or newer and Composer. The code uses PHP 8.4 syntax (property hooks in `includes/models/class-athlete-result.php`).
 - Node 22.22.2 or newer and npm 10 or newer, for the JavaScript and CSS assets only.
 - WordPress 6.0 or newer to run the plugin. CI runs WordPress 7.2.
 

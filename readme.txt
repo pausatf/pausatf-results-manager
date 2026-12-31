@@ -3,7 +3,7 @@ Contributors: thomasvincent
 Tags: results, athletics, track-and-field, race-results, importer
 Requires at least: 6.0
 Tested up to: 7.2
-Requires PHP: 8.4
+Requires PHP: 8.5
 Stable tag: 2.5.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html

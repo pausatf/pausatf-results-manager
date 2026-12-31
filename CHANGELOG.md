@@ -10,6 +10,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 - Unverified Grand Prix standings are marked provisional in the shortcode and carry `verified` in GraphQL.
 - `performance_tracker`, `runsignup_integration`, `timing_systems` and `ultrasignup_import` are off by default, and the settings screen asks for Strava keys only unless `pausatf_results_integration_settings` adds a provider.
 - The Race Director Portal no longer asks whether an event is USATF sanctioned.
+- PHP 8.5 is now the minimum, the version Ubuntu 26.04 LTS ships. CI, container images and static analysis use it.
 
 ### Fixed
 
