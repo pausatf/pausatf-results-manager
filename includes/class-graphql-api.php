@@ -13,6 +13,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-rate-limit.php';
+
 /**
  * GraphQL API implementation
  */
@@ -21,6 +23,17 @@ class GraphQLAPI {
      * GraphQL endpoint
      */
     private const ENDPOINT = 'pausatf-graphql';
+
+    private const MAX_BODY_BYTES = 16384;
+    private const MAX_RECORDS = 500;
+    private const REQUESTS_PER_MINUTE = 60;
+
+    /** Fields whose data belongs to an optional feature. */
+    private const FEATURE_FIELDS = [
+        'records' => 'records_database',
+        'rankings' => 'ranking_system',
+        'grandPrix' => 'grand_prix',
+    ];
 
     public function register_hooks(): void {
         FeatureManager::on_init([$this, 'register_endpoint']);
@@ -59,12 +72,24 @@ class GraphQLAPI {
             exit;
         }
 
-        // Get query
-        $input = json_decode(file_get_contents('php://input'), true);
+        if (!current_user_can('manage_options') && !RateLimit::allow('graphql', self::REQUESTS_PER_MINUTE)) {
+            status_header(429);
+            echo json_encode(['errors' => [['message' => 'Too many requests. Try again in a minute.']]]);
+            exit;
+        }
+
+        // Get query. Read one byte past the cap so an oversized body is detected.
+        $body = (string) file_get_contents('php://input', false, null, 0, self::MAX_BODY_BYTES + 1);
+        if (strlen($body) > self::MAX_BODY_BYTES) {
+            status_header(413);
+            echo json_encode(['errors' => [['message' => 'Request is too large.']]]);
+            exit;
+        }
+        $input = json_decode($body, true);
         $query = $input['query'] ?? '';
         $variables = $input['variables'] ?? [];
 
-        if (empty($query)) {
+        if (!is_string($query) || !is_array($variables) || $query === '') {
             echo json_encode(['errors' => [['message' => 'No query provided']]]);
             exit;
         }
@@ -88,15 +113,22 @@ class GraphQLAPI {
         }
 
         $data = [];
+        $errors = [];
 
         foreach ($parsed['fields'] as $field => $args) {
             $resolver = $this->get_resolver($field);
-            if ($resolver) {
-                $data[$field] = $resolver($args, $variables);
+            if (!$resolver) {
+                continue;
             }
+            if (isset(self::FEATURE_FIELDS[$field]) && !FeatureManager::is_enabled(self::FEATURE_FIELDS[$field])) {
+                $data[$field] = null;
+                $errors[] = ['message' => "The {$field} query is not available on this site."];
+                continue;
+            }
+            $data[$field] = $resolver($args, $variables);
         }
 
-        return ['data' => $data];
+        return $errors ? ['data' => $data, 'errors' => $errors] : ['data' => $data];
     }
 
     /**
@@ -141,6 +173,12 @@ class GraphQLAPI {
         return $args;
     }
 
+    /** The requested page size within 1..$max; anything below 1 means the default. */
+    private static function limit(array $args, int $default, int $max): int {
+        $limit = (int) ($args['limit'] ?? $default);
+        return min($limit < 1 ? $default : $limit, $max);
+    }
+
     /**
      * Get resolver for field
      */
@@ -169,7 +207,7 @@ class GraphQLAPI {
     private function resolve_events(array $args, array $variables): array {
         $query_args = [
             'post_type' => 'pausatf_event',
-            'posts_per_page' => min((int) ($args['limit'] ?? 20), 100),
+            'posts_per_page' => self::limit($args, 20, 100),
             'post_status' => 'publish',
             'has_password' => false,
         ];
@@ -272,7 +310,7 @@ class GraphQLAPI {
     private function resolve_athletes(array $args, array $variables): array {
         $query_args = [
             'post_type' => 'pausatf_athlete',
-            'posts_per_page' => min((int) ($args['limit'] ?? 20), 100),
+            'posts_per_page' => self::limit($args, 20, 100),
             'post_status' => 'publish',
             'has_password' => false,
         ];
@@ -344,8 +382,8 @@ class GraphQLAPI {
             $params[] = $args['division'];
         }
 
-        $limit = min((int) ($args['limit'] ?? 50), 500);
-        $offset = (int) ($args['offset'] ?? 0);
+        $limit = self::limit($args, 50, 500);
+        $offset = max(0, (int) ($args['offset'] ?? 0));
 
         $params[] = $limit;
         $params[] = $offset;
@@ -408,7 +446,7 @@ class GraphQLAPI {
 
         $where_sql = implode(' AND ', $where);
 
-        $sql = "SELECT * FROM {$table} WHERE {$where_sql} ORDER BY event, gender, division_code";
+        $sql = "SELECT * FROM {$table} WHERE {$where_sql} ORDER BY event, gender, division_code LIMIT " . self::MAX_RECORDS;
 
         $records = !empty($params)
             ? $wpdb->get_results($wpdb->prepare($sql, ...$params), ARRAY_A)
@@ -465,7 +503,7 @@ class GraphQLAPI {
         $where[] = $visible;
         array_push($params, ...$visible_params);
 
-        $limit = min((int) ($args['limit'] ?? 50), 200);
+        $limit = self::limit($args, 50, 200);
         $params[] = $limit;
 
         $where_sql = implode(' AND ', $where);
@@ -515,7 +553,7 @@ class GraphQLAPI {
         $standings = $grand_prix->get_standings($series['id'], [
             'division' => $args['division'] ?? null,
             'gender' => $args['gender'] ?? null,
-            'limit' => (int) ($args['limit'] ?? 100),
+            'limit' => self::limit($args, 100, 500),
         ]);
 
         return [

@@ -22,6 +22,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 
 - Certificate templates are chosen from the stored result. The personal record template is removed.
 - The SPARQL endpoint limits query size, complexity, run time, data loaded and request rate.
+- GraphQL caps page and request sizes and request rate, and answers for records, rankings and Grand Prix only while the feature is on.
 
 ### Added
 

@@ -261,7 +261,7 @@ Pass a literal directory path to `ResultsImporter::import_from_directory()`. The
 
 | Endpoint | Feature | Notes |
 | --- | --- | --- |
-| `/pausatf-graphql` (rewrite rule) | GraphQL API (off by default) | Reads the query and variables from a JSON request body. Sends `Access-Control-Allow-Origin: *`. Queries: `events`, `event`, `athletes`, `athlete`, `results`, `records`, `rankings` and `grandPrix`. No mutations. The endpoint applies no authentication. |
+| `/pausatf-graphql` (rewrite rule) | GraphQL API (off by default) | Reads the query and variables from a JSON request body. Sends `Access-Control-Allow-Origin: *`. Queries: `events`, `event`, `athletes`, `athlete`, `results`, `records`, `rankings` and `grandPrix`. No mutations. The endpoint applies no authentication. Page sizes are capped (events and athletes 100, rankings 200, results, records and standings 500) and request bodies at 16 KB. Anonymous callers get 60 requests a minute per address. `records`, `rankings` and `grandPrix` return null with an error while their feature is off. |
 | `/rdf/events`, `/rdf/athletes`, `/rdf/results`, each with `/{id}`, plus `/rdf/ontology` and `/rdf/void` | RDF and Linked Data (off by default) | Content-negotiated RDF. |
 | `/sparql` | RDF and Linked Data | SELECT, CONSTRUCT, ASK and DESCRIBE, with a 10,000 row limit. A query fails, rather than returning part of an answer, when it is over 4 KB, has more than 20 triple patterns, matches more than 20,000 intermediate bindings or runs over 10 seconds, or when more than 20,000 results or 2,000 events or athletes are public. Anonymous callers get 30 requests a minute per address. |
 | `admin-post.php?action=pausatf_archive_context` | Bundled archive | Administrator form handler. |
