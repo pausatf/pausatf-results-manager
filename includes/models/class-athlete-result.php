@@ -1,6 +1,6 @@
 <?php
 /**
- * Athlete Result Model - PHP 8.4 Modern Implementation
+ * Athlete Result Model
  *
  * Represents a single race result with Property Hooks and Asymmetric Visibility.
  *

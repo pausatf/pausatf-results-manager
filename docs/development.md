@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- PHP 8.5 or newer and Composer. The code uses PHP 8.4 syntax (property hooks in `includes/models/class-athlete-result.php`).
+- PHP 8.5 or newer and Composer. The code uses property hooks in `includes/models/class-athlete-result.php`.
 - Node 22.22.2 or newer and npm 10 or newer, for the JavaScript and CSS assets only.
 - WordPress 6.0 or newer to run the plugin. CI runs WordPress 7.2.
 
@@ -37,7 +37,7 @@ wp --path=. i18n make-pot . languages/pausatf-results.pot --slug=pausatf-results
 msgfmt --check-format -o /dev/null languages/pausatf-results.pot
 ```
 
-The excluded model uses PHP 8.4 property hooks, which the local WP-CLI parser cannot currently parse. It has no translation calls; review it before changing this exclusion. User-facing script text must come from `wp_localize_script()` so it can be extracted with the PHP messages. Keep translator comments beside strings with placeholders.
+The excluded model uses property hooks, which the local WP-CLI parser cannot currently parse. It has no translation calls; review it before changing this exclusion. User-facing script text must come from `wp_localize_script()` so it can be extracted with the PHP messages. Keep translator comments beside strings with placeholders.
 
 ## Tests
 

@@ -26,7 +26,7 @@ class USATFCompetitionRules {
      */
     public const ROAD_RECORD_MAX_DROP_PER_KM = 1.0;
     public const ROAD_RECORD_MAX_SEPARATION = 0.5;
-    // The same limit as a whole percentage; PHP 8.4 does not allow casts in constant expressions.
+    // The same limit as a whole percentage.
     public const ROAD_RECORD_MAX_SEPARATION_PERCENT = 50;
 
     /**
