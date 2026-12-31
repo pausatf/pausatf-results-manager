@@ -107,10 +107,8 @@ class RankingSystem {
         return true;
     }
 
-    public static function maybe_upgrade(): void {
-        if ((int) get_option(self::SCHEMA_OPTION, 0) < self::SCHEMA) {
-            self::create_table();
-        }
+    public static function maybe_upgrade(): bool {
+        return (int) get_option(self::SCHEMA_OPTION, 0) >= self::SCHEMA || self::create_table();
     }
 
     /**
@@ -131,6 +129,11 @@ class RankingSystem {
         string $venue_type = 'road'
     ): int {
         global $wpdb;
+
+        // WP-CLI can get here before admin_init; deleting a list that cannot be refilled empties it.
+        if (!self::maybe_upgrade()) {
+            return 0;
+        }
 
         $ranking_type = $season ? 'seasonal' : 'all_time';
 
@@ -225,13 +228,31 @@ class RankingSystem {
      * @return list<array<string, mixed>>
      */
     private static function merge_athletes(array $rows): array {
-        $athletes = [];
-        foreach ($rows as $row) {
+        $keys = [];
+        $profiles = [];
+        foreach ($rows as $index => $row) {
             $athlete_id = isset($row['athlete_id']) ? (int) $row['athlete_id'] : null;
-            $key = AthleteIdentity::resolve((string) $row['athlete_name'], $athlete_id)['key'];
+            $keys[$index] = AthleteIdentity::resolve((string) $row['athlete_name'], $athlete_id)['key'];
+            if (str_starts_with($keys[$index], 'rm:')) {
+                $profiles[AthleteIdentity::normalize((string) $row['athlete_name'])][$keys[$index]] = true;
+            }
+        }
+
+        $athletes = [];
+        foreach ($rows as $index => $row) {
+            $key = $keys[$index];
+            // Rows imported before a profile existed are not linked to it. Join them only
+            // when one profile has the name, so namesakes stay apart.
+            $named = $profiles[AthleteIdentity::normalize((string) $row['athlete_name'])] ?? [];
+            if (str_starts_with($key, 'name:') && count($named) === 1) {
+                $key = (string) array_key_first($named);
+            }
             if (!isset($athletes[$key])) {
                 $athletes[$key] = $row + ['athlete_key' => $key];
-            } elseif (isset($row['race_count'])) {
+                continue;
+            }
+            $athletes[$key]['athlete_id'] ??= $row['athlete_id'] ?? null;
+            if (isset($row['race_count'])) {
                 $athletes[$key]['race_count'] += $row['race_count'];
             }
         }
@@ -247,7 +268,7 @@ class RankingSystem {
     public static function event_title_filter(string $event): array {
         $event = trim($event);
         if (preg_match('/^(\d+(?:\.\d+)?)\s*K$/i', $event, $m) === 1) {
-            return ['(^|[^0-9.])' . preg_quote($m[1], '/') . ' ?[Kk]([^0-9A-Za-z]|$)', null];
+            return ['(^|[^0-9.])' . preg_quote($m[1], '/') . ' ?[Kk][Mm]?([^0-9A-Za-z]|$)', null];
         }
         if (preg_match('/^(\d+(?:\.\d+)?)\s*Miles?$/i', $event, $m) === 1) {
             return ['(^|[^0-9.])' . preg_quote($m[1], '/') . '[ -]?[Mm]i(les?)?([^A-Za-z]|$)', null];
@@ -289,7 +310,7 @@ class RankingSystem {
 
         // No factor table, no age-graded rankings (AgeGrading ships none).
         $table = AgeGrading::table();
-        if ($table === null) {
+        if ($table === null || !self::maybe_upgrade()) {
             return 0;
         }
 
@@ -392,9 +413,18 @@ class RankingSystem {
         }
     }
 
+    /** A permanent delete that skips the trash never changes the status. */
+    public static function on_event_deleted(int $post_id, \WP_Post $post): void {
+        if ($post->post_type === 'pausatf_event') {
+            (new self())->remove_event($post_id);
+        }
+    }
+
     public function remove_event(int $event_id): void {
         global $wpdb;
-        $in_event = "best_result_id IN (SELECT id FROM {$this->results_table} WHERE event_id = %d)";
+        // A replacement import gives results new ids, so a row pointing at none may be this event's.
+        $in_event = "(best_result_id IN (SELECT id FROM {$this->results_table} WHERE event_id = %d)
+            OR (best_result_id IS NOT NULL AND best_result_id NOT IN (SELECT id FROM {$this->results_table})))";
         $lists = $wpdb->get_results($wpdb->prepare(
             "SELECT DISTINCT ranking_type, season_year, event, venue_type, gender, division_code
              FROM {$this->rankings_table} WHERE {$in_event}

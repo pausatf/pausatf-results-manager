@@ -61,6 +61,9 @@ class GrandPrix {
         add_action('pausatf_results_deleted', [$this, 'update_standings_for_event'], 10, 2);
         // Also fires when a scheduled event publishes and when only the password changes.
         add_action('wp_after_insert_post', [$this, 'on_event_saved'], 10, 4);
+        // Series membership is removed during deletion, so it is read before and scored after.
+        add_action('before_delete_post', [$this, 'on_before_event_deleted'], 10, 1);
+        add_action('after_delete_post', [$this, 'on_event_deleted'], 10, 1);
         add_action('admin_init', [self::class, 'maybe_upgrade']);
     }
 
@@ -298,7 +301,11 @@ class GrandPrix {
             if (self::instance()->get_series($series_id) === null) {
                 \WP_CLI::error('Series not found.');
             }
-            \WP_CLI::success(sprintf('Stored %d standing rows.', self::instance()->calculate_standings($series_id)));
+            $stored = self::instance()->calculate_standings($series_id);
+            if ($stored === false) {
+                \WP_CLI::error('Standings could not be saved. The previous ones are unchanged.');
+            }
+            \WP_CLI::success(sprintf('Stored %d standing rows.', $stored));
         });
     }
 
@@ -360,7 +367,7 @@ class GrandPrix {
      * @param int $series_id Series ID
      * @return int Number of athletes scored
      */
-    public function calculate_standings(int $series_id): int {
+    public function calculate_standings(int $series_id): int|false {
         global $wpdb;
         $results_table = $wpdb->prefix . 'pausatf_results';
         $events_table = $wpdb->prefix . 'pausatf_grand_prix_events';
@@ -523,19 +530,19 @@ class GrandPrix {
      * Swap a series' stored standings in one transaction, so a failed write keeps the old ones.
      *
      * @param list<array<string, mixed>> $rows
-     * @return int Rows stored, 0 on failure.
+     * @return int|false Rows stored, false when the old ones were kept.
      */
-    private function replace_standings(int $series_id, array $rows): int {
+    private function replace_standings(int $series_id, array $rows): int|false {
         global $wpdb;
         $wpdb->query('START TRANSACTION');
         if ($wpdb->delete($this->standings_table, ['series_id' => $series_id]) === false) {
             $wpdb->query('ROLLBACK');
-            return 0;
+            return false;
         }
         foreach ($rows as $row) {
             if (!$wpdb->insert($this->standings_table, ['series_id' => $series_id] + $row)) {
                 $wpdb->query('ROLLBACK');
-                return 0;
+                return false;
             }
         }
         $wpdb->query('COMMIT');
@@ -612,6 +619,27 @@ class GrandPrix {
         foreach ($series_ids as $series_id) {
             $this->calculate_standings((int) $series_id);
         }
+    }
+
+    /** @var array<int, list<int>> Series of events being deleted, keyed by event. */
+    private array $deleting = [];
+
+    public function on_before_event_deleted(int $post_id): void {
+        global $wpdb;
+        if (get_post_type($post_id) !== 'pausatf_event') {
+            return;
+        }
+        $this->deleting[$post_id] = array_map('intval', $wpdb->get_col($wpdb->prepare(
+            "SELECT series_id FROM {$wpdb->prefix}pausatf_grand_prix_events WHERE event_id = %d",
+            $post_id
+        )));
+    }
+
+    public function on_event_deleted(int $post_id): void {
+        foreach ($this->deleting[$post_id] ?? [] as $series_id) {
+            $this->calculate_standings($series_id);
+        }
+        unset($this->deleting[$post_id]);
     }
 
     /** A withdrawn, protected or newly published event changes what its series may show. */

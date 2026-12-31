@@ -36,6 +36,7 @@ final class PublicStandingsTest extends TestCase {
     private PublicResultsWpdb $db;
 
     protected function setUp(): void {
+        $GLOBALS['pausatf_test_options']['pausatf_results_rankings_schema'] = 1;
         if (!class_exists(\Pdo\Sqlite::class)) {
             self::markTestSkipped('pdo_sqlite is not available.');
         }
@@ -102,6 +103,40 @@ final class PublicStandingsTest extends TestCase {
         self::assertSame(['rm:11', 'rm:12'], [$rows[1][3], $rows[2][3]]);
     }
 
+    public function test_a_profile_takes_the_unlinked_rows_that_carry_its_name(): void {
+        $this->db->db->exec("DELETE FROM wp_pausatf_results");
+        $this->db->db->exec("INSERT INTO wp_pausatf_results (event_id,athlete_id,athlete_name,sex,division,place,time_seconds) VALUES
+            (1,NULL,'Kim Roe','M','OPEN',1,900), (1,21,'Kim Roe','M','OPEN',2,950)");
+
+        self::assertSame(1, (new RankingSystem())->generate_rankings('5K', 'M', 'OPEN'));
+        self::assertSame([['rm:21', 21]], $this->db->db->query('SELECT athlete_key, athlete_id FROM wp_pausatf_rankings')
+            ->fetchAll(\PDO::FETCH_NUM));
+    }
+
+    public function test_an_event_withdrawn_after_a_replacement_import_leaves_the_rankings(): void {
+        (new RankingSystem())->generate_rankings('5K', 'M', 'OPEN');
+        // The replacement import gives the same performance a new result id.
+        $this->db->db->exec("UPDATE wp_pausatf_results SET id = 90 WHERE id = 1;
+            UPDATE wp_posts SET post_status = 'draft' WHERE ID = 1");
+
+        (new RankingSystem())->remove_event(1);
+
+        self::assertSame([], $this->names('wp_pausatf_rankings'));
+    }
+
+    public function test_permanently_deleting_an_event_rescores_its_series(): void {
+        eval('namespace PAUSATF\\Results; function get_post_type($id) { return "pausatf_event"; }');
+        $grand_prix = new GrandPrix();
+        $grand_prix->calculate_standings(7);
+
+        $grand_prix->on_before_event_deleted(1);
+        $this->db->db->exec("DELETE FROM wp_pausatf_grand_prix_events WHERE event_id = 1;
+            DELETE FROM wp_pausatf_results WHERE event_id = 1; DELETE FROM wp_posts WHERE ID = 1");
+        $grand_prix->on_event_deleted(1);
+
+        self::assertSame([], $this->names('wp_pausatf_grand_prix_standings'));
+    }
+
     public function test_age_graded_rankings_do_not_take_a_longer_race_for_a_shorter_one(): void {
         $this->db->db->exec("UPDATE wp_posts SET post_title = 'Open 15K' WHERE ID = 1");
         $this->db->db->exec('UPDATE wp_pausatf_results SET athlete_age = 40');
@@ -121,7 +156,6 @@ final class PublicStandingsTest extends TestCase {
             'post_type' => 'pausatf_event', 'post_status' => 'publish', 'post_password' => $password,
         ]);
         $this->db->db->exec("UPDATE wp_posts SET post_password = 'set' WHERE ID = 1");
-        $GLOBALS['pausatf_test_options']['pausatf_results_rankings_schema'] = 1;
 
         $grand_prix->on_event_saved(1, $post('set'), true, $post(''));
         RankingSystem::on_event_saved(1, $post('set'), true, $post(''));

@@ -26,6 +26,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 - Deactivation removes queued import and webhook jobs.
 - RDF and SPARQL include event distance and athlete club from the keys the plugin writes.
 - Share card text is readable without font files, and certificates are described as printable HTML unless mPDF is installed.
+- Stored standings and rankings are corrected after a permanent event deletion or a replacement import, and ranking generation upgrades its table first.
 
 ### Security
 
