@@ -207,6 +207,34 @@ class DomainGrandPrixRoadTest extends TestCase {
         self::assertSame(['Club A' => 10.0, 'Club B' => 8.0], $teams);
     }
 
+    public function test_a_b_team_one_runner_short_as_published(): void {
+        // 2026 8K, 50+ men: published times of each club's scorers, B team included.
+        $clubs = ['A' => ['28:34', '28:47', '28:58', '29:05', '31:36', '32:13', '45:45'], 'B' => ['27:21', '28:40', '31:21', '31:30'],
+            'C' => ['30:52', '35:14', '36:53', '38:22'], 'D' => ['32:56', '35:13', '35:59', '46:23'], 'E' => ['30:57', '32:28', '35:53'],
+            // Not published: a slower club, so the B team's place shows in its points.
+            'F' => ['50:00', '50:00', '50:00']];
+        $results = [];
+        foreach ($clubs as $club => $times) {
+            foreach ($times as $i => $time) {
+                [$minutes, $seconds] = array_map('intval', explode(':', $time));
+                $results[] = ['athlete_age' => 55, 'time_seconds' => 60 * $minutes + $seconds, 'club' => "Club {$club}"]
+                    + self::runner(1, "{$club}{$i}", count($results) + 1);
+            }
+        }
+
+        $teams = [];
+        foreach (GrandPrixStandings::compute(GrandPrixRules::get(GrandPrixRules::ROAD), [self::event(1, ['distance_m' => 8000])], $results, 2026) as $row) {
+            if ($row['entry_type'] === 'team') {
+                $teams[$row['name']] = $row['total_points'];
+            }
+        }
+
+        // The three-runner B team is sixth, after three-runner Club E, and scores nothing.
+        self::assertSame(['Club A' => 10.0, 'Club B' => 9.0, 'Club C' => 8.0, 'Club D' => 7.0, 'Club E' => 6.0, 'Club F' => 4.0], $teams);
+        // Every published 2026 men's 60+ road team has three scorers.
+        self::assertSame(['scorers' => 3, 'short_min' => null], GrandPrixRules::road_team_size('M', '60', 21097));
+    }
+
     public function test_a_relay_linked_to_both_series_is_one_race(): void {
         global $wpdb;
         $wpdb = new SiblingSeriesWpdb();

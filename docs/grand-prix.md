@@ -4,7 +4,7 @@ Results Manager (RM) computes Pacific Association Grand Prix standings for road,
 
 ## Status
 
-- **Unofficial output.** The repository tests the scoring against constructed fixtures. It contains no comparison with standings that PA's scorers have published. Treat computed standings as a check on, not a replacement for, the official ones until someone reconciles them.
+- **Unofficial output.** The tests use constructed fixtures and a few published 2026 tables, and the [domain checks](domain-checks/) record the comparison with published 2026 results. No whole season has been reconciled from imported results. Treat computed standings as a check on, not a replacement for, the official ones until someone reconciles them.
 - **Unverified rows.** A standing is stored with `verified = 0` unless RM can show that every scorer is a current PA member, a PA club member where a club is needed, has a known age, and has an identity confirmed by the PAUSATF Site archive. RM holds no membership or club roster, so until a site supplies that data through the hooks below, every row is unverified. Unverified rows are still ranked.
 - **Rules are encoded, not interpreted.** Section [Open questions](#open-questions) lists places where the PA texts are ambiguous or disagree with each other.
 
@@ -112,8 +112,8 @@ A team result scores only when the runner's club is not blank or unattached (`un
 `GPEligibility::check()` asks `pausatf_results_gp_member_status` and `pausatf_results_gp_is_pa_club`. A false from either removes the runner from team scoring (LDR 7.1, XC 3.B). An unknown counts as eligible and unverified.
 
 - **Road.** A club's scorers are ranked by cumulative official time. Beyond 25K, three scorers are required in every division. At 25K and shorter: five for Open and Men's 40s, four for Men's 50s, three otherwise (LDR 12.2(a)). A team one scorer short in the five and four divisions is scored but ranks after every full team. The club's next runners form a B team (also when short by one in the five and four divisions) that takes a place and scores nothing, which can displace another club's team (LDR 20.1). Team division follows the age, and `pausatf_results_gp_team_division` can move a runner for drop-downs (LDR 18.2, 19).
-- **Cross country.** `XCTeamScoring` applies XC section 3. After removing non-scoring runners, a runner's points are their place in the division. Five scorers and two displacers for Open and Men's 40s, and for Women's Open; four scorers and two displacers for Men's 50s; three scorers and two displacers elsewhere. Teams one short in the five-runner divisions and in Men's 50s rank after full teams. Low total wins; a tie goes to the team whose last scorer placed better. The next five runners can form a B team. A complete one is ranked with the A teams, takes a team place and scores 0 points (LDR 20.1, XC 3.G); a short one is not counted. `pausatf_results_xc_team_division` moves a runner to a younger team division (XC 3.J: only for runners in that team's race, which RM cannot tell from heats).
-- **MUT.** Teams are Men and Women regardless of age, ranked by the time of their top three. An Overall row per club sums its team divisions, with `gender` `X` and division `OVERALL`. Mixed teams are not scored.
+- **Cross country.** `XCTeamScoring` applies XC section 3. After removing non-scoring runners, a runner's points are their place in the division. Five scorers and two displacers for Open and Men's 40s, and for Women's Open; four scorers and two displacers for Men's 50s; three scorers and two displacers elsewhere. Teams one short in the five-runner divisions and in Men's 50s rank after full teams. Low total wins; a tie goes to the team whose last scorer placed better. The club's next scorers and two displacers form a B team, short where an A team may be. It is ranked with the A teams, takes a team place and scores 0 points (LDR 20.1, XC 3.G). Runners on neither team take no place. XC 3.G words the B window more narrowly; published 2026 results are followed. `pausatf_results_xc_team_division` moves a runner to a younger team division (XC 3.J: only for runners in that team's race, which RM cannot tell from heats).
+- **MUT.** Teams are Men, Women and Mixed regardless of age, three runners each, ranked by total time or distance. Mixed has at least one man and one woman, has `gender` `X` and division `MIXED`, and shares no runner with the club's other teams. The club's team sheet comes from `pausatf_results_gp_mut_team`; without one, Men and Women are the fastest three of each sex and Mixed is the fastest mixed three of the rest. An Overall row per club sums its team divisions, with `gender` `X` and division `OVERALL`.
 
 **Duration races (MUT rule 7).** Import the distance as a `distance covered m` column (whole metres) through CSV. When every finisher of the race has one, places and top-three teams follow distance. Otherwise individuals follow the printed places (every runner without a printed place is left out, even one with a distance, so such a race may score nobody), the rows are unverified and no team is scored. The rule 7 distance minima are not applied: every ranked runner gets the event factor.
 
@@ -132,6 +132,7 @@ RM holds none of this data. Sites supply it with filters, normally from PAUSATF 
 | `pausatf_results_gp_birth_date` | `null`, athlete key, result row | A `Y-m-d` string, used for decade carry-over |
 | `pausatf_results_gp_team_division` | division or null, result row | Division code for road team scoring (drop-downs, LDR 18.2 and 19) |
 | `pausatf_results_xc_team_division` | division or null, result row | Division code (`OPEN`, `40` to `80`) for XC team scoring |
+| `pausatf_results_gp_mut_team` | `null`, result row | `MEN`, `WOMEN` or `MIXED` from the club's MUT team sheet. Once it answers for any of a club's runners at a race, only the runners it places score for that club there |
 
 The result row is the `pausatf_results` row: `athlete_name`, `athlete_id`, `athlete_age`, `club`, `division`, `sex` and the rest. The athlete key is `archive:<page key>`, `rm:<post id>` or `name:<name>`.
 
@@ -153,7 +154,7 @@ This table is historical: it predates the 2026 rules, and no new series can use 
 - Drop-downs from team score sheets (LDR 18.2 and 18.3): they need the scorer's sheets as input, so a road team RM scores may differ from one PA's scorer accepted.
 - Distance and prize factors: entered by hand as the event multiplier.
 - MUT duration minima (rule 7: 42.5 km in 6 hours, 50 km in 12, 100 km in 24) for earning the distance factor.
-- MUT Mixed teams (see the open questions) and the MUT petition to stay in a younger division (rule 8).
+- The MUT petition to stay in a younger division (rule 8).
 - Relay leg results: a relay is entered as team results, and relay members scoring on one team only (LDR 12.2(e)) and one team per athlete per event (LDR 19.3) are not checked.
 - Minimum race counts for awards (MUT rules 9 and 10), prize money, entry discounts and the no-double-dipping rule for age+ prizes.
 - Series composition limits (LDR 9.2(b)) and the road scoring value cap (LDR 13.2(a)).
@@ -164,14 +165,11 @@ These need a decision from the PA scorers or the association. RM follows the rea
 
 | Question | What RM does |
 | --- | --- |
-| LDR 12.2(a)(i) says "Open (Men and Women), Men's 40+: 5 runners" and (ii) says "Men's 50+: 4 runners". Does "50+" cover Men's 60, 70 and 80? XC 3.D names Men's 60s, 70s and 80s as three-runner teams. | Road: five scorers for Open and Men's 40, four for Men's 50, three for all others, matching the XC groups. |
 | MUT 5 and 6 give distance factors of 1.0, 1.5 and 2.0 and a prize enhancement of 0.5 per $1,000 up to 1.5. LDR 13.2(g) and (h) describe a MUT difficulty rating of 1.0 to 8.0 raised by 1.0 per $1,000. | The MUT rules (January 13, 2026). The "at most one at 2.0" limit tests `multiplier >= 2.0`, so ratings above 2.0 would all count against that limit. |
 | XC 3.B refers to "sections 5.C and 5.D" for incomplete teams. The 5-page document has no such sections. | Incomplete teams follow 3.C and 3.D. |
 | The PA texts say a runner continues in the younger division "if they run in a race that includes that age division". | RM carries the runner on the birth-year test, or the earlier-race test, and does not check whether the race had that division. |
 | LDR 12.2(a) team ranking on equal times. | Teams with equal time and equal completeness share a place. |
 | Age comes from the printed `athlete_age`, not from the birth date. | A birth date from the filter is used only for carry-over. |
-| Does a short cross country B team take a place? LDR 20.1 and XC 3.G do not say. | It is not counted. Road B teams one short are still ranked in the five and four divisions. |
-| Who makes up a MUT Mixed team? MUT rule 2 names the division without a composition. | Mixed is not scored. |
 | LDR 12.1 gives 10 to 1 team points for road, XC and MUT; XC 2 and MUT rule 4 give other tables. | XC 2 and MUT rule 4, as in published 2026 practice. |
 | LDR 13.2(e) gives championships a 1.5 value; 2026 practice used 1.0. | Published practice; the value is entered per event. |
 | LDR 13.2(g) and (h) and MUT rules 5 and 6 rate MUT races differently. | MUT rules 5 and 6. |

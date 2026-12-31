@@ -46,12 +46,55 @@ class DomainGrandPrixCrossCountryTest extends TestCase {
             array_map(static fn(array $t): array => [$t['team'], $t['b_team'], $t['place'], $t['points']], $scored));
     }
 
-    public function test_a_short_b_team_is_not_counted(): void {
-        $teams = array_fill(1, 11, 'A') + array_fill_keys(range(12, 16), 'C');
+    /**
+     * One published team table, scored from its runners' places.
+     *
+     * @param array<string, list<int>> $clubs Club => every published place, A and B together.
+     * @return list<array{string, bool, int, int, float}> Club, B team, place, score, points.
+     */
+    private static function published(array $clubs, string $division): array {
+        $teams = [];
+        foreach ($clubs as $club => $places) {
+            $teams += array_fill_keys($places, $club);
+        }
+        return array_map(static fn(array $t): array => [$t['team'], $t['b_team'], $t['place'], $t['score'], $t['points']],
+            XCTeamScoring::score(self::race($teams), XCTeamScoring::division_rules('M', $division)));
+    }
+
+    public function test_short_b_teams_as_published(): void {
+        // 2026 Golden Gate, 50+ men: three B teams, two of them one runner short.
+        self::assertSame([
+            ['A', false, 1, 16, 15.0], ['B', false, 2, 29, 13.5], ['C', false, 3, 69, 12.0],
+            ['D', false, 4, 96, 10.5], ['E', false, 5, 132, 9.0], ['C', true, 6, 150, 0.0],
+            ['F', false, 7, 42, 6.0], ['A', true, 8, 58, 0.0], ['G', false, 9, 90, 3.0], ['B', true, 10, 122, 0.0],
+        ], self::published([
+            'A' => [2, 3, 5, 6, 7, 10, 14, 21, 23], 'B' => [1, 8, 9, 11, 12, 16, 38, 40, 44],
+            'C' => [15, 17, 18, 19, 24, 32, 34, 36, 39, 41, 42], 'D' => [20, 22, 26, 28],
+            'E' => [27, 33, 35, 37, 43], 'F' => [4, 13, 25], 'G' => [29, 30, 31],
+        ], '50'));
+    }
+
+    public function test_a_b_team_has_its_own_displacers_as_published(): void {
+        // 2026 championship, 50+ men: each B team's fifth and sixth runners take places.
+        self::assertSame([
+            ['A', false, 1, 14, 15.0], ['B', false, 2, 43, 13.5], ['A', true, 3, 54, 0.0],
+            ['C', false, 4, 69, 10.5], ['D', false, 5, 86, 9.0], ['E', false, 6, 114, 7.5],
+            ['C', true, 7, 122, 0.0], ['F', false, 8, 111, 4.5],
+        ], self::published([
+            'A' => [2, 3, 4, 5, 6, 7, 10, 13, 15, 16, 21, 25], 'B' => [1, 11, 14, 17],
+            'C' => [12, 18, 19, 20, 22, 24, 27, 29, 32, 34, 38, 41], 'D' => [9, 23, 26, 28, 31, 33],
+            'E' => [8, 30, 37, 39], 'F' => [35, 36, 40],
+        ], '50'));
+    }
+
+    public function test_runners_on_neither_team_take_no_place(): void {
+        // Club A has two runners past its A team, too few for a B team.
+        $teams = array_fill(1, 9, 'A') + array_fill_keys(range(10, 14), 'C');
 
         $scored = XCTeamScoring::score(self::race($teams), XCTeamScoring::division_rules('M', 'OPEN'));
 
-        self::assertSame([false, false], array_column($scored, 'b_team'));
+        // C places 8 to 12, not 10 to 14.
+        self::assertSame([15, 50], array_column($scored, 'score'));
     }
 
     public function test_individual_points_divisions_and_team_size_limits(): void {
@@ -61,9 +104,9 @@ class DomainGrandPrixCrossCountryTest extends TestCase {
         self::assertTrue($rules['carry_over']);
         self::assertTrue($rules['age_plus']);
         self::assertSame(['method' => 'xc', 'season' => 'best_plus_championship'], $rules['team']);
-        foreach ([['M', 'OPEN', 7, 12], ['M', '50', 6, 11], ['M', '60', 5, 10]] as [$sex, $division, $a_team, $b_last]) {
+        foreach ([['M', 'OPEN', 7], ['M', '50', 6], ['M', '60', 5]] as [$sex, $division, $a_team]) {
             $size = XCTeamScoring::division_rules($sex, $division);
-            self::assertSame([$a_team, $b_last], [$size['a_team'], $size['b_team_last']]);
+            self::assertSame($a_team, $size['a_team']);
         }
     }
 

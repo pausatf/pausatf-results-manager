@@ -374,6 +374,7 @@ Settings tools, which require `manage_options` and the `pausatf_ajax` nonce: `pa
 | `pausatf_results_gp_birth_date` | `null`, athlete key, result row | `Y-m-d` birth date for decade carry-over. |
 | `pausatf_results_gp_team_division` | division, result row | Road team division. |
 | `pausatf_results_xc_team_division` | division, result row | XC team division. |
+| `pausatf_results_gp_mut_team` | `null`, result row | MUT team sheet: `MEN`, `WOMEN` or `MIXED`. |
 | `pausatf_results_placement_time` | stored basis, event ID | `gun`, `net` or `combination` for an event. |
 | `pausatf_results_placement_time_combination` | `gun`, provider fields | `gun` or `net` for one result. |
 | `pausatf_results_age_rules` | rules array | Open, masters and youth age rules per discipline. |

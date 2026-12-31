@@ -859,7 +859,7 @@ class GrandPrix {
         return match (true) {
             $gender === 'M' => __('Men', 'pausatf-results'),
             $gender === 'F' => __('Women', 'pausatf-results'),
-            $division === 'OVERALL' => '',
+            $division === 'OVERALL' || $division === 'MIXED' => '',
             default => __('Sex not listed', 'pausatf-results'),
         };
     }

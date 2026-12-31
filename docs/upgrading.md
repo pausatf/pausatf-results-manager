@@ -81,6 +81,8 @@ Series with an empty `ruleset` score as before. Setting `ruleset` to `pa_road_20
 
 On the next recompute, rule-set series change as follows: complete cross country B teams take a team place; the road Short and Long series of a season store one combined team table; and `series_part` distance checks apply to road series only. New series require a rule set (`--ruleset`). Set `scheduled_races` (`--races`) on series created before this release if PA's season is longer than the events linked so far; RM has no command to edit it, so set the column directly. Events already linked to a series keep `team_only` and `is_duration` at 0; set those columns directly too. Stored standings do not change until recalculated: run `wp pausatf-results grand-prix calculate` for each series.
 
+The next recompute also scores MUT Mixed teams, which count in Overall (supply team sheets with `pausatf_results_gp_mut_team`), lets a cross country B team be one runner short, gives a B team two displacers, and takes places away from runners on neither cross country team.
+
 After a completed import, `pausatf_results_imported` triggers a standings update for the series that include the event.
 
 ## Sanctions Manager retired
@@ -100,6 +102,7 @@ RM holds no membership, club or birth-date data. For Grand Prix standings to exc
 | `pausatf_results_gp_birth_date` | A `Y-m-d` date for the athlete key | Decade carry-over uses the earlier-race rule |
 | `pausatf_results_gp_team_division` | A division code, for road drop-downs | Road teams use the runner's own age division |
 | `pausatf_results_xc_team_division` | A division code, for XC drop-downs | XC teams use the runner's own age division |
+| `pausatf_results_gp_mut_team` | `MEN`, `WOMEN` or `MIXED` from the club's MUT team sheet | MUT teams are formed from finishing times or distances |
 
 An illustration of the shape; the lookup function is yours to write:
 

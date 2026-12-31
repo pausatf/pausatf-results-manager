@@ -69,7 +69,8 @@ final class GrandPrixStandings {
                 self::select($group['races'], (string) $rules['team']['season'], $rules, $by_event, max((int) $scheduled, count($by_event))));
         }
 
-        // MUT rule 2: the Overall team division is the sum of the other team divisions.
+        // MUT rule 2: the Overall team division (published as Total) is the sum of a club's
+        // counted Men, Women and Mixed scores.
         if ($rules['team']['method'] === 'mut') {
             $overall = [];
             foreach ($rows as $row) {
@@ -312,14 +313,16 @@ final class GrandPrixStandings {
     private static function team_races(array $rules, array $entries, array $by_event): array {
         $method = (string) $rules['team']['method'];
         $fields = [];
+        $mut_clubs = [];
         foreach ($entries as $entry) {
             if (!$entry['team_ok']['eligible'] || $entry['club'] === null) {
                 continue;
             }
             if ($method === 'mut') {
-                // MUT rule 2: Men and Women teams regardless of age. Mixed is not scored yet.
-                $division = $entry['sex'] === 'F' ? 'WOMEN' : 'MEN';
-            } elseif ($method === 'xc') {
+                $mut_clubs[$entry['event_id']][$entry['club']][] = $entry;
+                continue;
+            }
+            if ($method === 'xc') {
                 $division = XCTeamScoring::team_division($entry['row']);
             } else {
                 $division = $entry['age'] !== null && $entry['age'] >= GrandPrixRules::MIN_AGE
@@ -329,6 +332,16 @@ final class GrandPrixStandings {
             }
             if (is_string($division) && $division !== '') {
                 $fields[$entry['event_id']][$entry['sex']][$division][] = $entry;
+            }
+        }
+        foreach ($mut_clubs as $event_id => $clubs) {
+            foreach ($clubs as $runners) {
+                foreach (self::mut_squads($runners) as $division => $squad) {
+                    $sex = ['MEN' => 'M', 'WOMEN' => 'F', 'MIXED' => 'X'][$division];
+                    foreach ($squad as $entry) {
+                        $fields[$event_id][$sex][$division][] = $entry;
+                    }
+                }
             }
         }
 
@@ -363,6 +376,59 @@ final class GrandPrixStandings {
             }
         }
         return $groups;
+    }
+
+    /**
+     * One club's MUT teams at one race: Men, Women and Mixed, three runners each, regardless
+     * of age (MUT rule 2). A Mixed team has at least one man and one woman and shares no
+     * runner with the others, as in every published 2026 team.
+     *
+     * The club chooses who is on which team (MUT rule 11). `pausatf_results_gp_mut_team`
+     * (null, result row) takes that sheet: MEN, WOMEN or MIXED. Once it answers for any of the
+     * club's runners, only the runners it places score. Without a sheet, Men and Women are the
+     * three fastest of each sex and Mixed is the fastest three of the rest.
+     *
+     * @param list<array<string, mixed>> $runners The club's eligible runners at the race.
+     * @return array<string, list<array<string, mixed>>> Division => its three runners.
+     */
+    private static function mut_squads(array $runners): array {
+        $runners = array_values(array_filter($runners, static fn(array $e): bool => $e['time'] !== null));
+        usort($runners, static fn(array $a, array $b): int => $a['time'] <=> $b['time']);
+        $sheet = array_map(static function (array $e): ?string {
+            $team = apply_filters('pausatf_results_gp_mut_team', null, $e['row']);
+            return $team === null ? null : strtoupper(trim((string) $team));
+        }, $runners);
+        $declared = array_filter($sheet, static fn(?string $v): bool => $v !== null) !== [];
+
+        $squads = [];
+        $free = $runners;
+        foreach (['MEN' => 'M', 'WOMEN' => 'F'] as $division => $sex) {
+            $squad = array_slice(array_filter($runners, static fn(array $e, int $i): bool => $e['sex'] === $sex
+                && (!$declared || $sheet[$i] === $division), ARRAY_FILTER_USE_BOTH), 0, 3, true);
+            if (count($squad) === 3) {
+                $squads[$division] = array_values($squad);
+                $free = array_diff_key($free, $squad);
+            }
+        }
+
+        if ($declared) {
+            $free = array_filter($runners, static fn(int $i): bool => $sheet[$i] === 'MIXED', ARRAY_FILTER_USE_KEY);
+        }
+        $free = array_values($free);
+        $mixed = array_slice($free, 0, 3);
+        if (count($mixed) === 3 && count(array_unique(array_column($mixed, 'sex'))) === 1) {
+            // Bring in the fastest runner of the other sex for the third place.
+            foreach (array_slice($free, 3) as $entry) {
+                if ($entry['sex'] !== $mixed[0]['sex']) {
+                    $mixed[2] = $entry;
+                    break;
+                }
+            }
+        }
+        if (count($mixed) === 3 && count(array_unique(array_column($mixed, 'sex'))) === 2) {
+            $squads['MIXED'] = $mixed;
+        }
+        return $squads;
     }
 
     /**

@@ -70,15 +70,15 @@ class XCTeamScoringTest extends TestCase {
     }
 
     public function test_displacers_and_b_team_runners_push_other_teams_back(): void {
-        // A finishes 1-13. Its 6th and 7th displace (3 C), its 8th-12th displace as a B team
-        // (3 G), and its 13th does not count. B finishes 14-18.
-        $places = array_fill_keys(range(1, 13), 'A') + array_fill_keys(range(14, 18), 'B');
+        // A finishes 1-15. Its 6th and 7th displace (3 C), its 8th-14th form a B team with its
+        // own two displacers (3 G, as published), and its 15th does not count. B finishes 16-20.
+        $places = array_fill_keys(range(1, 15), 'A') + array_fill_keys(range(16, 20), 'B');
 
         $teams = self::byTeam(XCTeamScoring::score(self::race($places), XCTeamScoring::division_rules('M', 'OPEN')));
 
         self::assertSame(15, $teams['A']['score']);
         self::assertSame([6, 7], $teams['A']['displacers']);
-        self::assertSame(13 + 14 + 15 + 16 + 17, $teams['B']['score']);
+        self::assertSame(15 + 16 + 17 + 18 + 19, $teams['B']['score']);
         // LDR 20.1: the complete B squad is ranked, takes second place and scores nothing.
         self::assertSame(3, $teams['B']['place']);
         self::assertSame(12.0, $teams['B']['points']);

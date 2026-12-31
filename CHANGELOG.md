@@ -11,6 +11,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 - `performance_tracker`, `runsignup_integration`, `timing_systems` and `ultrasignup_import` are off by default, and the settings screen asks for Strava keys only unless `pausatf_results_integration_settings` adds a provider.
 - The Race Director Portal no longer asks whether an event is USATF sanctioned.
 - PHP 8.5 is now the minimum, the version Ubuntu 26.04 LTS ships. CI, container images and static analysis use it.
+- Grand Prix follows published 2026 practice where the rule texts are silent: MUT Mixed teams are scored and count in Overall (team sheets through `pausatf_results_gp_mut_team`); a cross country B team may be one runner short and takes scorers plus two displacers; runners on neither cross country team no longer take places. Recalculate MUT and cross country series.
 - Grand Prix: complete cross country B teams take a team place and score 0; the road Short and Long series share one team table; new series require a rule set; series can store a scheduled race count (GP schema 3).
 
 ### Fixed
