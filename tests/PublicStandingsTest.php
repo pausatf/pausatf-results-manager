@@ -17,6 +17,7 @@ namespace {
             public string $post_type = '';
             public string $post_status = '';
             public string $post_password = '';
+            public string $post_title = '';
         }
     }
 }

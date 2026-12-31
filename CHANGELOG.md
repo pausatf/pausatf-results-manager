@@ -21,6 +21,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 - The Strava OAuth callback is registered when the integration loads, so authorizing now completes.
 - The settings record scan covers every public event instead of treating the year as an event ID, and no longer reads a 15K as a 5K.
 - Scheduled and batch imports process a bounded number of pages and back off pages that fail.
+- `event.created` fires when an event is first published, including imports, and paused webhooks receive no queued or retried deliveries.
 
 ### Security
 

@@ -5,6 +5,18 @@
  */
 
 namespace {
+    if (!class_exists('WP_Post')) {
+        class WP_Post {
+            public string $post_type = '';
+            public string $post_status = '';
+            public string $post_title = '';
+            public function __construct(object $data) {
+                foreach (get_object_vars($data) as $key => $value) {
+                    $this->$key = $value;
+                }
+            }
+        }
+    }
     if (!function_exists('do_action')) {
         function do_action($hook, ...$args) {
             $GLOBALS['pausatf_test_actions'][] = [$hook, ...$args];
@@ -43,6 +55,7 @@ namespace PAUSATF\Results\Tests {
         public ?array $delivery_log = null;
         /** @var array<string, mixed>|null */
         public ?array $pending = null;
+        public string $subscribed = '["record.approved"]';
         public function prepare(string $sql, ...$args): string {
             return $sql;
         }
@@ -55,7 +68,7 @@ namespace PAUSATF\Results\Tests {
         /** The one webhook subscribed to the queried event. */
         public function get_results(string $sql, $output = null) {
             return str_contains($sql, 'is_active = 1')
-                ? [['id' => 7, 'url' => 'https://example.test/hook', 'secret' => 's', 'events' => '["record.approved"]']]
+                ? [['id' => 7, 'url' => 'https://example.test/hook', 'secret' => 's', 'events' => $this->subscribed]]
                 : [];
         }
         public function query(string $sql) {
@@ -161,9 +174,35 @@ namespace PAUSATF\Results\Tests {
             );
         }
 
+        public function test_publishing_a_draft_is_a_created_event_and_later_saves_are_updates(): void {
+            require_once __DIR__ . '/../includes/class-event-date.php';
+            $this->db->subscribed = '["event.created","event.updated"]';
+            $post = static fn(string $status): \WP_Post => new \WP_Post((object) [
+                'post_type' => 'pausatf_event', 'post_status' => $status, 'post_title' => 'Open 5K',
+            ]);
+            $webhooks = new Webhooks();
+
+            $webhooks->on_event_saved(5, $post('draft'), false, null);
+            self::assertSame([], $this->db->inserts);
+            $webhooks->on_event_saved(5, $post('publish'), true, $post('draft'));
+            $webhooks->on_event_saved(5, $post('publish'), true, $post('publish'));
+
+            self::assertSame(['event.created', 'event.updated'], array_column(array_column($this->db->inserts, 1), 'event'));
+        }
+
+        public function test_a_paused_webhook_receives_no_queued_delivery(): void {
+            $this->db->delivery_log = [
+                'id' => 19, 'url' => 'https://example.test/hook', 'secret' => 'secret', 'is_active' => 0,
+                'event' => 'result.created', 'payload' => '{}', 'attempts' => 1,
+            ];
+
+            self::assertFalse((new Webhooks())->deliver(19));
+            self::assertSame([], $GLOBALS['pausatf_test_safe_posts'] ?? []);
+        }
+
         public function test_delivery_uses_wordpress_safe_http_for_configured_urls(): void {
             $this->db->delivery_log = [
-                'id' => 19, 'url' => 'https://example.test/hook', 'secret' => 'secret',
+                'id' => 19, 'url' => 'https://example.test/hook', 'secret' => 'secret', 'is_active' => 1,
                 'event' => 'result.created', 'payload' => '{"event":"result.created"}', 'attempts' => 0,
             ];
 
