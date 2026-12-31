@@ -59,4 +59,25 @@ class DomainGrandPrixMutTest extends TestCase {
 
         self::assertSame(160000, $row['distance_covered_m']);
     }
+
+    public function test_teams_are_the_top_three_and_divisions_are_men_and_women(): void {
+        $results = [];
+        foreach (['F' => 'Club F', 'M' => 'Club M'] as $sex => $club) {
+            for ($i = 1; $i <= 4; $i++) {
+                $results[] = ['sex' => $sex, 'club' => $club, 'time_seconds' => 3600 * $i] + self::runner($sex . $i, $i, null);
+            }
+        }
+        $event = ['event_id' => 1, 'multiplier' => 1.5, 'event_date' => '2026-05-01'];
+        $teams = [];
+        foreach (GrandPrixStandings::compute(GrandPrixRules::get(GrandPrixRules::MUT), [$event], $results, 2026) as $row) {
+            if ($row['entry_type'] === 'team') {
+                $teams[$row['division']][$row['name']] = $row['total_points'];
+            }
+        }
+        // Rule 4 points times the rule 5 factor; Overall sums a club's divisions.
+        self::assertSame(['Club M' => 60.0], $teams['MEN']);
+        self::assertSame(['Club F' => 60.0], $teams['WOMEN']);
+        self::assertArrayNotHasKey('MIXED', $teams);
+        self::assertSame(60.0, $teams['OVERALL']['Club M']);
+    }
 }

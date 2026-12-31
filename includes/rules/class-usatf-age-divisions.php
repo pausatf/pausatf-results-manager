@@ -46,7 +46,7 @@ class USATFAgeDivisions {
      * - masters_min: Rule 141.1(d), 35 for track & field and race walking, 40 for long
      *   distance running. Track & field and race walking take masters age on the first day
      *   of the meet (141.1(d), 320.4); Masters long distance running takes it on race day
-     *   (Rule 341.4, p. 193).
+     *   (Rule 341.4, p. 200).
      * - open_age_on / masters_age_on: the date age is taken on (141.1(a), 141.1(d), 320.4).
      * - youth_age_on: Rule 300.1(b), the age reached by December 31 of the competition year.
      */

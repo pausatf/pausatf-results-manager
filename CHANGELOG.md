@@ -42,6 +42,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 
 - `wp pausatf-results grand-prix create`, `add-event` and `calculate`. Standings without a year show the latest season that has the series.
 - Grand Prix team-only events, and MUT duration races ranked by distance covered (CSV column `distance covered m`).
+- Written checks of the Grand Prix and USATF rule data against their sources in `docs/domain-checks/`, each pinned by a test.
 
 ## 2.5.2 - 2026-12-21
 

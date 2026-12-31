@@ -42,4 +42,11 @@ class DomainUsatfChampionshipsTest extends TestCase {
         $issues = USATFChampionshipRules::check_eligibility('masters_outdoor', ['age' => 24] + $athlete, 2026)['issues'];
         self::assertContains('Must be 25 or older for masters championships', $issues);
     }
+
+    public function test_road_team_scorers_and_unverified_masters_distances(): void {
+        $teams = USATFChampionshipRules::get_team_scoring_rules('road', 2026);
+        self::assertSame([5, 3, 3, 3], [$teams['open_men'], $teams['open_men_30k_marathon_hour'], $teams['open_women'], $teams['masters']]);
+        $distances = USATFChampionshipRules::get_rules('club_xc', 2026)['distances'];
+        self::assertSame([8000, 6000], [$distances['masters_men'], $distances['masters_women']]);
+    }
 }

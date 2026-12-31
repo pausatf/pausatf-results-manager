@@ -43,4 +43,31 @@ class DomainUsatfAgeDivisionsTest extends TestCase {
             self::assertSame(0.914, USATFRecordCategories::get_hurdle_specs('400m Hurdles', $age, 'M', true)['height']);
         }
     }
+
+    public function test_minimum_ages_and_masters_start(): void {
+        $rules = USATFAgeDivisions::AGE_RULES;
+        self::assertSame([14, 35], [$rules['track_field']['open_min'], $rules['track_field']['masters_min']]);
+        self::assertSame([14, 35], [$rules['race_walk']['open_min'], $rules['race_walk']['masters_min']]);
+        self::assertSame([16, 40], [$rules['road']['open_min'], $rules['road']['masters_min']]);
+        self::assertSame([16, 40], [$rules['cross_country']['open_min'], $rules['cross_country']['masters_min']]);
+        self::assertSame('first_day_of_meet', $rules['track_field']['masters_age_on']);
+        self::assertSame('competition_day', $rules['road']['masters_age_on']);
+    }
+
+    public function test_u20_and_long_event_minimum_ages(): void {
+        $day = new \DateTimeImmutable('2026-06-01');
+        self::assertTrue(USATFAgeDivisions::is_u20(new \DateTimeImmutable('2012-06-01'), $day));
+        self::assertFalse(USATFAgeDivisions::is_u20(new \DateTimeImmutable('2006-12-31'), $day));
+        self::assertNull(USATFAgeDivisions::minimum_age_for_event(21097.5));
+        self::assertSame(16, USATFAgeDivisions::minimum_age_for_event(42195.0));
+        self::assertSame(18, USATFAgeDivisions::minimum_age_for_event(50000.0));
+        self::assertSame(16, USATFAgeDivisions::minimum_age_for_event(null, 3601.0));
+        self::assertSame(18, USATFAgeDivisions::minimum_age_for_event(null, 7201.0));
+    }
+
+    public function test_masters_meet_groups_are_five_years_from_25(): void {
+        self::assertSame('M25', USATFAgeDivisions::get_division_by_code('M25', 2026)['code']);
+        self::assertSame(29, USATFAgeDivisions::get_masters_meet_division(29, 'M')['max_age']);
+        self::assertSame(100, USATFAgeDivisions::get_masters_meet_division(104, 'F')['min_age']);
+    }
 }

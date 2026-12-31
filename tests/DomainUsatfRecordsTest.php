@@ -51,4 +51,10 @@ class DomainUsatfRecordsTest extends TestCase {
             self::assertArrayHasKey($event, $events);
         }
     }
+
+    public function test_road_record_course_limits(): void {
+        self::assertSame(1.0, USATFCompetitionRules::ROAD_RECORD_MAX_DROP_PER_KM);
+        self::assertTrue(USATFCompetitionRules::road_course_meets_record_limits(10000, 5000, 10.0));
+        self::assertFalse(USATFCompetitionRules::road_course_meets_record_limits(10000, 5001, 0.0));
+    }
 }

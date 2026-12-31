@@ -156,4 +156,28 @@ class DomainGrandPrixRoadTest extends TestCase {
         self::assertFalse((new GrandPrix())->create_series(['name' => 'Road']));
         self::assertSame([], $wpdb->inserted);
     }
+
+    public function test_individual_points_divisions_and_selection(): void {
+        $rules = GrandPrixRules::get(GrandPrixRules::ROAD);
+        // LDR 11.1, places 1 to 100.
+        self::assertSame([
+            150, 135, 125, 120, 116, 113, 110, 108, 106, 104,
+            102, 100, 98, 96, 94, 92, 90, 88, 86, 84,
+            82, 80, 78, 77, 76, 75, 74, 73, 72, 71,
+            70, 69, 68, 67, 66, 65, 64, 63, 62, 61,
+            60, 59, 58, 57, 56, 55, 54, 53, 52, 51,
+            50, 49, 48, 47, 46, 45, 44, 43, 42, 41,
+            40, 39, 38, 37, 36, 35, 34, 33, 32, 31,
+            30, 29, 28, 27, 26, 25, 24, 23, 22, 21,
+            20, 19, 18, 17, 16, 15, 14, 13, 12, 11,
+            10, 9, 8, 7, 6, 5, 4, 3, 2, 1,
+        ], $rules['points']);
+        self::assertSame(['OPEN' => 16, '40' => 40, '50' => 50, '60' => 60, '70' => 70, '80' => 80], $rules['divisions']);
+        self::assertSame(16, GrandPrixRules::MIN_AGE);
+        self::assertTrue($rules['carry_over']);
+        self::assertTrue($rules['age_plus']);
+        self::assertSame(['type' => 'all'], $rules['selection']);
+        self::assertSame(['scorers' => 5, 'short_min' => 4], GrandPrixRules::road_team_size('M', '40', 25000));
+        self::assertSame(['scorers' => 3, 'short_min' => null], GrandPrixRules::road_team_size('F', '40', 10000));
+    }
 }

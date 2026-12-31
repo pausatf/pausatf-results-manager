@@ -53,4 +53,17 @@ class DomainGrandPrixCrossCountryTest extends TestCase {
 
         self::assertSame([false, false], array_column($scored, 'b_team'));
     }
+
+    public function test_individual_points_divisions_and_team_size_limits(): void {
+        $rules = GrandPrixRules::get(GrandPrixRules::XC);
+        self::assertSame(GrandPrixRules::PA_2026_POINTS, $rules['points']);
+        self::assertSame(['OPEN' => 16, '40' => 40, '50' => 50, '60' => 60, '70' => 70, '80' => 80], $rules['divisions']);
+        self::assertTrue($rules['carry_over']);
+        self::assertTrue($rules['age_plus']);
+        self::assertSame(['method' => 'xc', 'season' => 'best_plus_championship'], $rules['team']);
+        foreach ([['M', 'OPEN', 7, 12], ['M', '50', 6, 11], ['M', '60', 5, 10]] as [$sex, $division, $a_team, $b_last]) {
+            $size = XCTeamScoring::division_rules($sex, $division);
+            self::assertSame([$a_team, $b_last], [$size['a_team'], $size['b_team_last']]);
+        }
+    }
 }

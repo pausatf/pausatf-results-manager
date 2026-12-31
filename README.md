@@ -79,6 +79,7 @@ Details and the steps to take are in [upgrading.md](docs/upgrading.md).
 | [docs/modules.md](docs/modules.md) | Features, admin screens, importers, parsers |
 | [docs/classification-and-records.md](docs/classification-and-records.md) | Classifications, divisions, sex, placement time, records, with rule cites |
 | [docs/grand-prix.md](docs/grand-prix.md) | Road, cross country and MUT standings, hooks, open questions |
+| [docs/domain-checks/](docs/domain-checks/) | Rule data checked against PA and USATF sources, with open questions |
 | [docs/age-grading.md](docs/age-grading.md) | Factor table format, import, why rankings stay off |
 | [docs/athlete-identity.md](docs/athlete-identity.md) | How a printed name becomes an identity key |
 | [docs/sanctions-retirement.md](docs/sanctions-retirement.md) | Exporting or removing old sanction data |
