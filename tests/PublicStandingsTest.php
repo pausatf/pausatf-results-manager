@@ -125,7 +125,7 @@ final class PublicStandingsTest extends TestCase {
     }
 
     public function test_permanently_deleting_an_event_rescores_its_series(): void {
-        eval('namespace PAUSATF\\Results; function get_post_type($id) { return "pausatf_event"; }');
+        require_once __DIR__ . '/fixtures/event-post-type.php';
         $grand_prix = new GrandPrix();
         $grand_prix->calculate_standings(7);
 
