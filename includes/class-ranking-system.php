@@ -18,11 +18,15 @@ if (!defined('ABSPATH')) {
 
 require_once __DIR__ . '/class-grand-prix-scoring.php';
 require_once __DIR__ . '/class-public-results.php';
+require_once __DIR__ . '/class-athlete-identity.php';
 
 /**
  * Ranking system for athletes
  */
 class RankingSystem {
+    private const SCHEMA = 1;
+    private const SCHEMA_OPTION = 'pausatf_results_rankings_schema';
+
     /**
      * Results table
      */
@@ -64,6 +68,7 @@ class RankingSystem {
             rank_position int NOT NULL,
             athlete_id bigint(20) unsigned DEFAULT NULL,
             athlete_name varchar(255) NOT NULL,
+            athlete_key varchar(191) DEFAULT NULL,
             best_performance decimal(15,4) NOT NULL,
             best_performance_display varchar(50) NOT NULL,
             best_result_id bigint(20) unsigned DEFAULT NULL,
@@ -75,7 +80,7 @@ class RankingSystem {
             created_at datetime DEFAULT CURRENT_TIMESTAMP,
             updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY (id),
-            UNIQUE KEY unique_ranking (ranking_type, season_year, event, venue_type, gender, division_code, athlete_name),
+            UNIQUE KEY unique_ranking_athlete (ranking_type, season_year, event, venue_type, gender, division_code, athlete_key),
             KEY season_lookup (season_year, event, gender),
             KEY athlete_lookup (athlete_id),
             KEY rank_position (rank_position)
@@ -87,7 +92,25 @@ class RankingSystem {
         dbDelta($sql);
 
         $columns = $wpdb->get_col("SHOW COLUMNS FROM `{$table}`");
-        return $wpdb->last_error === '' && is_array($columns) && in_array('age_grade_edition', $columns, true);
+        if ($wpdb->last_error !== '' || !is_array($columns) || array_diff(['age_grade_edition', 'athlete_key'], $columns)) {
+            return false;
+        }
+
+        // The old unique key on printed name rejects two athletes who share one. dbDelta
+        // never drops indexes; only the index goes, ranking rows are untouched.
+        $old_index = $wpdb->get_var($wpdb->prepare("SHOW INDEX FROM {$table} WHERE Key_name = %s", 'unique_ranking'));
+        if ($old_index !== null && $wpdb->query("ALTER TABLE {$table} DROP INDEX unique_ranking") === false) {
+            return false;
+        }
+
+        update_option(self::SCHEMA_OPTION, self::SCHEMA);
+        return true;
+    }
+
+    public static function maybe_upgrade(): void {
+        if ((int) get_option(self::SCHEMA_OPTION, 0) < self::SCHEMA) {
+            self::create_table();
+        }
     }
 
     /**
@@ -111,7 +134,7 @@ class RankingSystem {
 
         $ranking_type = $season ? 'seasonal' : 'all_time';
 
-        // One row per athlete: the row holding the best time, so the event, date and result id
+        // One row per printed name and profile: the row holding the best time, so the event, date and result id
         // belong to that performance (MIN() with non-aggregated columns returned an arbitrary row).
         [$event_pattern, $event_exclude] = self::event_title_filter($event);
         $where = ["r.time_seconds IS NOT NULL", "r.time_seconds > 0", "p.post_title REGEXP %s"];
@@ -138,18 +161,18 @@ class RankingSystem {
                 FROM (
                     SELECT r.athlete_name, r.athlete_id, r.time_seconds AS best_time, r.time_display, r.id AS result_id,
                            p.post_title AS event_name, " . EventDate::sql_expr('pm') . " AS event_date,
-                           ROW_NUMBER() OVER (PARTITION BY r.athlete_name ORDER BY r.time_seconds, " . EventDate::sql_expr('pm') . ", r.id) AS best_row,
-                           COUNT(*) OVER (PARTITION BY r.athlete_name) AS race_count
+                           ROW_NUMBER() OVER (PARTITION BY r.athlete_name, r.athlete_id ORDER BY r.time_seconds, " . EventDate::sql_expr('pm') . ", r.id) AS best_row,
+                           COUNT(*) OVER (PARTITION BY r.athlete_name, r.athlete_id) AS race_count
                     FROM {$this->results_table} r
                     " . PublicResults::event_join() . "
                     " . EventDate::sql_join('p.ID', 'pm') . "
                     WHERE " . implode(' AND ', $where) . "
                 ) ranked
                 WHERE best_row = 1
-                ORDER BY best_time ASC, athlete_name ASC
-                LIMIT 1000";
+                ORDER BY best_time ASC, athlete_name ASC";
 
-        $results = $wpdb->get_results($wpdb->prepare($sql, ...$params), ARRAY_A);
+        // The list is cut after merging, so one athlete's spellings take one place.
+        $results = array_slice(self::merge_athletes($wpdb->get_results($wpdb->prepare($sql, ...$params), ARRAY_A)), 0, 1000);
 
         // Clear existing rankings for this event/division/season
         $delete_where = [
@@ -182,6 +205,7 @@ class RankingSystem {
                 'rank_position' => $rank,
                 'athlete_id' => $result['athlete_id'],
                 'athlete_name' => $result['athlete_name'],
+                'athlete_key' => $result['athlete_key'],
                 'best_performance' => $result['best_time'],
                 'best_performance_display' => $this->format_time($result['best_time']),
                 'best_result_id' => $result['result_id'],
@@ -191,6 +215,27 @@ class RankingSystem {
         }
 
         return count($results);
+    }
+
+    /**
+     * Keeps each athlete's first (best) row and adds up race counts, under the same
+     * identity Grand Prix uses.
+     *
+     * @param list<array<string, mixed>> $rows Ordered best first.
+     * @return list<array<string, mixed>>
+     */
+    private static function merge_athletes(array $rows): array {
+        $athletes = [];
+        foreach ($rows as $row) {
+            $athlete_id = isset($row['athlete_id']) ? (int) $row['athlete_id'] : null;
+            $key = AthleteIdentity::resolve((string) $row['athlete_name'], $athlete_id)['key'];
+            if (!isset($athletes[$key])) {
+                $athletes[$key] = $row + ['athlete_key' => $key];
+            } elseif (isset($row['race_count'])) {
+                $athletes[$key]['race_count'] += $row['race_count'];
+            }
+        }
+        return array_values($athletes);
     }
 
     /**
@@ -249,6 +294,8 @@ class RankingSystem {
         }
 
         // Get all performances with age
+        [$event_pattern, $event_exclude] = self::event_title_filter($event);
+        $title_filter = 'p.post_title REGEXP %s' . ($event_exclude === null ? '' : ' AND p.post_title NOT REGEXP %s');
         $sql = "SELECT
                     r.*,
                     " . EventDate::sql_expr('pm') . " as event_date
@@ -259,9 +306,12 @@ class RankingSystem {
                   AND r.time_seconds > 0
                   AND r.athlete_age >= %d
                   AND r.sex = %s
-                  AND (p.post_title LIKE %s OR p.post_title LIKE %s)";
+                  AND {$title_filter}";
 
-        $params = [AgeGrading::MIN_AGE, $gender, '%' . $event . '%', '%' . str_replace('K', ' K', $event) . '%'];
+        $params = [AgeGrading::MIN_AGE, $gender, $event_pattern];
+        if ($event_exclude !== null) {
+            $params[] = $event_exclude;
+        }
 
         if ($season) {
             $sql .= " AND YEAR(" . EventDate::sql_expr('pm') . ") = %d";
@@ -287,18 +337,7 @@ class RankingSystem {
         usort($scored_results, fn($a, $b) => $b['age_graded_score'] <=> $a['age_graded_score']);
 
         // Keep best per athlete
-        $best_by_athlete = [];
-        foreach ($scored_results as $result) {
-            $name = $result['athlete_name'];
-            if (!isset($best_by_athlete[$name]) ||
-                $result['age_graded_score'] > $best_by_athlete[$name]['age_graded_score']) {
-                $best_by_athlete[$name] = $result;
-            }
-        }
-
-        // Re-sort
-        $best_results = array_values($best_by_athlete);
-        usort($best_results, fn($a, $b) => $b['age_graded_score'] <=> $a['age_graded_score']);
+        $best_results = self::merge_athletes($scored_results);
 
         // Clear existing
         $delete_where = [
@@ -329,6 +368,7 @@ class RankingSystem {
                 'rank_position' => $rank,
                 'athlete_id' => $result['athlete_id'],
                 'athlete_name' => $result['athlete_name'],
+                'athlete_key' => $result['athlete_key'],
                 'best_performance' => $result['time_seconds'],
                 'best_performance_display' => $this->format_time($result['time_seconds']),
                 'best_result_id' => $result['id'],
@@ -364,6 +404,7 @@ class RankingSystem {
         if (!$lists) {
             return;
         }
+        self::maybe_upgrade();
         // Remove first: a list that cannot be rebuilt must not keep the withdrawn result.
         $wpdb->query($wpdb->prepare("DELETE FROM {$this->rankings_table} WHERE {$in_event}", $event_id));
         foreach ($lists as $list) {

@@ -28,6 +28,10 @@ The upgrade does not run from WP-CLI alone, because WP-CLI does not fire `admin_
 
 ## Changes that alter what you see
 
+### One ranking row per athlete
+
+Rankings merge rows under the same athlete identity as Grand Prix, so different spellings take one place and two athletes who share a name but have different profiles take two. With the ranking system enabled, the first wp-admin request adds `pausatf_rankings.athlete_key`, replaces the unique index on the printed name and sets `pausatf_results_rankings_schema` to `1`. No row is deleted. Regenerate rankings to apply the merge. Athlete history and the leaderboard still group by printed name.
+
 ### Unpublished events in standings and rankings
 
 Grand Prix standings and rankings now read only published, password-free events. Stored rows from before this change are not rewritten on upgrade: recalculate each series and use **Regenerate All Rankings** once. Seasons other than the current one can be rebuilt with `GrandPrix::calculate_standings()` and `RankingSystem::regenerate_all($year)`.

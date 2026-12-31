@@ -471,6 +471,7 @@ final class Plugin {
         if (FeatureManager::is_enabled('ranking_system')) {
             require_once PAUSATF_RESULTS_DIR . 'includes/class-ranking-system.php';
             add_action('wp_after_insert_post', [RankingSystem::class, 'on_event_saved'], 10, 4);
+            add_action('admin_init', [RankingSystem::class, 'maybe_upgrade']);
             add_action('pausatf_results_age_grading_imported', static function (): void {
                 RankingSystem::create_table();
             });

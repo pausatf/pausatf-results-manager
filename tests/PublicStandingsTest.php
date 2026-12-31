@@ -2,6 +2,11 @@
 /** Standings and rankings read only published, password-free events, and drop withdrawn ones. */
 
 namespace {
+    if (!function_exists('get_option')) {
+        function get_option($name, $default = false) {
+            return $GLOBALS['pausatf_test_options'][$name] ?? $default;
+        }
+    }
     if (!class_exists('WP_Post')) {
         class WP_Post {
             public function __construct(object $data) {
@@ -82,6 +87,31 @@ final class PublicStandingsTest extends TestCase {
         self::assertSame(['Shown'], $this->names('wp_pausatf_rankings'));
     }
 
+    public function test_rankings_merge_an_athletes_spellings_and_keep_homonyms_apart(): void {
+        $this->db->db->exec("DELETE FROM wp_pausatf_results");
+        $this->db->db->exec("INSERT INTO wp_pausatf_results (event_id,athlete_id,athlete_name,sex,division,place,time_seconds) VALUES
+            (1,NULL,'Pat O''Neil','M','OPEN',1,900), (1,NULL,'PAT O NEIL','M','OPEN',2,950),
+            (1,11,'Sam Lee','M','OPEN',3,960), (1,12,'Sam Lee','M','OPEN',4,970)");
+
+        self::assertSame(3, (new RankingSystem())->generate_rankings('5K', 'M', 'OPEN'));
+
+        $rows = $this->db->db->query('SELECT athlete_name, best_performance, performances_count, athlete_key
+            FROM wp_pausatf_rankings ORDER BY best_performance')->fetchAll(\PDO::FETCH_NUM);
+        self::assertSame(["Pat O'Neil", 900.0, 2, 'name:pat o neil'], [$rows[0][0], (float) $rows[0][1], (int) $rows[0][2], $rows[0][3]]);
+        self::assertSame(['rm:11', 'rm:12'], [$rows[1][3], $rows[2][3]]);
+    }
+
+    public function test_age_graded_rankings_do_not_take_a_longer_race_for_a_shorter_one(): void {
+        $this->db->db->exec("UPDATE wp_posts SET post_title = 'Open 15K' WHERE ID = 1");
+        $this->db->db->exec('UPDATE wp_pausatf_results SET athlete_age = 40');
+        $GLOBALS['pausatf_test_options'][\PAUSATF\Results\AgeGrading::OPTION] = [
+            'edition' => 'test fixture', 'source' => 'synthetic',
+            'events' => ['5K' => ['M' => ['standard_seconds' => 800, 'factors' => ['40' => 0.9]]]],
+        ];
+
+        self::assertSame(0, (new RankingSystem())->generate_age_graded_rankings('5K', 'M'));
+    }
+
     public function test_withdrawing_the_last_public_event_clears_its_standings_and_rankings(): void {
         $grand_prix = new GrandPrix();
         $grand_prix->calculate_standings(7);
@@ -90,6 +120,7 @@ final class PublicStandingsTest extends TestCase {
             'post_type' => 'pausatf_event', 'post_status' => 'publish', 'post_password' => $password,
         ]);
         $this->db->db->exec("UPDATE wp_posts SET post_password = 'set' WHERE ID = 1");
+        $GLOBALS['pausatf_test_options']['pausatf_results_rankings_schema'] = 1;
 
         $grand_prix->on_event_saved(1, $post('set'), true, $post(''));
         RankingSystem::on_event_saved(1, $post('set'), true, $post(''));
