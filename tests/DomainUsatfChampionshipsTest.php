@@ -46,8 +46,21 @@ class DomainUsatfChampionshipsTest extends TestCase {
     public function test_road_team_scorers_and_unverified_masters_distances(): void {
         $teams = USATFChampionshipRules::get_team_scoring_rules('road', 2026);
         self::assertSame([5, 3, 3, 3], [$teams['open_men'], $teams['open_men_30k_marathon_hour'], $teams['open_women'], $teams['masters']]);
-        $distances = USATFChampionshipRules::get_rules('club_xc', 2026)['distances'];
+        $distances = USATFChampionshipRules::get_rules('xc_nationals', 2026)['distances'];
         self::assertSame([8000, 6000], [$distances['masters_men'], $distances['masters_women']]);
+    }
+
+    public function test_club_cross_country_uses_the_club_event_page_distances(): void {
+        $club = USATFChampionshipRules::get_rules('club_xc', 2026);
+        self::assertSame(
+            ['open_men' => 10000, 'open_women' => 6000, 'masters_men' => 10000, 'masters_men_60' => 8000, 'masters_women' => 6000],
+            $club['distances']
+        );
+        // Scoring is shared with the national championships.
+        self::assertSame(
+            USATFChampionshipRules::get_rules('xc_nationals', 2026)['team_scoring'],
+            $club['team_scoring']
+        );
     }
 
     public function test_cross_country_tie_break_and_masters_program_age(): void {

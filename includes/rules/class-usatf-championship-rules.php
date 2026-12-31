@@ -63,7 +63,7 @@ class USATFChampionshipRules {
     /**
      * Cross Country Championship rules. Open and U20 distances: Rules 15.5-15.6 (p. 25).
      * Masters distances are from USATF event pages, not the rule book (see
-     * docs/domain-checks/usatf-championships.md). Club cross country uses the same values.
+     * docs/domain-checks/usatf-championships.md). Club cross country has its own distances.
      */
     private const XC_RULES = [
         'course' => [
@@ -94,6 +94,19 @@ class USATFChampionshipRules {
                 'masters_women' => ['declare' => 5, 'score' => 3],
             ],
         ],
+    ];
+
+    /**
+     * Club cross country distances, from the 2025-26 USATF National Club Cross Country
+     * Championships technical instructions (an event page, not the rule book). Masters men
+     * run 10 km from age 40 and 8 km from age 60; the scoring rules are the shared ones.
+     */
+    private const CLUB_XC_DISTANCES = [
+        'open_men' => 10000, // meters
+        'open_women' => 6000,
+        'masters_men' => 10000,
+        'masters_men_60' => 8000,
+        'masters_women' => 6000,
     ];
 
     /**
@@ -180,8 +193,11 @@ class USATFChampionshipRules {
                 break;
 
             case 'xc_nationals':
-            case 'club_xc':
                 $rules = array_merge($rules, self::XC_RULES);
+                break;
+
+            case 'club_xc':
+                $rules = array_merge($rules, self::XC_RULES, ['distances' => self::CLUB_XC_DISTANCES]);
                 break;
 
             case 'road_championships':
