@@ -30,7 +30,7 @@ The Governance Handbook's Cross Country Running Council text (Regulation 13(D)(1
 
 - **Masters meet divisions (Rule 320.2).** Five-year groups from 25-29 (M25 and W25) and 30-34 through 95-99, then 100 and over (M100 and W100). Rule 320.4 takes the age on the first day of the meet. `get_masters_meet_division($age, $sex)` returns the Rule 320 group for a meet that follows these groups, including M/W25 and M/W30. The masters classification itself still starts at 35 or 40 (Rule 141.1(d)), so `get_division_for_age()` uses the discipline's masters age as the lowest masters group and treats everyone between the youth bands and that age as Open.
 - **Relay divisions (Rules 320.3 and 320.5).** Not modeled.
-- **Youth divisions.** RM keeps six bands by year of birth: 8 and under, 9-10, 11-12, 13-14, 15-16 and 17-18, with the stored codes `U8`, `U10`, `U12`, `U14`, `U16` and `U18`. The code cites Rule 300.1(b) for the bands and for taking the age reached by December 31 of the competition year. The names are PA's; Sub-Bantam is PA only. Rule 300.1 was not read for this page, so the bands are as the code states them. Rule 141.1(c), which was read, tests youth status against the Junior Olympic meet date, not December 31. The two tests give different answers for athletes who turn 19 between the meet and the end of the year; RM uses December 31 for division assignment.
+- **Youth divisions.** RM keeps six bands by year of birth: 8 and under, 9-10, 11-12, 13-14, 15-16 and 17-18, with the stored codes `U8`, `U10`, `U12`, `U14`, `U16` and `U18`. The code cites Rule 300.1(b) for the bands and for taking the age reached by December 31 of the competition year. The names are former USATF names; the 2026 book uses only the numeric bands. Rule 300.1(c) and (d) are in [domain-checks/usatf-age-divisions.md](domain-checks/usatf-age-divisions.md). Rule 141.1(c), which was read, tests youth status against the Junior Olympic meet date, not December 31. The two tests give different answers for athletes who turn 19 between the meet and the end of the year; RM uses December 31 for division assignment.
 - **Open plus age division.** `get_eligible_divisions()` returns the athlete's own division and, when the athlete is at least the discipline's Open age, the Open division as well.
 
 Age is taken on the date the rule names, and the caller passes it in. RM stores `athlete_age` as printed in the results and does not compute age from a birth date, with one exception: Grand Prix standings accept a birth date through a filter (see [grand-prix.md](grand-prix.md)).
@@ -73,7 +73,7 @@ Rule 165.16 lets the Games Committee of a Masters LDR championship, or of an LDR
 
 Callers: the RunSignUp, Athlinks and ChronoTrack importers choose the basis per event. The UltraSignUp importer and the MYLAPS client round up with `official_seconds()` directly. The legacy HTML, CSV, Hy-Tek and Webscorer paths store the time as parsed. RaceTab is unavailable.
 
-The default of gun time is stated in the code as Rule 165.4. The verified reading of Rule 165 does not include a sentence that makes gun time the default, so the default is RM's choice, not a quotation of the rule.
+The verified reading of Rule 165 has no sentence that makes gun time the default, so the default is RM's choice, not a rule.
 
 ### Records and time basis
 
@@ -93,8 +93,4 @@ For a road performance to count as a record, Rule 265.4 requires:
 
 `get_road_certification_rules()` also lists Rule 265.5 (except for race walking and Masters, women's road records are kept separately for women-only and mixed races) as data. No record flow calls the helper or applies Rule 265.5: record submission and approval (`RecordsDatabase`) do not receive course elevation or separation. A site that wants the check must call the helper itself.
 
-Other record rules were not verified and are not enforced: Rule 265.1 (verifying non-winning road performances), 265.2, 265.6 (time-defined events) and the wind and altitude entries in `USATFCompetitionRules`, whose rule numbers (Rule 184 for wind) come from code comments and were not read for this page.
-
-## Event standards
-
-`USATFEventStandards::get_standards($year)` returns the 2024 USATF outdoor championship standards for every year, because no other year is defined. Treat it as reference data from 2024, not as 2026 standards.
+The wind limit is Rule 262.4(a): see [domain-checks/usatf-records.md](domain-checks/usatf-records.md). Other record rules are not enforced: Rule 265.1 (verifying non-winning road performances), 265.2, 265.6 (time-defined events) and the altitude entries in `USATFCompetitionRules`.

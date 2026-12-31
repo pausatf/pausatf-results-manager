@@ -73,13 +73,6 @@ class USATFRulesEngine {
     }
 
     /**
-     * Get event standards
-     */
-    public function get_event_standards(): array {
-        return USATFEventStandards::get_standards($this->rules_year);
-    }
-
-    /**
      * Get championship rules
      */
     public function get_championship_rules(string $championship_type): array {

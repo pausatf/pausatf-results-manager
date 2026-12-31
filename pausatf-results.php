@@ -426,7 +426,6 @@ final class Plugin {
             require_once PAUSATF_RESULTS_DIR . 'includes/rules/class-usatf-record-categories.php';
             require_once PAUSATF_RESULTS_DIR . 'includes/rules/class-usatf-competition-rules.php';
             require_once PAUSATF_RESULTS_DIR . 'includes/rules/class-usatf-championship-rules.php';
-            require_once PAUSATF_RESULTS_DIR . 'includes/rules/class-usatf-event-standards.php';
         }
 
         // Load core classes (always required)

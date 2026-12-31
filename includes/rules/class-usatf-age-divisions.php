@@ -23,10 +23,10 @@ require_once dirname(__DIR__) . '/class-listed-sex.php';
  */
 class USATFAgeDivisions {
     /**
-     * Youth divisions per USATF Rule 300.1(b): 8 & under, 9-10, 11-12, 13-14, 15-16, 17-18,
-     * assigned by year of birth (age reached by December 31 of the competition year).
-     * Names are the Pacific Association's; Sub-Bantam is PA-only and competes as Bantam
-     * at national meets. Codes are legacy identifiers kept stable for stored records.
+     * Youth divisions per USATF Rule 300.1(b) (p. 166): 8 & under, 9-10, 11-12, 13-14, 15-16,
+     * 17-18, assigned by year of birth (age reached by December 31 of the competition year).
+     * The 2026 book uses only the numeric bands. The names are former USATF names, and the
+     * codes are legacy identifiers kept stable for stored records.
      */
     private const YOUTH_DIVISIONS = [
         'U8' => ['code' => 'U8', 'name' => 'Sub-Bantam', 'min_age' => 0, 'max_age' => 8, 'gender' => 'X'],
@@ -57,6 +57,9 @@ class USATFAgeDivisions {
         'cross_country' => ['open_min' => 16, 'masters_min' => 40, 'open_age_on' => 'competition_day', 'masters_age_on' => 'competition_day', 'youth_age_on' => 'year_of_birth'],
         'mut' => ['open_min' => 16, 'masters_min' => 40, 'open_age_on' => 'competition_day', 'masters_age_on' => 'competition_day', 'youth_age_on' => 'year_of_birth'],
     ];
+
+    /** Rule 300.1(c): age by December 31 for Youth Athletics and Junior Olympic championships. */
+    public const YOUTH_CHAMPIONSHIP_MIN_AGE = 7;
 
     /** Rule 141.3: minimum ages for events longer than the half marathon and the marathon. */
     private const HALF_MARATHON_M = 21097.5;
@@ -268,6 +271,32 @@ class USATFAgeDivisions {
             return null;
         }
         return self::get_division_for_age(max($age, 0), $gender, $competition_year);
+    }
+
+    /** Rule 300.1(c): whether an athlete is old enough for a youth national championship. */
+    public static function meets_youth_championship_age(int $birth_year, int $competition_year): bool {
+        return $competition_year - $birth_year >= self::YOUTH_CHAMPIONSHIP_MIN_AGE;
+    }
+
+    /**
+     * Youth division when the birth date is known. Rule 300.1(d): an athlete still 18 through
+     * the final day of the Junior Olympic track and field championships stays in 17-18, even
+     * when turning 19 that year. It does not apply to cross country.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function get_youth_division_for_birth_date(
+        \DateTimeInterface $birth_date,
+        \DateTimeInterface $junior_olympic_final_day,
+        string $gender,
+        string $discipline = 'track_field'
+    ): ?array {
+        $year = (int) $junior_olympic_final_day->format('Y');
+        $age = $year - (int) $birth_date->format('Y');
+        if ($discipline !== 'cross_country' && $age === 19 && self::age_on($birth_date, $junior_olympic_final_day) === 18) {
+            $age = 18;
+        }
+        return $age > 18 ? null : self::get_division_for_age(max($age, 0), $gender, $year, $discipline);
     }
 
     /**

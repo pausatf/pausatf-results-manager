@@ -18,6 +18,7 @@ if (!defined('ABSPATH')) {
 }
 
 require_once __DIR__ . '/class-public-results.php';
+require_once __DIR__ . '/rules/class-usatf-record-categories.php';
 
 /**
  * Records Database - Manages association records
@@ -259,7 +260,7 @@ class RecordsDatabase {
         $division_code = $division['code'];
 
         // Check wind for wind-affected events
-        if (USATFRecordCategories::requires_wind_reading($event)) {
+        if (USATFRecordCategories::requires_wind_reading($event, $venue_type)) {
             if ($wind === null) {
                 return ['is_record' => false, 'reason' => 'Wind reading required'];
             }
@@ -298,11 +299,11 @@ class RecordsDatabase {
             return true;
         }
 
-        // Field events (higher is better)
+        // Field events and timed road events (higher is better)
         $field_events = ['High Jump', 'Pole Vault', 'Long Jump', 'Triple Jump',
                          'Shot Put', 'Discus', 'Hammer', 'Javelin', 'Weight Throw'];
 
-        if (in_array($event, $field_events)) {
+        if (in_array($event, $field_events) || !empty(USATFRecordCategories::ROAD_EVENTS[$event]['higher_better'])) {
             return $new > $current;
         }
 

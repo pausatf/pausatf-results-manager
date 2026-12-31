@@ -81,7 +81,6 @@ class FeatureManager {
                 'includes/rules/class-usatf-record-categories.php',
                 'includes/rules/class-usatf-competition-rules.php',
                 'includes/rules/class-usatf-championship-rules.php',
-                'includes/rules/class-usatf-event-standards.php',
             ],
         ]);
 

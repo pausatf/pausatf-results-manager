@@ -61,7 +61,9 @@ class USATFChampionshipRules {
     ];
 
     /**
-     * Cross Country Championship rules
+     * Cross Country Championship rules. Open and U20 distances: Rules 15.5-15.6 (p. 25).
+     * Masters distances are from USATF event pages, not the rule book (see
+     * docs/domain-checks/usatf-championships.md). Club cross country uses the same values.
      */
     private const XC_RULES = [
         'course' => [
@@ -71,17 +73,26 @@ class USATFChampionshipRules {
         ],
         'distances' => [
             'open_men' => 10000, // meters
-            'open_women' => 6000,
+            'open_women' => 10000,
             'masters_men' => 8000,
             'masters_women' => 6000,
             'junior_men' => 8000,
             'junior_women' => 6000,
         ],
         'team_scoring' => [
-            'scorers' => 5, // First 5 finishers score
-            'max_team_size' => 7,
+            'scorers' => 5, // Open, Rule 15.6
+            'max_team_size' => 8,
             'low_score_wins' => true,
             'tiebreaker' => 'last_scorer_place', // Rule 7.9(b): last scoring member nearer first
+            // Declared and scoring runners: Rules 15.6 and 341.1 (p. 200).
+            'divisions' => [
+                'open' => ['declare' => 8, 'score' => 5],
+                'u20' => ['declare' => 6, 'score' => 4],
+                'masters_men_40' => ['declare' => 9, 'score' => 5],
+                'masters_men_50' => ['declare' => 9, 'score' => 5],
+                'masters_men_60' => ['declare' => 5, 'score' => 3],
+                'masters_women' => ['declare' => 5, 'score' => 3],
+            ],
         ],
     ];
 
@@ -103,8 +114,13 @@ class USATFChampionshipRules {
                 'max_separation' => USATFCompetitionRules::ROAD_RECORD_MAX_SEPARATION_PERCENT, // percent of distance
             ],
         ],
+        // Rules 16 and 20 (p. 26-27): most open championships score five men, three at 30 km,
+        // the marathon and one hour, and three women. Masters road teams score three of five
+        // (Rule 341.1).
         'team_scoring' => [
-            'open' => 3, // First 3 score
+            'open_men' => 5,
+            'open_men_30k_marathon_hour' => 3,
+            'open_women' => 3,
             'masters' => 3,
             'grand_masters' => 3,
         ],
@@ -135,7 +151,10 @@ class USATFChampionshipRules {
      * Masters-specific rules
      */
     private const MASTERS_RULES = [
+        // Rule 330.2 (p. 190): the program is for 35 and over, and championships may also be
+        // held for ages 25 to 34.
         'age_minimum' => 35,
+        'championship_age_minimum' => 25,
         'age_groups' => '5_year',
         'implements' => 'age_graded', // Lighter implements for older ages
         'hurdle_heights' => 'age_graded',
@@ -211,12 +230,13 @@ class USATFChampionshipRules {
      * Get XC team score
      *
      * @param array $places Array of finishing places for team members
-     * @return int|null Team score (null if incomplete team)
+     * @param string $division A key of the team scoring divisions.
+     * @return int|null Team score (null if incomplete team or unknown division)
      */
-    public static function calculate_xc_team_score(array $places): ?int {
-        $rules = self::XC_RULES['team_scoring'];
+    public static function calculate_xc_team_score(array $places, string $division = 'open'): ?int {
+        $scorers = self::XC_RULES['team_scoring']['divisions'][$division]['score'] ?? null;
 
-        if (count($places) < $rules['scorers']) {
+        if ($scorers === null || count($places) < $scorers) {
             return null; // Incomplete team
         }
 
@@ -225,7 +245,7 @@ class USATFChampionshipRules {
 
         // Sum first N scorers
         $score = 0;
-        for ($i = 0; $i < $rules['scorers']; $i++) {
+        for ($i = 0; $i < $scorers; $i++) {
             $score += $places[$i];
         }
 
@@ -278,7 +298,7 @@ class USATFChampionshipRules {
                         '09:45' => 'Junior Men 8K',
                         '10:45' => 'Masters Women 6K',
                         '11:30' => 'Masters Men 8K',
-                        '13:00' => 'Open Women 6K',
+                        '13:00' => 'Open Women 10K',
                         '14:00' => 'Open Men 10K',
                     ],
                 ];
@@ -313,8 +333,8 @@ class USATFChampionshipRules {
         // Check age for masters
         if (in_array($championship_type, ['masters_outdoor', 'masters_indoor'])) {
             $age = $athlete['age'] ?? 0;
-            if ($age < 35) {
-                $issues[] = 'Must be 35 or older for masters championships';
+            if ($age < self::MASTERS_RULES['championship_age_minimum']) {
+                $issues[] = 'Must be 25 or older for masters championships';
             }
         }
 

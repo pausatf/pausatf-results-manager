@@ -28,6 +28,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 - RDF and SPARQL include event distance and athlete club from the keys the plugin writes.
 - Share card text is readable without font files, and certificates are described as printable HTML unless mPDF is installed.
 - Stored standings and rankings are corrected after a permanent event deletion or a replacement import, and ranking generation upgrades its table first.
+- USATF rules data now follows the 2026 rule book: record wind readings apply outdoors to the Rule 262.4(a) events, road courses must not be short, cross country distances and declared or scoring runners (Rules 15.5, 15.6, 341.1), men's masters hurdle heights, youth Junior Olympic age rules, road record distances, and masters championship eligibility from 25. The unused 0.24 second hand-time conversion and the outdated event standards table are removed.
 
 ### Security
 
