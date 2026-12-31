@@ -53,7 +53,10 @@ class DomainUsatfChampionshipsTest extends TestCase {
     public function test_club_cross_country_uses_the_club_event_page_distances(): void {
         $club = USATFChampionshipRules::get_rules('club_xc', 2026);
         self::assertSame(
-            ['open_men' => 10000, 'open_women' => 6000, 'masters_men' => 10000, 'masters_men_60' => 8000, 'masters_women' => 6000],
+            [
+                'open_men' => 10000, 'open_women' => 6000, 'masters_men' => 10000, 'masters_men_60' => 8000,
+                'masters_women' => 6000, 'junior_men' => 8000, 'junior_women' => 6000,
+            ],
             $club['distances']
         );
         // Scoring is shared with the national championships.

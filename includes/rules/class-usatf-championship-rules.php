@@ -97,9 +97,9 @@ class USATFChampionshipRules {
     ];
 
     /**
-     * Club cross country distances, from the 2025-26 USATF National Club Cross Country
-     * Championships technical instructions (an event page, not the rule book). Masters men
-     * run 10 km from age 40 and 8 km from age 60; the scoring rules are the shared ones.
+     * Club cross country distances, from the USATF club championship event pages for
+     * 2025-26 and 2026-27 (not the rule book). Masters men run 10 km from age 40 and 8 km
+     * from age 60; the 2026-27 page adds U20 races. The scoring rules are the shared ones.
      */
     private const CLUB_XC_DISTANCES = [
         'open_men' => 10000, // meters
@@ -107,6 +107,8 @@ class USATFChampionshipRules {
         'masters_men' => 10000,
         'masters_men_60' => 8000,
         'masters_women' => 6000,
+        'junior_men' => 8000,
+        'junior_women' => 6000,
     ];
 
     /**
