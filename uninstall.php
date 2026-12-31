@@ -3,10 +3,11 @@
  * Uninstall cleanup for PAUSATF Results Manager.
  *
  * Removes all plugin options, including third-party API keys and secrets, so
- * no credentials linger after the plugin is deleted. Imported result data in
- * custom tables is deliberately preserved: it is the association's records and
- * must not be destroyed by an accidental deletion. Drop those tables manually
- * for a full removal.
+ * no credentials linger after the plugin is deleted, and blanks the signing
+ * secrets stored in the webhooks table. Imported result data in custom tables is
+ * deliberately preserved: it is the association's records and must not be
+ * destroyed by an accidental deletion. Drop those tables manually for a full
+ * removal.
  *
  * @package PAUSATF\Results
  */
@@ -40,6 +41,12 @@ $options = [
     'pausatf_garmin_consumer_key',
     'pausatf_garmin_consumer_secret',
     'pausatf_results_event_type_owner',
+    'pausatf_results_version',
+    'pausatf_results_schema',
+    'pausatf_results_gp_schema',
+    'pausatf_results_rankings_schema',
+    'pausatf_results_age_grading_table',
+    'pausatf_results_sync_failures',
 ];
 
 // Per-user metadata, including third-party OAuth tokens, must also be purged.
@@ -54,7 +61,22 @@ $user_meta = [
     '_pausatf_notify_rankings',
 ];
 
-$delete_all = static function () use ($options, $user_meta): void {
+// A claim is one link stored from both sides; removing only the user's side would
+// leave the profile claimed by nobody after a reinstall.
+$claim_meta = ['_pausatf_claimed_by', '_pausatf_claimed_at'];
+
+$delete_all = static function () use ($options, $user_meta, $claim_meta): void {
+    global $wpdb;
+    $webhooks = $wpdb->prefix . 'pausatf_webhooks';
+    if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($webhooks))) === $webhooks) {
+        $wpdb->query("UPDATE `{$webhooks}` SET secret = '', is_active = 0");
+    }
+    foreach ($claim_meta as $meta_key) {
+        delete_metadata('post', 0, $meta_key, '', true);
+    }
+    remove_role('race_director');
+    get_role('administrator')?->remove_cap('pausatf_race_director');
+
     foreach ($options as $option) {
         delete_option($option);
     }

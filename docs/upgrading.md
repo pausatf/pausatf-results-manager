@@ -130,6 +130,6 @@ A [Results Manager reset](modules.md#delete-all-data) requires an idle MySQL con
 
 ## Uninstalling
 
-Deleting the plugin removes its options, including every stored API key and secret, and the per-user Strava and Garmin tokens. It leaves every table, the schema options (`pausatf_results_schema`, `pausatf_results_gp_schema`, `pausatf_results_version`), the imported age-grading table (`pausatf_results_age_grading_table`) and the roles' capabilities. Drop the tables by hand for a full removal.
+Deleting the plugin removes its options, including every stored API key and secret and the schema options, the per-user Strava and Garmin tokens, athlete claims on both the user and the profile, the `race_director` role and the Administrator role's `pausatf_race_director` capability. It keeps every table, blanking the webhook signing secrets and pausing those webhooks: register them again after a reinstall. Drop the tables by hand for a full removal.
 
 Rolling back to an earlier plugin version leaves the new columns and tables in place and does not re-create the dropped Grand Prix index. This has not been tested against the earlier code.

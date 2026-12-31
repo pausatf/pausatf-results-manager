@@ -63,11 +63,13 @@ Core tables are created on activation and upgraded on `admin_init` (see [upgradi
 | `pausatf_results_schema` | Results schema revision (1 adds `sex_listed`). |
 | `pausatf_results_gp_schema` | Grand Prix schema revision (2 adds `ruleset` and drops the name key). |
 | `pausatf_results_age_grading_table` | The imported age-grading table. Not autoloaded. |
+| `pausatf_results_rankings_schema` | Rankings schema revision (1 adds `athlete_key`). |
+| `pausatf_results_sync_failures` | Retry times for pages that failed to import. Not autoloaded. |
 | `pausatf_results_event_type_owner` | `pausatf-site` or `pausatf-results`. |
 | Integration credentials | `pausatf_runsignup_api_key` and `_api_secret`, `pausatf_athlinks_api_key`, `pausatf_usatf_api_key` and `_api_secret`, `pausatf_strava_client_id` and `_client_secret`, `pausatf_garmin_consumer_key` and `_consumer_secret`, `pausatf_chronotrack_api_key`, `pausatf_mylaps_api_key`, `pausatf_webscorer_api_key`, `pausatf_racetab_api_key`. Uninstall deletes all of them. |
 | `pausatf_sanctions_notification_email` | Retired. Uninstall deletes it. |
 
-Uninstall removes the options listed in `uninstall.php` and the user meta holding Strava and Garmin tokens, and leaves every table and the schema options. See [upgrading.md](upgrading.md#uninstalling).
+Uninstall removes the options listed in `uninstall.php`, user tokens, athlete claims and the race director role and capability. It keeps every table and blanks webhook secrets. See [upgrading.md](upgrading.md#uninstalling).
 
 ## Capabilities
 

@@ -22,12 +22,14 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 - The settings record scan covers every public event instead of treating the year as an event ID, and no longer reads a 15K as a 5K.
 - Scheduled and batch imports process a bounded number of pages and back off pages that fail.
 - `event.created` fires when an event is first published, including imports, and paused webhooks receive no queued or retried deliveries.
+- Deactivation removes queued import and webhook jobs.
 
 ### Security
 
 - Certificate templates are chosen from the stored result. The personal record template is removed.
 - The SPARQL endpoint limits query size, complexity, run time, data loaded and request rate.
 - GraphQL caps page and request sizes and request rate, and answers for records, rankings and Grand Prix only while the feature is on.
+- Uninstall blanks webhook secrets, removes the schema options, both sides of athlete claims and the race director role and capability.
 
 ### Added
 

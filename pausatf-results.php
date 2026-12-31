@@ -117,6 +117,9 @@ final class Plugin {
 
     public function deactivate(): void {
         wp_clear_scheduled_hook('pausatf_results_sync');
+        // These carry arguments, so only unscheduling the whole hook removes them.
+        wp_unschedule_hook('pausatf_batch_import');
+        wp_unschedule_hook('pausatf_deliver_webhook');
         require_once PAUSATF_RESULTS_DIR . 'includes/class-sanctions-retirement.php';
         wp_clear_scheduled_hook(SanctionsRetirement::CRON_HOOK);
         flush_rewrite_rules();

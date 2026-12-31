@@ -382,7 +382,8 @@ class Webhooks {
         }
 
         // Deliveries queued or waiting to retry must stop when a webhook is paused.
-        if (empty($log['is_active'])) {
+        // Uninstall blanks secrets, so a row without one must not send an unsigned payload.
+        if (empty($log['is_active']) || $log['secret'] === '') {
             $wpdb->update($this->log_table, [
                 'status' => 'failed',
                 'response_body' => 'Webhook is paused.',
