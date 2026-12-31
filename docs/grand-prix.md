@@ -35,23 +35,20 @@ Individual points are multiplied by the event's scoring value (LDR 13.1, MUT 5),
 
 ## Set up a series
 
-RM has no Grand Prix admin screen and no WP-CLI command. Series and events are created through the `GrandPrix` class, and standings are computed by calling it. From WP-CLI on a site with the Grand Prix feature enabled:
+RM has no Grand Prix admin screen. With the Grand Prix feature enabled, a season is set up from WP-CLI:
 
 ```sh
-wp eval '
-$gp = new PAUSATF\Results\GrandPrix();
-$series = $gp->create_series([
-    "name" => "2026 Road Grand Prix, Short",
-    "season_year" => 2026,
-    "ruleset" => "pa_road_2026",
-    "series_part" => "short",
-]);
-$gp->add_event_to_series($series, 1234, ["multiplier" => 1.0, "distance_m" => 5000]);
-$gp->calculate_standings($series);
-'
+wp pausatf-results grand-prix create --name="Road Grand Prix, Short" --slug=road-short \
+  --year=2027 --series-part=short
+wp pausatf-results grand-prix add-event 3 1234 --multiplier=1.0 --distance-m=5000
+wp pausatf-results grand-prix calculate 3
 ```
 
-The example is a sketch of the calls, not a tested runbook. Replace `1234` with an event post ID.
+`create` prints the series ID. `3` and `1234` are placeholders for that ID and an event post ID. `add-event` also takes `--order`, `--team-multiplier` and `--championship`. Run it once per event.
+
+Use the same `--slug` every season. `[pausatf_grand_prix series="road-short"]` and the GraphQL query then show the latest season that has that slug, and `year=` still selects an earlier one.
+
+`--ruleset` takes `pa_road_2026`, `pa_xc_2026` or `pa_mut_2026`. No 2027 rule sets exist. A series created without `--ruleset` uses the legacy place scoring, and the command says so.
 
 ### Series columns
 

@@ -8,6 +8,7 @@ final class PublicResultsWpdb {
     public string $last_error = '';
     public object $dbh;
     public string $last_query = '';
+    public int $insert_id = 0;
     public string $prefix = 'wp_';
     public string $posts = 'wp_posts';
     public string $postmeta = 'wp_postmeta';
@@ -69,7 +70,11 @@ final class PublicResultsWpdb {
     public function insert(string $table, array $data): int|false {
         $statement = $this->db->prepare("INSERT INTO {$table} (" . implode(',', array_keys($data))
             . ') VALUES (' . implode(',', array_fill(0, count($data), '?')) . ')');
-        return $statement->execute(array_values($data)) ? 1 : false;
+        if (!$statement->execute(array_values($data))) {
+            return false;
+        }
+        $this->insert_id = (int) $this->db->lastInsertId();
+        return 1;
     }
 
     public function delete(string $table, array $where): int|false {

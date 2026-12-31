@@ -305,7 +305,7 @@ Run `php tests/performance/live-event-counts.php` with PDO SQLite to compare 100
 | `[pausatf_upcoming]`, `[pausatf_recent_results]` | `limit` (5), `type` | Core |
 | `[pausatf_club_profile]` | `id`, `name` | Requires Club Manager. Use a published club ID or its exact title. Shows the ten most active athletes by number of public events. Groups by printed name and athlete ID. Where two directory titles differ only by case or accents under the database collation, only an exact spelling links results to either club. Other clubs retain the existing collation match. |
 | `[pausatf_embed]` | `event_id`, `type` (`results`), `width` (100%), `height` (400), `theme` (`light`) | Core |
-| `[pausatf_grand_prix]` | `series`, `year`, `division`, `gender`, `type`, `limit` | Grand Prix |
+| `[pausatf_grand_prix]` | `series`, `year` (latest season with that series), `division`, `gender`, `type`, `limit` | Grand Prix |
 | `[pausatf_athlete_dashboard]` | none | Athlete Dashboard |
 | `[pausatf_my_results]`, `[pausatf_claim_form]` | none | Athlete Self-Claim |
 | `[pausatf_certificate_download]` | `result_id`, `template` (`finisher`), `text` | Certificates. `overall_winner` needs overall place 1, `age_group_winner` division place 1, and `record_holder` a verified record linked to the result. Any other request gets the finisher certificate. Results that are not finishes have none. |
@@ -320,10 +320,11 @@ Run `php tests/performance/live-event-counts.php` with PDO SQLite to compare 100
 | --- | --- |
 | `wp pausatf-results age-grading import <file>` | Validate and store an age-grading table. See [age-grading.md](age-grading.md). |
 | `wp pausatf-results age-grading status` | Show the loaded edition. |
+| `wp pausatf-results grand-prix create\|add-event\|calculate` | Set up and score a Grand Prix season. Needs the Grand Prix feature. See [grand-prix.md](grand-prix.md). |
 | `wp pausatf-results archive install\|stage\|inspect\|review\|publish\|withdraw` | The bundled archive workflow. Needs `--user=<admin>`. Not registered while PAUSATF Site's Archive is active. See [archive-context.md](archive-context.md). |
 | `wp --require=tools/import-2026-calendar-events.php pausatf import-2026-calendars` | Imports the 2026 MUT and XC schedule sources as published events through `CanonicalEventService`. The command lives in `tools/import-2026-calendar-events.php`, which the plugin does not load itself. |
 
-RM has no CLI command for Grand Prix, sanctions export or rankings. The sanctions export uses plain `wp db` commands; see [sanctions-retirement.md](sanctions-retirement.md).
+RM has no CLI command for sanctions export or rankings. The sanctions export uses plain `wp db` commands; see [sanctions-retirement.md](sanctions-retirement.md).
 
 ## Cron
 

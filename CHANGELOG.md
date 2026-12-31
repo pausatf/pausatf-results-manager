@@ -21,6 +21,10 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 
 - Certificate templates are chosen from the stored result. The personal record template is removed.
 
+### Added
+
+- `wp pausatf-results grand-prix create`, `add-event` and `calculate`. Standings without a year show the latest season that has the series.
+
 ## 2.5.2 - 2026-12-21
 
 ### Added

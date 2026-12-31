@@ -246,8 +246,64 @@ class GrandPrix {
         return (bool) $wpdb->insert($events_table, $data);
     }
 
+    /** `wp pausatf-results grand-prix create|add-event|calculate`. */
+    public static function register_cli(): void {
+        if (!defined('WP_CLI') || !WP_CLI || !class_exists('\WP_CLI')) {
+            return;
+        }
+        \WP_CLI::add_command('pausatf-results grand-prix create', static function (array $args, array $options): void {
+            $name = trim((string) ($options['name'] ?? ''));
+            $year = (int) ($options['year'] ?? 0);
+            $ruleset = (string) ($options['ruleset'] ?? '');
+            if ($name === '' || $year <= 0) {
+                \WP_CLI::error('Pass --name and --year.');
+            }
+            if ($ruleset !== '' && GrandPrixRules::get($ruleset) === null) {
+                \WP_CLI::error("Unknown rule set: {$ruleset}");
+            }
+            self::maybe_upgrade();
+            $id = self::instance()->create_series([
+                'name' => $name,
+                'season_year' => $year,
+                'slug' => (string) ($options['slug'] ?? ''),
+                'ruleset' => $ruleset !== '' ? $ruleset : null,
+                'series_part' => $options['series-part'] ?? null,
+            ]);
+            if ($id === false) {
+                \WP_CLI::error('The series was not created. A slug can be used once per season.');
+            }
+            if ($ruleset === '') {
+                \WP_CLI::warning('No rule set: this series uses the legacy place scoring.');
+            }
+            \WP_CLI::success("Created series {$id}.");
+        });
+        \WP_CLI::add_command('pausatf-results grand-prix add-event', static function (array $args, array $options): void {
+            $settings = [];
+            foreach (['order' => 'order', 'multiplier' => 'multiplier', 'team-multiplier' => 'team_multiplier', 'distance-m' => 'distance_m'] as $flag => $key) {
+                if (isset($options[$flag])) {
+                    if (!is_numeric($options[$flag]) || $options[$flag] < 0) {
+                        \WP_CLI::error("--{$flag} must be a number.");
+                    }
+                    $settings[$key] = $options[$flag];
+                }
+            }
+            $settings['championship'] = !empty($options['championship']);
+            if (!self::instance()->add_event_to_series((int) ($args[0] ?? 0), (int) ($args[1] ?? 0), $settings)) {
+                \WP_CLI::error('The event was not added. Check both IDs and, for a road Short or Long series, the distance.');
+            }
+            \WP_CLI::success('Added the event. Run grand-prix calculate to update standings.');
+        });
+        \WP_CLI::add_command('pausatf-results grand-prix calculate', static function (array $args): void {
+            $series_id = (int) ($args[0] ?? 0);
+            if (self::instance()->get_series($series_id) === null) {
+                \WP_CLI::error('Series not found.');
+            }
+            \WP_CLI::success(sprintf('Stored %d standing rows.', self::instance()->calculate_standings($series_id)));
+        });
+    }
+
     /**
-     * Get series by ID or slug
+     * Get series by ID or slug. Without a year, a slug means the latest season that has it.
      */
     public function get_series($identifier, ?int $year = null): ?array {
         global $wpdb;
@@ -258,12 +314,9 @@ class GrandPrix {
                 $identifier
             ), ARRAY_A);
         } else {
-            $year = $year ?? (int) date('Y');
-            $series = $wpdb->get_row($wpdb->prepare(
-                "SELECT * FROM {$this->series_table} WHERE slug = %s AND season_year = %d",
-                $identifier,
-                $year
-            ), ARRAY_A);
+            $series = $wpdb->get_row($year === null
+                ? $wpdb->prepare("SELECT * FROM {$this->series_table} WHERE slug = %s ORDER BY season_year DESC LIMIT 1", $identifier)
+                : $wpdb->prepare("SELECT * FROM {$this->series_table} WHERE slug = %s AND season_year = %d", $identifier, $year), ARRAY_A);
         }
 
         if ($series) {
@@ -573,7 +626,7 @@ class GrandPrix {
     public function shortcode_standings(array $atts): string {
         $atts = shortcode_atts([
             'series' => '',
-            'year' => date('Y'),
+            'year' => '',
             'division' => '',
             'gender' => '',
             'type' => 'division',
@@ -584,7 +637,7 @@ class GrandPrix {
             return '<p>' . esc_html(__('Please specify a series.', 'pausatf-results')) . '</p>';
         }
 
-        $series = $this->get_series($atts['series'], (int) $atts['year']);
+        $series = $this->get_series($atts['series'], $atts['year'] === '' ? null : (int) $atts['year']);
         if (!$series) {
             return '<p>' . esc_html(__('Series not found.', 'pausatf-results')) . '</p>';
         }
@@ -699,3 +752,4 @@ class GrandPrix {
 
 // Initialize
 GrandPrix::instance();
+GrandPrix::register_cli();
