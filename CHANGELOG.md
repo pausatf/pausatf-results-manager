@@ -9,6 +9,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 - Unified all eight WordPress admin screens (`Overview`, `Import`, `Corrections`, `Settings`, `RDF/SPARQL`, `Archive Review`, `Race Director Portal`, and `Webhooks`) under a shared Jetpack UI masthead (`PAUSATF\Results\JetpackShell`), capability-scoped horizontal navigation tabs, live feature-status chips, `#f6f7f7` canvas surfaces, and instant client-side feature filtering, plus hardened the SPARQL admin query preview renderer to construct DOM nodes without HTML string interpolation.
 - Unverified Grand Prix standings are marked provisional in the shortcode and carry `verified` in GraphQL.
 - `performance_tracker`, `runsignup_integration`, `timing_systems` and `ultrasignup_import` are off by default, and the settings screen asks for Strava keys only unless `pausatf_results_integration_settings` adds a provider.
+- The Race Director Portal no longer asks whether an event is USATF sanctioned.
 
 ### Fixed
 

@@ -196,12 +196,6 @@ $endpoint = admin_url('admin-post.php');
                 </select>
             </label>
             <label><?php esc_html_e('Distance', 'pausatf-results'); ?><input type="text" name="event_distance"></label>
-            <label><?php esc_html_e('USATF sanctioned?', 'pausatf-results'); ?>
-                <select name="usatf_sanctioned">
-                    <option value="0"><?php esc_html_e('No', 'pausatf-results'); ?></option>
-                    <option value="1"><?php esc_html_e('Yes', 'pausatf-results'); ?></option>
-                </select>
-            </label>
         </div>
         <label><?php esc_html_e('Description', 'pausatf-results'); ?><textarea name="event_description" rows="4"></textarea></label>
         <label><?php esc_html_e('Website (include https:// or http://)', 'pausatf-results'); ?><input type="url" name="event_website"></label>
