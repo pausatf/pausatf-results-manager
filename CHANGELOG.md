@@ -14,6 +14,10 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 - RM no longer replaces PAUSATF Site's `pausatf_discipline` and `pausatf_series` registrations.
 - `[pausatf_results]` is left to PAUSATF Site when it has registered it. RM's results tables are available as `[pausatf_event_results]`.
 
+### Security
+
+- Certificate templates are chosen from the stored result. The personal record template is removed.
+
 ## 2.5.2 - 2026-12-21
 
 ### Added

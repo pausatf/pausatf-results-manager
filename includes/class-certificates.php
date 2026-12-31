@@ -13,6 +13,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-grand-prix-scoring.php';
+
 /**
  * Certificate and social card generator
  */
@@ -25,7 +27,6 @@ class Certificates {
         'age_group_winner' => 'Age Group Winner',
         'overall_winner' => 'Overall Winner',
         'record_holder' => 'Record Certificate',
-        'pr' => 'Personal Record',
     ];
 
     public function register_hooks(): void {
@@ -56,10 +57,9 @@ class Certificates {
             return false;
         }
 
-        // Unknown templates fall back to the default; the value also keys the
-        // cache filename, so restrict it to the known set.
-        if (!isset(self::TEMPLATES[$template])) {
-            $template = 'finisher';
+        $template = $this->proven_template($result, $template);
+        if ($template === null) {
+            return false;
         }
 
         $version = $this->row_version($result);
@@ -79,6 +79,33 @@ class Certificates {
 
         // Convert to PDF using available library
         return $this->html_to_pdf($html, $filename);
+    }
+
+    /**
+     * The request only names a template; the stored result decides whether it applies.
+     * Anything it does not prove falls back to the finisher certificate, and a result that
+     * is not a finish has none. The value also keys the cache filename.
+     */
+    private function proven_template(array $result, string $template): ?string {
+        if (!GrandPrixScoring::is_finisher($result)) {
+            return null;
+        }
+        $proven = match ($template) {
+            'overall_winner' => (int) ($result['place'] ?? 0) === 1,
+            'age_group_winner' => (int) ($result['division_place'] ?? 0) === 1 && (string) ($result['division'] ?? '') !== '',
+            'record_holder' => $this->holds_record((int) $result['id']),
+            default => false,
+        };
+        return $proven ? $template : 'finisher';
+    }
+
+    /** A verified association record set by this performance. */
+    private function holds_record(int $result_id): bool {
+        global $wpdb;
+        return (bool) $wpdb->get_var($wpdb->prepare(
+            "SELECT 1 FROM {$wpdb->prefix}pausatf_records WHERE source_result_id = %d AND verified = 1 LIMIT 1",
+            $result_id
+        ));
     }
 
     /**
@@ -713,11 +740,9 @@ class Certificates {
     public function ajax_generate_certificate(): void {
         $result_id = self::result_id($_GET['result_id'] ?? 0);
         $template = is_string($_GET['template'] ?? null) ? sanitize_key($_GET['template']) : 'finisher';
-        if (!isset(self::TEMPLATES[$template])) {
-            $template = 'finisher';
-        }
         $result = $result_id ? $this->load_result($result_id) : null;
-        if (!$result) {
+        $template = $result ? $this->proven_template($result, $template) : null;
+        if (!$result || $template === null) {
             wp_die(esc_html__('Not found.', 'pausatf-results'), '', ['response' => 404]);
         }
         $version = $this->row_version($result);
@@ -775,7 +800,7 @@ class Certificates {
 
         $result_id = self::result_id($atts['result_id']);
         $result = $result_id ? $this->load_result($result_id) : null;
-        if (!$result) {
+        if (!$result || !GrandPrixScoring::is_finisher($result)) {
             return '';
         }
 

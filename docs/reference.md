@@ -308,7 +308,7 @@ Run `php tests/performance/live-event-counts.php` with PDO SQLite to compare 100
 | `[pausatf_grand_prix]` | `series`, `year`, `division`, `gender`, `type`, `limit` | Grand Prix |
 | `[pausatf_athlete_dashboard]` | none | Athlete Dashboard |
 | `[pausatf_my_results]`, `[pausatf_claim_form]` | none | Athlete Self-Claim |
-| `[pausatf_certificate_download]` | `result_id`, `template` (`finisher`), `text` | Certificates |
+| `[pausatf_certificate_download]` | `result_id`, `template` (`finisher`), `text` | Certificates. `overall_winner` needs overall place 1, `age_group_winner` division place 1, and `record_holder` a verified record linked to the result. Any other request gets the finisher certificate. Results that are not finishes have none. |
 | `[pausatf_share_result]` | `result_id` | Certificates |
 | `[pausatf_rd_portal]` | none | Race Director Portal |
 | `[pausatf_archive_release]` | `id` | Bundled archive |
