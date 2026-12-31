@@ -12,9 +12,9 @@ Checked against the sources below, all read on 2026-12-30.
 | --- | --- | --- | --- | --- |
 | Record wind limit | `USATFCompetitionRules::WIND_RULES` | 2.0 accepted, over is not | Rule 262.4(a), p. 155 | MATCH |
 | Events needing a reading | `USATFRecordCategories::requires_wind_reading` | outdoor to 200 m and 200 m hurdles, long and triple jump | Rule 262.4(a), p. 155 | MATCH |
-| 200 m on an outdoor 200 m oval | same | reading still required | Rule 262.4(a) exempts it | OPEN: RM does not know the track size |
+| 200 m on an outdoor 200 m oval | same | reading still required | Rule 262.4(a) exempts it | NOT IN SOURCE as code: the exemption is not modelled because RM does not store the track size |
 | Combined events wind | not implemented | none | Rule 262.4(b), p. 156 | NOT IN SOURCE as code: not modelled |
-| Wind measurement periods | `USATFCompetitionRules::WIND_RULES` | 10 s and 13 s | not read | OPEN: Rules 163.10-163.14 not opened |
+| Wind measurement periods | `USATFCompetitionRules::WIND_RULES` | 10 s for 100 m and 80 m hurdles, 13 s for 100 and 110 m hurdles, 10 s for the 200 m events, 5 s for long and triple jump | Rule 163.10(a)-(b), p. 70-71 | MATCH; no period is stored for 60 m events, which the rule read does not list |
 | Road course length | `USATFCompetitionRules::get_road_certification_rules` | add 1/1000; never short | Rule 240.3(a), p. 143 | MATCH |
 | Road record drop and separation | `USATFCompetitionRules::road_course_meets_record_limits` | 1 m per km; 50% | Rule 265.4(a)-(b), p. 159 | MATCH |
 | Road time rounding | `USATFCompetitionRules::TIMING_RULES` | up to the next whole second | Rule 165.7(a), p. 73 | MATCH, except the road mile |
@@ -37,4 +37,4 @@ Checked against the sources below, all read on 2026-12-30.
 
 ## How to recheck
 
-Reread Rules 165, 240, 261, 262, 265 and 267. `tests/DomainUsatfRecordsTest.php` pins the values.
+Reread Rules 163, 165, 240, 261, 262, 265 and 267. `tests/DomainUsatfRecordsTest.php` pins the values.

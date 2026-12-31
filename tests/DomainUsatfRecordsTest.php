@@ -14,6 +14,12 @@ require_once __DIR__ . '/../includes/rules/class-usatf-record-categories.php';
 class DomainUsatfRecordsTest extends TestCase {
     public function test_wind_limit_is_inclusive_and_covers_rule_262_4_events(): void {
         self::assertSame(2.0, USATFCompetitionRules::get_wind_rules('100m', 2026)['max_legal']);
+        // Rule 163.10 measurement periods, in seconds.
+        $periods = ['100m' => 10, '80m Hurdles' => 10, '100m Hurdles' => 13, '110m Hurdles' => 13,
+            '200m' => 10, '200m Hurdles' => 10, 'Long Jump' => 5, 'Triple Jump' => 5];
+        foreach ($periods as $event => $seconds) {
+            self::assertSame($seconds, USATFCompetitionRules::get_wind_rules($event, 2026)['measurement_period'], $event);
+        }
         foreach (['60m', '100m', '200m', '100m Hurdles', '110m Hurdles', '200m Hurdles', 'Long Jump', 'Triple Jump'] as $event) {
             self::assertTrue(USATFRecordCategories::requires_wind_reading($event), $event);
         }

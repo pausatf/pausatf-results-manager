@@ -47,10 +47,18 @@ class USATFCompetitionRules {
             'Long Jump' => ['max_wind' => 2.0],
             'Triple Jump' => ['max_wind' => 2.0],
         ],
+        // Rule 163.10 (p. 70-71), in seconds. Sprints and hurdles count from the flash of the
+        // starting device; the 200 m events from when the first runner enters the straight;
+        // the jumps from the 40 m (long) or 35 m (triple) mark on the runway.
         'measurement_period' => [
-            '100m' => 10, // seconds from gun
+            '100m' => 10,
+            '80m Hurdles' => 10,
             '100m Hurdles' => 13,
             '110m Hurdles' => 13,
+            '200m' => 10,
+            '200m Hurdles' => 10,
+            'Long Jump' => 5,
+            'Triple Jump' => 5,
         ],
     ];
 

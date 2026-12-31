@@ -31,6 +31,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 - Stored standings and rankings are corrected after a permanent event deletion or a replacement import, and ranking generation upgrades its table first.
 - USATF rules data now follows the 2026 rule book: record wind readings apply outdoors to the Rule 262.4(a) events, road courses must not be short, cross country distances and declared or scoring runners (Rules 15.5, 15.6, 341.1), men's masters hurdle heights, youth Junior Olympic age rules, road record distances, and masters championship eligibility from 25. The unused 0.24 second hand-time conversion and the outdated event standards table are removed.
 - Club cross country has its own distances, taken from the USATF club championship event pages: open women 6 km, masters men 10 km from age 40 and 8 km from age 60.
+- Wind measurement periods follow Rule 163.10 for the 80 m hurdles, the 200 m events and the horizontal jumps as well as the 100 m and sprint hurdles.
 
 ### Security
 

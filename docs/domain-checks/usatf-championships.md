@@ -13,15 +13,15 @@ Checked against the sources below, all read on 2026-12-30.
 | --- | --- | --- | --- | --- |
 | Cross country, open men and women | `USATFChampionshipRules::XC_RULES` | 10 km | Rules 15.5-15.6, p. 25 | MATCH |
 | Cross country, U20 | same | 8 km men, 6 km women | Rules 15.5-15.6, p. 25 | MATCH |
-| Cross country, masters | same | 8 km men, 6 km women | event pages only | OPEN: not read in the book |
-| Club cross country distances | `USATFChampionshipRules::CLUB_XC_DISTANCES` | open men 10 km, open women 6 km, masters men 10 km (40+) and 8 km (60+), masters women 6 km, U20 men 8 km, U20 women 6 km | club championship event pages: 2025-26 technical instructions and 2026-27 competition information (the 2026-27 page adds the U20 races) | OPEN: taken from the event pages; not read in the book |
+| Cross country, masters | same | 8 km men, 6 km women | the book states none: Rule 15.7, p. 25, points to Rule 341.1, p. 200, which gives scoring only | NOT IN SOURCE: taken from the 2025-26 championship event page |
+| Club cross country distances | `USATFChampionshipRules::CLUB_XC_DISTANCES` | open men 10 km, open women 6 km, masters men 10 km (40+) and 8 km (60+), masters women 6 km, U20 men 8 km, U20 women 6 km | club championship event pages: 2025-26 technical instructions and 2026-27 competition information (the 2026-27 page adds the U20 races) | NOT IN SOURCE: the book does not mention the club championship (a search for "Club Cross Country" found nothing); taken from the event pages |
 | Open declared and scoring | `USATFChampionshipRules::XC_RULES` | 8 and 5 | Rule 15.6, p. 25 | MATCH |
 | U20 declared and scoring | same | 6 and 4 | Rule 15.6, p. 25 | MATCH |
 | Masters men 40 and 50 | same | 5 of 9 | Rule 341.1, p. 200 | MATCH |
 | Masters men 60 and women | same | 3 of 5 | Rule 341.1, p. 200 | MATCH |
 | Tie-break | same | last scoring member | Rule 7.9(b), p. 15 | MATCH |
 | Track team points | `USATFChampionshipRules::TRACK_TEAM_POINTS` | 5, 3, 2, 1 | Rule 7.3, p. 14 | MATCH |
-| Road team scorers | `USATFChampionshipRules::ROAD_RULES` | men 5 (3 at 30 km, marathon, 1 h), women 3 | Rules 16 and 20, p. 26-27: "mostly" these | OPEN: per-championship exceptions not listed |
+| Road team scorers | `USATFChampionshipRules::ROAD_RULES` | men 5 (3 at 30 km, marathon, 1 h), women 3 | Rule 16, p. 26: men score 5 of 8 declared from 5 km to 25 km and 3 of 5 at 30 km, the marathon and the track hour; Rule 20.3, p. 27: women score 3 of 5 | MATCH; declared numbers and the marathon relay are not modelled |
 | Masters road team | same | 3 | Rule 341.1, p. 200 | MATCH |
 | Masters age | `USATFChampionshipRules::MASTERS_RULES` | program 35, championships from 25 | Rule 330.2, p. 190 | MATCH |
 
@@ -33,8 +33,7 @@ Checked against the sources below, all read on 2026-12-30.
 
 ## Open questions
 
-- Which distances do masters and club cross country championships use?
-- Which championships score other than five men or three women on the road?
+- None from the rule book. Masters and club cross country distances are set per championship, so recheck the event pages each season.
 
 ## How to recheck
 
