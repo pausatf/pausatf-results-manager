@@ -341,6 +341,10 @@ check_import(!$group_import->import_from_html($bad_group, $group_options + ['rep
 
 // No credentials or live network. Exercise WordPress publication and cache
 // invalidation with the same provider client and repository as site code.
+// These integrations are off by default, so the plugin has not loaded them.
+foreach (['timing-systems', 'ultrasignup-import', 'runsignup-integration'] as $integration) {
+    require_once dirname(__DIR__, 2) . "/includes/integrations/class-{$integration}.php";
+}
 $timing = new class extends \PAUSATF\Results\Integrations\WebscorerClient {
     public function get_race(string $race_id): ?array {
         return ['id' => $race_id, 'name' => 'Winter 10K', 'date' => '1998-02-14'];
