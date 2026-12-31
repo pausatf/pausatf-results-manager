@@ -43,6 +43,12 @@ if (!function_exists('add_shortcode')) {
     }
 }
 
+if (!function_exists('shortcode_exists')) {
+    function shortcode_exists($tag): bool {
+        return false;
+    }
+}
+
 if (!function_exists('has_filter')) {
     function has_filter($hook, $callback = false) {
         $active = $GLOBALS['pausatf_test_filters'][$hook] ?? null;

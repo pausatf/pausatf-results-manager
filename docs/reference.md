@@ -296,7 +296,8 @@ Run `php tests/performance/live-event-counts.php` with PDO SQLite to compare 100
 
 | Shortcode | Attributes (defaults) | Source |
 | --- | --- | --- |
-| `[pausatf_results]` | `event_id`, `year`, `type`, `division`, `limit` (100) | Core |
+| `[pausatf_event_results]` | `event_id`, `year`, `type`, `division`, `limit` (100) | Core |
+| `[pausatf_results]` | Same as `[pausatf_event_results]` | Alias, registered only when no other plugin has the tag. With PAUSATF Site's Results Library active the tag is the site's, so use `[pausatf_event_results]` for RM's tables. |
 | `[pausatf_athlete]` | `id`, `name`, `per_page` | Core. History shows 50 results per page by default, up to 500. |
 | `[pausatf_leaderboard]` | `division`, `year`, `limit` (25) | Core |
 | `[pausatf_search]` | none | Core. The GET form accepts `athlete_search` (including single-character names), `club_search` and `athlete_page`. It shows 20 results per page and keeps the WordPress post page separate from the search page. Enter up to 255 characters for the athlete and 100 for the club. A club-only search requires at least two characters. With REST and JavaScript enabled, typing at least two characters offers name suggestions filtered by the current club. |

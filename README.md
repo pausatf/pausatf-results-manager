@@ -40,8 +40,8 @@ Import a results page from **PAUSATF Results > Import**: enter a URL from `https
 Shortcodes:
 
 ```text
-[pausatf_results event_id="123"]
-[pausatf_results year="2024" division="Open"]
+[pausatf_event_results event_id="123"]
+[pausatf_event_results year="2024" division="Open"]
 [pausatf_athlete name="John Smith"]
 [pausatf_leaderboard division="Masters 40+" year="2024"]
 [pausatf_search]

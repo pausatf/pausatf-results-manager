@@ -25,7 +25,11 @@ class Shortcodes {
     }
 
     private function __construct() {
-        add_shortcode('pausatf_results', [$this, 'render_results']);
+        add_shortcode('pausatf_event_results', [$this, 'render_results']);
+        // PAUSATF Site's Results Library owns this tag when its module is active.
+        if (!shortcode_exists('pausatf_results')) {
+            add_shortcode('pausatf_results', [$this, 'render_results']);
+        }
         add_shortcode('pausatf_athlete', [$this, 'render_athlete']);
         add_shortcode('pausatf_leaderboard', [$this, 'render_leaderboard']);
         add_shortcode('pausatf_search', [$this, 'render_search']);
@@ -34,8 +38,8 @@ class Shortcodes {
     /**
      * Render event results
      *
-     * [pausatf_results event_id="123"]
-     * [pausatf_results year="2024" type="xc"]
+     * [pausatf_event_results event_id="123"]
+     * [pausatf_event_results year="2024" type="xc"]
      *
      * @param array<string, mixed>|string $atts Older WordPress versions can pass an empty string.
      * @return string Rendered HTML.
