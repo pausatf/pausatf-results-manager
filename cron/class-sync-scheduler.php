@@ -17,6 +17,14 @@ if (!defined('ABSPATH')) {
 class SyncScheduler {
     private const SYNC_HOOK = 'pausatf_results_sync';
 
+    private const FAILURES_OPTION = 'pausatf_results_sync_failures';
+
+    // A run is one request. Whatever is left waits for the next run.
+    private const MAX_FILES_PER_RUN = 25;
+    private const RUN_SECONDS = 120;
+    private const FIRST_RETRY_SECONDS = 6 * 3600;
+    private const MAX_RETRY_SECONDS = 30 * 86400;
+
     // The release excludes docs/. Keep the 2026 inventory out of both jobs until reviewed.
     private const REVIEW_PAGES = [
         'rrresults2026.html', 'xcresults2026.html', 'rr10min2026.html', 'rrhalfoak2026.html',
@@ -109,20 +117,40 @@ class SyncScheduler {
             }
             $seen = array_fill_keys(array_map('rawurldecode', $completed), true);
             $importer = new ResultsImporter();
+            $failures = (array) get_option(self::FAILURES_OPTION, []);
+            $started = time();
             $count = 0;
             $errors = 0;
+            $remaining = false;
             foreach ($files as $file) {
                 $url = $base . $file;
-                if (isset($seen[rawurldecode($url)]) || strlen($url) > 500) {
+                $source = rawurldecode($url);
+                if (isset($seen[$source]) || strlen($url) > 500 || (int) ($failures[$source]['retry_after'] ?? 0) > time()) {
                     continue;
+                }
+                if ($count + $errors >= self::MAX_FILES_PER_RUN || time() - $started >= self::RUN_SECONDS) {
+                    $remaining = true;
+                    break;
                 }
                 $result = $importer->import_from_url($url, ['background' => true]);
                 if ($result['success']) {
                     $count++;
+                    unset($failures[$source]);
                 } else {
                     $errors++;
+                    // Doubles each time, so a page that needs review stops crowding out the rest.
+                    $attempts = (int) ($failures[$source]['attempts'] ?? 0) + 1;
+                    $failures[$source] = [
+                        'attempts' => $attempts,
+                        'retry_after' => time() + min(self::MAX_RETRY_SECONDS, self::FIRST_RETRY_SECONDS * 2 ** min($attempts - 1, 10)),
+                    ];
                 }
+                // Saved per file: a request that times out keeps what it learned.
+                update_option(self::FAILURES_OPTION, $failures, false);
                 usleep($batch ? 500000 : 1000000);
+            }
+            if ($batch && $remaining && !wp_next_scheduled('pausatf_batch_import', [$year])) {
+                wp_schedule_single_event(time() + 60, 'pausatf_batch_import', [$year]);
             }
             error_log("PAUSATF: Year {$year}, imported {$count}, errors {$errors}.");
         } finally {
