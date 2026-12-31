@@ -428,8 +428,7 @@ class Certificates {
      */
     private function draw_centered_text($image, string $text, string $font, int $size, $color, int $x, int $y): void {
         if (!file_exists($font)) {
-            // Fallback to built-in font
-            imagestring($image, 5, $x - (strlen($text) * 4), $y, $text, $color);
+            $this->draw_builtin_text($image, $text, $size, $color, $x, $y);
             return;
         }
 
@@ -438,6 +437,28 @@ class Certificates {
         $text_x = $x - ($text_width / 2);
 
         imagettftext($image, $size, 0, (int) $text_x, $y, $color, $font, $text);
+    }
+
+    /**
+     * No TrueType fonts ship with the plugin, and GD's built-in font is 15 pixels high, so
+     * it is drawn once and enlarged toward the requested size, within the card's width.
+     */
+    private function draw_builtin_text($image, string $text, int $size, $color, int $x, int $y): void {
+        $width = max(1, imagefontwidth(5) * strlen($text));
+        $height = imagefontheight(5);
+        $scale = max(1, min((int) round($size / 10), intdiv((int) (imagesx($image) * 0.9), $width)));
+
+        $line = imagecreatetruecolor($width, $height);
+        imagealphablending($line, false);
+        imagesavealpha($line, true);
+        imagefill($line, 0, 0, imagecolorallocatealpha($line, 0, 0, 0, 127));
+        $rgb = imagecolorsforindex($image, $color);
+        imagestring($line, 5, 0, 0, $text, imagecolorallocate($line, $rgb['red'], $rgb['green'], $rgb['blue']));
+
+        // TrueType positions by baseline; match it so the layout holds.
+        imagealphablending($image, true);
+        imagecopyresized($image, $line, $x - intdiv($width * $scale, 2), $y - $height * $scale, 0, 0,
+            $width * $scale, $height * $scale, $width, $height);
     }
 
     /**

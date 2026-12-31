@@ -145,7 +145,7 @@ class FeatureManager {
 
         self::register_feature('certificates', [
             'name' => __('Certificates & Social Sharing', 'pausatf-results'),
-            'description' => __('Generate PDF certificates and social media share cards for results.', 'pausatf-results'),
+            'description' => __('Printable certificates (PDF when mPDF is installed, otherwise HTML) and social media share cards.', 'pausatf-results'),
             'category' => 'athlete',
             'default' => true,
             'toggleable' => true,

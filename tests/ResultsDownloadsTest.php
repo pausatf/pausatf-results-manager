@@ -630,6 +630,28 @@ final class ResultsDownloadsTest extends TestCase {
         self::assertSame('', $certificates->shortcode_download(['result_id' => 902]));
     }
 
+    public function test_share_card_text_is_enlarged_without_a_font_file(): void {
+        if (!function_exists('imagecreatetruecolor')) {
+            self::markTestSkipped('gd is not available.');
+        }
+        require __DIR__ . '/../includes/class-certificates.php';
+        $image = imagecreatetruecolor(400, 100);
+        $white = imagecolorallocate($image, 255, 255, 255);
+        (new \ReflectionMethod(Certificates::class, 'draw_centered_text'))
+            ->invoke(new Certificates(), $image, 'HHHH', '/missing.ttf', 48, $white, 200, 90);
+
+        $lit = [];
+        for ($y = 0; $y < 100; $y++) {
+            for ($x = 0; $x < 400; $x++) {
+                if (imagecolorat($image, $x, $y) !== 0) {
+                    $lit[] = $y;
+                    break;
+                }
+            }
+        }
+        self::assertGreaterThan(30, max($lit) - min($lit));
+    }
+
     public function test_invalid_ajax_result_ids_are_rejected_before_querying(): void {
         require __DIR__ . '/../includes/class-certificates.php';
         $certificates = new Certificates();

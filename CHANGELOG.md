@@ -25,6 +25,7 @@ This file follows the [Keep a Changelog](https://keepachangelog.com/) layout. Pu
 - `event.created` fires when an event is first published, including imports, and paused webhooks receive no queued or retried deliveries.
 - Deactivation removes queued import and webhook jobs.
 - RDF and SPARQL include event distance and athlete club from the keys the plugin writes.
+- Share card text is readable without font files, and certificates are described as printable HTML unless mPDF is installed.
 
 ### Security
 

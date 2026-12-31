@@ -19,7 +19,7 @@ Reload after saving to load the selected features. Webhooks and Grand Prix insta
 | `age_graded_rankings` | Off | ranking system | Age-graded rankings. Needs an imported factor table. See [age-grading.md](age-grading.md). |
 | `athlete_dashboard` | On | | `[pausatf_athlete_dashboard]`. |
 | `athlete_claim` | On | | Users claim athlete profiles; an administrator reviews the claim. |
-| `certificates` | On | | Finisher certificates and share cards. Needs the PHP `gd` extension. |
+| `certificates` | On | | Finisher certificates and share cards. Certificates download as printable HTML unless the site provides mPDF, which the plugin does not ship. Share cards need the PHP `gd` extension and use its built-in font, enlarged, unless `assets/fonts/` holds Open Sans. |
 | `grand_prix` | On | | Grand Prix series and standings. See [grand-prix.md](grand-prix.md). |
 | `performance_tracker` | Off | | Personal records and performance trends. |
 | `club_manager` | On | | Club profiles, rosters and cross country team standings per race. Team standings read the `sex` column, so results with no stored sex are not scored. |
